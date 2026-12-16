@@ -732,7 +732,9 @@ public final class MojangLoader extends URLClassLoader {
             // Paper's login methods Floodgate calls; the pre-login events come with Soulshale's login check.
             add(LOGIN_LISTENER, List.of(loginDisconnect(),
                     nothing("callPlayerPreLoginEvents", "(Lcom/mojang/authlib/GameProfile;)V")), List.of()),
-            add("net/minecraft/server/players/PlayerList", List.of(), List.of(open("playerIo"))),
+            add("net/minecraft/server/players/PlayerList",
+                    List.of(new Member("reloadRecipes", "()V", ClassFile.ACC_PUBLIC, CodeBuilder::return_)),
+                    List.of(open("playerIo"))),
             add("net/minecraft/server/network/ServerCommonPacketListenerImpl", List.of(
                     delegate("net/minecraft/server/network/ServerCommonPacketListenerImpl", "disconnect",
                             "(L" + COMPONENT + ";Lio/papermc/paper/connection/DisconnectionReason;)V",
