@@ -711,7 +711,8 @@ public final class MojangLoader extends URLClassLoader {
                     List.of()),
             add(INGREDIENT, List.of(ofStacks()), List.of(new Field("soulshaleStacks", "Ljava/util/List;"))),
             add("net/minecraft/world/item/crafting/RecipeManager", List.of(
-                    call("addRecipe", "(Lnet/minecraft/world/item/crafting/RecipeHolder;)V", "addRecipe")),
+                    call("addRecipe", "(Lnet/minecraft/world/item/crafting/RecipeHolder;)V", "addRecipe"),
+                    nothing("finalizeRecipeLoading", "()V")),
                     List.of()),
             add("net/minecraft/network/syncher/SynchedEntityData", List.of(markDirty()), List.of()),
             // getEntities(): public on Paper (Axiom lists a level's entities with it).
