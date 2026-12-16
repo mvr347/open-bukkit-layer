@@ -12,4 +12,7 @@ public abstract class CraftMetaSkull extends dev.soulshale.bukkit.VSkullMeta {
     /** Paper's field of the owner as Mojang's resolvable profile, null without an owner. */
     @dev.soulshale.bukkit.Impl.Mirrored
     public net.minecraft.world.item.component.ResolvableProfile profile;
+
+    /** Paper's setter of the owner as Mojang's resolvable profile (declared here for reflection lookups). */
+    public abstract void setProfile(net.minecraft.world.item.component.ResolvableProfile profile);
 }

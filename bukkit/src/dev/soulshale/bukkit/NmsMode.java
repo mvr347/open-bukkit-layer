@@ -608,6 +608,29 @@ public final class NmsMode {
         return NmsBridge.blockState(id);
     }
 
+    /** Creates a Bukkit {@link org.bukkit.block.BlockState} snapshot for a world, position, and state id. */
+    public static org.bukkit.block.BlockState blockState(org.bukkit.World world, int x, int y, int z, int state) {
+        return VBlockState.create((VWorld) world, x, y, z, state);
+    }
+
+    /** Returns the Bukkit {@link org.bukkit.World} corresponding to a shadow {@code ServerLevel}, or null. */
+    public static org.bukkit.World bukkitWorld(Object serverLevel) {
+        if (serverLevel == null) {
+            return null;
+        }
+        for (org.bukkit.World w : org.bukkit.Bukkit.getWorlds()) {
+            if (w instanceof VWorld vw && level(vw) == serverLevel) {
+                return vw;
+            }
+        }
+        return null;
+    }
+
+    /** Returns the raw block state id of a Bukkit {@link org.bukkit.block.data.BlockData}. */
+    public static int stateId(org.bukkit.block.data.BlockData data) {
+        return ((VBlockData) data).state;
+    }
+
     /** Mojang's copy of a Bukkit item stack. */
     public static Object toMojang(org.bukkit.inventory.ItemStack stack) {
         return NmsBridge.toMojang(stack);
