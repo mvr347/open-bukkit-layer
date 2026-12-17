@@ -96,6 +96,17 @@ final class ShadowChunk extends LevelChunk {
         if (sections == null) {
             Level level = getLevel();
             ChunkPos pos = getPos();
+            if (level instanceof ShadowLevel sl) {
+                NmsHost.ChunkBlocks blocks = Nms.host().chunkBlocks(sl.dimensionName(), pos.x(), pos.z());
+                if (blocks != null) {
+                    sections = new LevelChunkSection[Math.min(level.getSectionsCount(), blocks.palettes().length)];
+                    for (int i = 0; i < sections.length; i++) {
+                        sections[i] = BlocksSection.of(blocks.palettes()[i], blocks.indices()[i]);
+                    }
+                    shadowSections = sections;
+                    return sections;
+                }
+            }
             sections = new LevelChunkSection[level.getSectionsCount()];
             for (int i = 0; i < sections.length; i++) {
                 sections[i] = ShadowSection.of(level, pos.getMinBlockX(),
@@ -147,6 +158,11 @@ final class ShadowChunk extends LevelChunk {
         public boolean hasOnlyAir() {
             return false;
         }
+
+        @Override
+        public boolean maybeHas(java.util.function.Predicate<BlockState> predicate) {
+            return false;
+        }
     }
 
     /** A section of a {@link #withBlocks} chunk: the blocks read with it, by palette. */
@@ -185,6 +201,16 @@ final class ShadowChunk extends LevelChunk {
                 }
             }
             return true;
+        }
+
+        @Override
+        public boolean maybeHas(java.util.function.Predicate<BlockState> predicate) {
+            for (int id : palette) {
+                if (predicate.test(net.minecraft.world.level.block.Block.stateById(id))) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
