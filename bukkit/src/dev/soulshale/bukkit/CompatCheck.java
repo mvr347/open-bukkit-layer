@@ -294,17 +294,18 @@ final class CompatCheck {
             return;
         }
         List<String> worlds = new ArrayList<>();
-        boolean hasSpawn = false;
+        String spawnUid = null;
         for (World w : server.getWorlds()) {
             worlds.add(w.getName());
             if ("spawn".equalsIgnoreCase(w.getName())) {
-                hasSpawn = true;
+                spawnUid = w.getUID().toString();
             }
         }
         int errs = errorCount("LoveEssential");
-        Status st = !le.isEnabled() || errs > 0 ? Status.FAIL : (!hasSpawn ? Status.WARN : Status.OK);
+        Status st = !le.isEnabled() || errs > 0 ? Status.FAIL : (spawnUid == null ? Status.WARN : Status.OK);
         out.add(new Entry(st, "Probe:LoveEssential",
-                "enabled=" + le.isEnabled() + ", worlds=[" + String.join(",", worlds) + "], errors=" + errs));
+                "enabled=" + le.isEnabled() + ", worlds=[" + String.join(",", worlds) + "]"
+                        + (spawnUid == null ? "" : ", spawnUid=" + spawnUid) + ", errors=" + errs));
     }
 
     private static int errorCount(String plugin) {

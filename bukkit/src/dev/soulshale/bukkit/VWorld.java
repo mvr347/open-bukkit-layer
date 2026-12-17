@@ -163,7 +163,18 @@ public abstract class VWorld extends org.bukkit.craftbukkit.CraftWorld implement
             WorldApi.Info info = WorldApi.info(id);
             if (info != null && info.folder() != null && !info.folder().isEmpty()) {
                 uidResolved = true;
-                java.io.File f = new java.io.File(info.folder(), "uid.dat");
+                java.io.File f = null;
+                int colon = key.indexOf(':');
+                if (colon > 0 && !"minecraft:overworld".equals(key)) {
+                    java.io.File dim = new java.io.File(info.folder(),
+                            "dimensions/" + key.substring(0, colon) + "/" + key.substring(colon + 1) + "/uid.dat");
+                    if (dim.isFile() && dim.length() >= 16) {
+                        f = dim;
+                    }
+                }
+                if (f == null) {
+                    f = new java.io.File(info.folder(), "uid.dat");
+                }
                 if (f.isFile() && f.length() >= 16) {
                     try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
                         uid = new UUID(in.readLong(), in.readLong());
