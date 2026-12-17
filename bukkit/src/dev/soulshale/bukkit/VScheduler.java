@@ -187,6 +187,8 @@ public abstract class VScheduler implements BukkitScheduler {
         try {
             task.body.run();
         } catch (Throwable t) {
+            CompatCheck.recordError(task.plugin == null ? "soulshale-bukkit" : task.plugin.getName(),
+                    "SyncTask#" + task.id, t);
             RepeatedErrors.log(SsCore.log_level.WARN, "Task #" + task.id + " of " + (task.plugin == null ? "the layer" : task.plugin.getName()) + " threw", t);
         } finally {
             long took = (System.nanoTime() - start) / 1_000_000;
@@ -261,6 +263,12 @@ public abstract class VScheduler implements BukkitScheduler {
                     WORKERS.add(worker);
                     try {
                         body.run();
+                    } catch (Throwable t) {
+                        CompatCheck.recordError(task.plugin == null ? "soulshale-bukkit" : task.plugin.getName(),
+                                "AsyncTask#" + task.id, t);
+                        RepeatedErrors.log(SsCore.log_level.WARN,
+                                "Async task #" + task.id + " of "
+                                        + (task.plugin == null ? "the layer" : task.plugin.getName()) + " threw", t);
                     } finally {
                         WORKERS.remove(worker);
                     }

@@ -20,6 +20,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.craftbukkit.inventory.CraftMetaSkull;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 /**
@@ -138,12 +139,31 @@ final class CompatCheck {
         File pack = new File(ia.getDataFolder(), "output/generated.zip");
         Plugin np = server.pluginManager.getPlugin("NativePackets");
         boolean npOk = np != null && np.isEnabled();
+        boolean itemsLoaded = false;
+        int registryItems = -1;
+        String apiError = null;
+        if (ia.isEnabled()) {
+            try {
+                ClassLoader cl = ia.getClass().getClassLoader();
+                Class<?> iaApi = Class.forName("dev.lone.itemsadder.api.ItemsAdder", false, cl);
+                Class<?> csApi = Class.forName("dev.lone.itemsadder.api.CustomStack", false, cl);
+                itemsLoaded = (boolean) iaApi.getMethod("areItemsLoaded").invoke(null);
+                Set<?> ids = (Set<?>) csApi.getMethod("getNamespacedIdsInRegistry").invoke(null);
+                registryItems = ids == null ? 0 : ids.size();
+            } catch (Throwable t) {
+                Throwable cause = t.getCause() != null ? t.getCause() : t;
+                apiError = cause.getClass().getSimpleName();
+            }
+        }
         int errs = errorCount("ItemsAdder");
-        Status st = !ia.isEnabled() || errs > 0 || !hasLibField || !npOk ? Status.FAIL
-                : (!pack.isFile() ? Status.WARN : Status.OK);
-        out.add(new Entry(st, "Probe:ItemsAdder",
-                "enabled=" + ia.isEnabled() + ", libraryLoader=" + hasLibField
-                        + ", packZip=" + pack.isFile() + ", NativePackets=" + npOk + ", errors=" + errs));
+        Status st = !ia.isEnabled() || errs > 0 || !hasLibField || !npOk
+                || apiError != null || (itemsLoaded && registryItems == 0) ? Status.FAIL
+                : (!itemsLoaded || !pack.isFile() ? Status.WARN : Status.OK);
+        String detail = "enabled=" + ia.isEnabled() + ", libraryLoader=" + hasLibField
+                + ", itemsLoaded=" + itemsLoaded + ", registryItems=" + registryItems
+                + ", packZip=" + pack.isFile() + ", NativePackets=" + npOk + ", errors=" + errs
+                + (apiError == null ? "" : ", apiError=" + apiError);
+        out.add(new Entry(st, "Probe:ItemsAdder", detail));
     }
 
     private static void checkNativePackets(VServer server, List<Entry> out) {
@@ -304,13 +324,17 @@ final class CompatCheck {
     static void registerCommand(VServer server) {
         Command cmd = new Command("compatcheck",
                 "Check plugin compatibility and runtime health on Soulshale",
-                "/compatcheck [errors|reset]",
+                "/compatcheck [errors|ia|reset]",
                 List.of("ccheck", "plcheck")) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 if (args.length > 0 && args[0].equalsIgnoreCase("reset")) {
                     resetErrors();
                     sender.sendMessage("§a[CompatCheck] Runtime error counters reset.");
+                    return true;
+                }
+                if (args.length > 0 && args[0].equalsIgnoreCase("ia")) {
+                    runIaSmokeTest(server, sender);
                     return true;
                 }
                 boolean onlyIssues = args.length > 0 && args[0].equalsIgnoreCase("errors");
@@ -354,6 +378,100 @@ final class CompatCheck {
         };
         cmd.setPermission("soulshale.compatcheck");
         server.commandMap.register("soulshale", cmd);
+    }
+
+    private static void runIaSmokeTest(VServer server, CommandSender sender) {
+        sender.sendMessage("§6=== ItemsAdder Deep Smoke Test ===");
+        Plugin ia = server.pluginManager.getPlugin("ItemsAdder");
+        if (ia == null || !ia.isEnabled()) {
+            sender.sendMessage("§c[FAIL] §fItemsAdder is not installed or disabled.");
+            return;
+        }
+        try {
+            ClassLoader cl = ia.getClass().getClassLoader();
+            Class<?> iaApi = Class.forName("dev.lone.itemsadder.api.ItemsAdder", false, cl);
+            Class<?> csApi = Class.forName("dev.lone.itemsadder.api.CustomStack", false, cl);
+            boolean loaded = (boolean) iaApi.getMethod("areItemsLoaded").invoke(null);
+            Set<?> ids = (Set<?>) csApi.getMethod("getNamespacedIdsInRegistry").invoke(null);
+            int count = ids == null ? 0 : ids.size();
+            sender.sendMessage((loaded && count > 0 ? "§a[OK]" : "§e[WARN]")
+                    + " §fRegistry: §7itemsLoaded=" + loaded + ", count=" + count);
+
+            if (ids != null && !ids.isEmpty()) {
+                String sampleId = String.valueOf(ids.iterator().next());
+                Object cs = csApi.getMethod("getInstance", String.class).invoke(null, sampleId);
+                ItemStack stack = cs == null ? null : (ItemStack) csApi.getMethod("getItemStack").invoke(cs);
+                boolean isCustom = stack != null
+                        && (boolean) iaApi.getMethod("isCustomItem", ItemStack.class).invoke(null, stack);
+                sender.sendMessage((stack != null && isCustom ? "§a[OK]" : "§c[FAIL]")
+                        + " §fCustomStack('" + sampleId + "'): §7type="
+                        + (stack == null ? "null" : stack.getType().name()) + ", isCustomItem=" + isCustom);
+            }
+        } catch (Throwable t) {
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            sender.sendMessage("§c[FAIL] §fIA API error: §7" + cause.getClass().getSimpleName() + ": " + cause.getMessage());
+        }
+
+        boolean hasLibField = false;
+        try {
+            VPluginClassLoader.class.getDeclaredField("libraryLoader");
+            hasLibField = true;
+        } catch (NoSuchFieldException ignored) {
+        }
+        sender.sendMessage((hasLibField ? "§a[OK]" : "§c[FAIL]") + " §fVPluginClassLoader.libraryLoader=" + hasLibField);
+
+        File pack = new File(ia.getDataFolder(), "output/generated.zip");
+        long kb = pack.isFile() ? pack.length() / 1024 : 0;
+        sender.sendMessage((pack.isFile() ? "§a[OK]" : "§e[WARN]") + " §fResourcePack: §7exists=" + pack.isFile()
+                + (pack.isFile() ? " (" + kb + " KB)" : ""));
+
+        Plugin np = server.pluginManager.getPlugin("NativePackets");
+        if (np == null || !np.isEnabled()) {
+            sender.sendMessage("§c[FAIL] §fNativePackets: disabled/missing");
+        } else {
+            Collection<? extends Player> targets = sender instanceof Player p ? List.of(p) : server.getOnlinePlayers();
+            if (targets.isEmpty()) {
+                sender.sendMessage("§e[WARN] §fNativePackets: 0 players online to test injection");
+            } else {
+                for (Player p : targets) {
+                    try {
+                        Object handle = np.getClass().getMethod("connection", Player.class).invoke(np, p);
+                        sender.sendMessage((handle != null ? "§a[OK]" : "§c[FAIL]")
+                                + " §fNativePackets(" + p.getName() + "): §7" + (handle != null ? "injected" : "null"));
+                    } catch (Throwable t) {
+                        Throwable cause = t.getCause() != null ? t.getCause() : t;
+                        sender.sendMessage("§c[FAIL] §fNativePackets(" + p.getName() + "): §7"
+                                + cause.getClass().getSimpleName() + ": " + cause.getMessage());
+                    }
+                }
+            }
+        }
+
+        World w = server.getWorld("spawn");
+        if (w == null && !server.getWorlds().isEmpty()) {
+            w = server.getWorlds().getFirst();
+        }
+        if (w != null) {
+            try {
+                boolean loaded = w.isChunkLoaded(0, 0);
+                String mat = w.getBlockAt(0, 64, 0).getType().name();
+                sender.sendMessage("§a[OK] §fWorld/Chunk(" + w.getName() + "): §7chunk(0,0)=" + loaded + ", block=" + mat);
+            } catch (Throwable t) {
+                sender.sendMessage("§c[FAIL] §fWorld/Chunk(" + w.getName() + "): §7"
+                        + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+
+        for (String name : List.of("ItemsAdder", "NativePackets")) {
+            ErrorInfo err = ERRORS.get(name);
+            int c = err == null ? 0 : err.count.get();
+            if (c == 0) {
+                sender.sendMessage("§a[OK] §fErrors(" + name + "): §70");
+            } else {
+                sender.sendMessage("§c[FAIL] §fErrors(" + name + "): §7" + c + " last=[" + err.lastContext + "] "
+                        + err.lastError + (err.lastFrame.isEmpty() ? "" : " @ " + err.lastFrame));
+            }
+        }
     }
 
     static void scheduleStartupReport(VServer server) {
