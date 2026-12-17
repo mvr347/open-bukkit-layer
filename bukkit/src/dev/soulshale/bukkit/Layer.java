@@ -543,7 +543,7 @@ public final class Layer implements JvmPlugin {
             if (next == null) {
                 next = rest.getFirst();
                 CompatCheck.recordCircular(next.description.getName());
-                Native.log(SsCore.log_level.WARN, "Circular dependency involving " + next.description.getName()
+                Native.log(SsCore.log_level.DEBUG, "Circular dependency involving " + next.description.getName()
                         + "; loading it first");
             }
             rest.remove(next);

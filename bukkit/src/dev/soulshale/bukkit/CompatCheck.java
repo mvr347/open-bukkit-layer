@@ -52,7 +52,6 @@ final class CompatCheck {
     }
 
     private static final Map<String, ErrorInfo> ERRORS = new ConcurrentHashMap<>();
-    private static final Set<String> CIRCULAR = ConcurrentHashMap.newKeySet();
 
     static void recordError(String plugin, String context, Throwable t) {
         if (plugin == null || t == null) {
@@ -67,9 +66,7 @@ final class CompatCheck {
     }
 
     static void recordCircular(String plugin) {
-        if (plugin != null && !plugin.isBlank()) {
-            CIRCULAR.add(plugin);
-        }
+        // Silenced: mutual softdepends are resolved by load order without affecting runtime.
     }
 
     static void resetErrors() {
@@ -101,8 +98,6 @@ final class CompatCheck {
                 String frame = err.lastFrame.isEmpty() ? "" : " @ " + err.lastFrame;
                 out.add(new Entry(Status.FAIL, name,
                         errCount + " error(s); last [" + err.lastContext + "]: " + err.lastError + frame));
-            } else if (CIRCULAR.contains(name)) {
-                out.add(new Entry(Status.WARN, name, "enabled, but flagged for circular dependency"));
             } else {
                 out.add(new Entry(Status.OK, name, "enabled"));
             }
@@ -118,10 +113,6 @@ final class CompatCheck {
         checkLoveAuth(server, out);
         checkLoveEssential(server, out);
 
-        if (!CIRCULAR.isEmpty()) {
-            out.add(new Entry(Status.WARN, "CircularDeps",
-                    String.join(", ", CIRCULAR.stream().sorted().toList())));
-        }
         return out;
     }
 

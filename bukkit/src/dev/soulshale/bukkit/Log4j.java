@@ -55,8 +55,23 @@ final class Log4j {
 
     /** Writes log events to the server log. */
     private static final class ServerLog extends AbstractAppender {
+        private static final java.util.regex.Pattern ANSI = java.util.regex.Pattern.compile("\u001B\\[[0-9;]*[A-Za-z]");
+
         ServerLog() {
             super("Soulshale", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        private static String clean(String text) {
+            if (text == null || text.isEmpty()) {
+                return "";
+            }
+            if (text.indexOf('\u001B') >= 0) {
+                text = ANSI.matcher(text).replaceAll("");
+            }
+            if (text.indexOf('\r') >= 0) {
+                text = text.replace("\r", "");
+            }
+            return text;
         }
 
         @Override
@@ -68,7 +83,7 @@ final class Log4j {
             if (event.getThrown() != null) {
                 text += "\n" + Native.trace(event.getThrown());
             }
-            Native.log(out, text);
+            Native.log(out, clean(text));
         }
     }
 
