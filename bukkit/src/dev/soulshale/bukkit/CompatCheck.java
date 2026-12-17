@@ -176,7 +176,7 @@ final class CompatCheck {
         List<String> details = new ArrayList<>();
         boolean anyFail = errs > 0;
         try {
-            Method connMethod = np.getClass().getMethod("connection", Player.class);
+            Method connMethod = np.getClass().getMethod("connection", Object.class);
             for (Player p : players) {
                 try {
                     Object handle = connMethod.invoke(np, p);
@@ -441,7 +441,7 @@ final class CompatCheck {
             } else {
                 for (Player p : targets) {
                     try {
-                        Object handle = np.getClass().getMethod("connection", Player.class).invoke(np, p);
+                        Object handle = np.getClass().getMethod("connection", Object.class).invoke(np, p);
                         sender.sendMessage((handle != null ? "§a[OK]" : "§c[FAIL]")
                                 + " §fNativePackets(" + p.getName() + "): §7" + (handle != null ? "injected" : "null"));
                     } catch (Throwable t) {

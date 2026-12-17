@@ -29,7 +29,8 @@ public abstract class VWorld extends org.bukkit.craftbukkit.CraftWorld implement
     final int id;
     private final String key;
     private final String name;
-    private final UUID uid;
+    private volatile UUID uid;
+    private volatile boolean uidResolved;
 
     /** The type it was created with in this run (createWorld); NORMAL otherwise. */
     org.bukkit.WorldType worldType = org.bukkit.WorldType.NORMAL;
@@ -158,6 +159,19 @@ public abstract class VWorld extends org.bukkit.craftbukkit.CraftWorld implement
 
     @Override
     public UUID getUID() {
+        if (!uidResolved) {
+            WorldApi.Info info = WorldApi.info(id);
+            if (info != null && info.folder() != null && !info.folder().isEmpty()) {
+                uidResolved = true;
+                java.io.File f = new java.io.File(info.folder(), "uid.dat");
+                if (f.isFile() && f.length() >= 16) {
+                    try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+                        uid = new UUID(in.readLong(), in.readLong());
+                    } catch (java.io.IOException ignored) {
+                    }
+                }
+            }
+        }
         return uid;
     }
 
