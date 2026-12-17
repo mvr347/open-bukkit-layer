@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.PacketBundleUnpacker;
+import net.minecraft.network.PacketDecoder;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.codec.StreamCodec;
@@ -45,6 +46,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
+import net.minecraft.network.protocol.handshake.ServerHandshakePacketListener;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
 import net.minecraft.network.protocol.status.StatusProtocols;
@@ -162,15 +164,24 @@ final class TapChannel extends AbstractChannel {
         this.state = state;
         if (state == Taps.LOGIN) {
             loop.call(() -> {
+                decoder(LoginProtocols.SERVERBOUND);
                 login();
                 return null;
             });
         }
         if (state == Taps.CONFIGURATION || state == Taps.PLAY) {
             loop.call(() -> {
+                decoder(state == Taps.PLAY ? Nms.serverbound() : ConfigurationProtocols.SERVERBOUND);
                 encoder();
                 return null;
             });
+        }
+    }
+
+    private void decoder(ProtocolInfo<?> info) {
+        ChannelHandler h = pipeline().get(DECODER);
+        if (h instanceof PacketDecoder<?>) {
+            Fields.set(h, PacketDecoder.class, "protocolInfo", info);
         }
     }
 
@@ -523,11 +534,54 @@ final class TapChannel extends AbstractChannel {
     }
 
     /** Where serverbound packets end: Soulshale decodes and handles them. */
-    private final class Inbound extends ChannelDuplexHandler {
+    private final class Inbound extends PacketDecoder<ServerHandshakePacketListener> implements ChannelOutboundHandler {
+        Inbound() {
+            super(HandshakeProtocols.SERVERBOUND);
+        }
+
+        @Override
+        protected void decode(ChannelHandlerContext ctx, ByteBuf in, java.util.List<Object> out) {}
+
+        @Override
+        public void bind(ChannelHandlerContext ctx, SocketAddress localAddress, ChannelPromise promise) {
+            ctx.bind(localAddress, promise);
+        }
+
+        @Override
+        public void connect(ChannelHandlerContext ctx, SocketAddress remoteAddress, SocketAddress localAddress,
+                ChannelPromise promise) {
+            ctx.connect(remoteAddress, localAddress, promise);
+        }
+
+        @Override
+        public void disconnect(ChannelHandlerContext ctx, ChannelPromise promise) {
+            ctx.disconnect(promise);
+        }
+
+        @Override
+        public void close(ChannelHandlerContext ctx, ChannelPromise promise) {
+            ctx.close(promise);
+        }
+
+        @Override
+        public void deregister(ChannelHandlerContext ctx, ChannelPromise promise) {
+            ctx.deregister(promise);
+        }
+
+        @Override
+        public void read(ChannelHandlerContext ctx) {
+            ctx.read();
+        }
+
+        @Override
+        public void flush(ChannelHandlerContext ctx) {
+            ctx.flush();
+        }
+
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
             if (capture(msg, true)) {
-                Packet<?> packet = objects ? decode(true, captured) : null;
+                Packet<?> packet = objects ? TapChannel.this.decode(true, captured) : null;
                 if (packet != null) {
                     // The handlers above work on packet objects: what reaches packet_handler counts.
                     captured = null;
@@ -542,7 +596,7 @@ final class TapChannel extends AbstractChannel {
                     if (buf.isReadable()) {
                         byte[] body = new byte[buf.readableBytes()];
                         buf.getBytes(buf.readerIndex(), body);
-                        Packet<?> packet = objectHandlers(true) ? decode(true, body) : null;
+                        Packet<?> packet = objectHandlers(true) ? TapChannel.this.decode(true, body) : null;
                         if (packet != null) {
                             // Up through the handlers that work on packet objects first.
                             ctx.fireChannelRead(packet);
