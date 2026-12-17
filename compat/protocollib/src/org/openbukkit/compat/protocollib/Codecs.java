@@ -28,7 +28,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.util.Vector;
 
 /**
- * The fields of the packets Soulshale maps for ProtocolLib, in the order of the Vanilla 26.4
+ * The fields of the packets Soulshale maps for ProtocolLib, in the order of the Vanilla 26.3
  * packet classes, with their wire formats. A packet is decoded into its fields; bytes after the
  * mapped fields are kept and written back unchanged.
  */

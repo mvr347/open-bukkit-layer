@@ -1,4 +1,4 @@
 # Mojang's server jar this module is compiled against and loads at run time (the same version as
 # Soulshale's pinned data, data/vanilla/version.toml): <version> <url> <sha1>. Never shipped; at
 # run time the layer takes the jar from Soulshale's cache (vanilla_server_jar).
-26.4 https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar 61082a6d523bb729ae1e775a0c3c74bdee576c27
+26.3 https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar 33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c

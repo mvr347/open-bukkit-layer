@@ -433,6 +433,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         try {
             listener.callEvent(event);
         } catch (Throwable t) {
+            CompatCheck.recordError(listener.getPlugin().getName(), event.getEventName(), t);
             RepeatedErrors.log(
                     SoulCore.log_level.ERROR,
                     "Could not pass event " + event.getEventName() + " to "

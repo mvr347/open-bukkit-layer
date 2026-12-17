@@ -30,7 +30,7 @@ import net.minecraft.world.level.dimension.DimensionType;
  */
 final class ShadowLevel extends ServerLevel {
     private ShadowLevel() {
-        super(null, null, null, null, null, null, null, false);
+        super(null, null, null, null, null, null, false, 0, null, false);
         throw new AssertionError("allocated, never constructed");
     }
 
@@ -75,6 +75,14 @@ final class ShadowLevel extends ServerLevel {
         Fields.set(level, Level.class, "damageSources", new DamageSources(registries));
         Fields.set(level, Level.class, "palettedContainerFactory", PalettedContainerFactory.create(registries));
         Fields.set(level, Level.class, "random", RandomSource.create());
+        Fields.set(
+                level,
+                Level.class,
+                "biomeManager",
+                new net.minecraft.world.level.biome.BiomeManager(
+                        level,
+                        net.minecraft.world.level.biome.BiomeManager.obfuscateSeed(
+                                Nms.host().seed(dimension))));
         Fields.set(level, Level.class, "soundSeedGenerator", RandomSource.createThreadSafe());
         Fields.set(level, Level.class, "thread", Thread.currentThread());
         Fields.set(level, Level.class, "blockEntityTickers", new CopyOnWriteArrayList<>());

@@ -572,12 +572,12 @@ public final class SelfTest {
                 .lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)
                 .getOrThrow(net.minecraft.world.level.biome.Biomes.DESERT);
         net.minecraft.world.level.chunk.ChunkAccess.class
-                .getMethod("setBiome", int.class, int.class, int.class, net.minecraft.core.Holder.class)
-                .invoke(copy, 5, 0, 9, desert);
+                .getMethod("setNoiseBiome", int.class, int.class, int.class, net.minecraft.core.Holder.class)
+                .invoke(copy, 1, 0, 2, desert);
         check(
-                copy.getBiome(5, 0, 9).is(net.minecraft.world.level.biome.Biomes.DESERT)
-                        && !copy.getBiome(4, 0, 9).is(net.minecraft.world.level.biome.Biomes.DESERT),
-                "Paper's ChunkAccess.setBiome");
+                copy.getNoiseBiome(1, 0, 2).is(net.minecraft.world.level.biome.Biomes.DESERT)
+                        && !copy.getNoiseBiome(0, 0, 0).is(net.minecraft.world.level.biome.Biomes.DESERT),
+                "Paper's ChunkAccess.setNoiseBiome");
         var map = level.getChunkSource().chunkMap;
         check(
                 map.getClass().getMethod("getVisibleChunkIfPresent", long.class).invoke(map, 0L) == null

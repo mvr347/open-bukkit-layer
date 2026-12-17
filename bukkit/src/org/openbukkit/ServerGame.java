@@ -13,7 +13,7 @@ import org.openbukkit.jvm.Native;
  * Soulshale's.
  */
 record ServerGame(String minecraft, int dataVersion, int protocol, String brand, String version) {
-    private static final ServerGame SOULSHALE = new ServerGame("26.4", 5136, 778, "Soulshale", "");
+    private static final ServerGame SOULSHALE = new ServerGame("26.3", 5023, 777, "Soulshale", "");
 
     /** The server's answer, read on first use. */
     static ServerGame get() {

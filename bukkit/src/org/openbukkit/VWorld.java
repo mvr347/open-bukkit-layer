@@ -26,7 +26,8 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     static final MethodHandle NEW = Impl.constructor(VWorld.class, long.class, String.class, String.class);
 
     private final String name;
-    private final UUID uid;
+    private volatile UUID uid;
+    private volatile boolean uidResolved;
 
     /** The type it was created with in this run (createWorld); NORMAL otherwise. */
     org.bukkit.WorldType worldType = org.bukkit.WorldType.NORMAL;
@@ -155,6 +156,35 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public UUID getUID() {
+        if (!uidResolved) {
+            WorldApi.Info info = WorldApi.info(id);
+            if (info != null && info.folder() != null && !info.folder().isEmpty()) {
+                uidResolved = true;
+                java.io.File f = new java.io.File(info.folder(), "uid.dat");
+                if (!f.isFile() || f.length() < 16) {
+                    int colon = key.indexOf(':');
+                    if (colon > 0 && !"minecraft:overworld".equals(key)) {
+                        String rel = "dimensions/" + key.substring(0, colon) + "/" + key.substring(colon + 1) + "/uid.dat";
+                        java.io.File dim = new java.io.File(info.folder(), rel);
+                        if (dim.isFile() && dim.length() >= 16) {
+                            f = dim;
+                        } else {
+                            String level = Layer.server != null ? Layer.server.levelName() : "world";
+                            java.io.File lvlDim = new java.io.File(level, rel);
+                            if (lvlDim.isFile() && lvlDim.length() >= 16) {
+                                f = lvlDim;
+                            }
+                        }
+                    }
+                }
+                if (f.isFile() && f.length() >= 16) {
+                    try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+                        uid = new UUID(in.readLong(), in.readLong());
+                    } catch (java.io.IOException ignored) {
+                    }
+                }
+            }
+        }
         return uid;
     }
 
@@ -242,6 +272,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public boolean isChunkLoaded(int x, int z) {
+        if (Layer.server != null && Layer.server.stopping) {
+            return false;
+        }
         return VChunk.state(this, x, z) != SoulChunks.chunk_state.UNLOADED;
     }
 

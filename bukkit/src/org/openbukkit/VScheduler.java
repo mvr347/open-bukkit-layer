@@ -95,6 +95,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                 running = true;
                 body.run();
             } catch (Throwable t) {
+                CompatCheck.recordError(plugin == null ? "openbukkit" : plugin.getName(), "SyncTask#" + id, t);
                 RepeatedErrors.log(
                         SoulCore.log_level.WARN,
                         "Task #" + id + " of " + (plugin == null ? "the layer" : plugin.getName()) + " threw",
@@ -139,7 +140,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
      * its class, the further ones within {@link #WINDOW_MS} as one line when that ends (#763).
      */
     static final class SlowTasks {
-        static final long SLOW_MS = 50;
+        static final long SLOW_MS = 500;
         static final long WINDOW_MS = 30_000;
         private static final Map<String, SlowTasks> SEEN = new java.util.HashMap<>();
         private final long since = System.currentTimeMillis();
@@ -297,6 +298,12 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                     WORKERS.add(worker);
                     try {
                         task.invoke();
+                    } catch (Throwable t) {
+                        CompatCheck.recordError(plugin == null ? "openbukkit" : plugin.getName(), "AsyncTask#" + task.id, t);
+                        RepeatedErrors.log(
+                                SoulCore.log_level.WARN,
+                                "Async task #" + task.id + " of " + (plugin == null ? "the layer" : plugin.getName()) + " threw",
+                                t);
                     } finally {
                         WORKERS.remove(worker);
                     }

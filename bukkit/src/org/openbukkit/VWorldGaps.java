@@ -329,8 +329,7 @@ interface VWorldGaps extends World {
 
     /**
      * {@code BlockState.getFluidState}: a liquid by its level (0 a source, 1 to 7 flowing with
-     * 8 - level, 8 and up falling with 8; one fluid type for both since 26.4), waterlogged blocks
-     * and bubble columns a water source.
+     * 8 - level, 8 and up falling with 8), waterlogged blocks and bubble columns a water source.
      */
     static io.papermc.paper.block.fluid.FluidData fluid(BlockData data) {
         String id = data.getMaterial().getKey().toString();
@@ -340,7 +339,7 @@ interface VWorldGaps extends World {
             if (level == 0) {
                 return new Fluids(water ? Fluid.WATER : Fluid.LAVA, 8, false);
             }
-            Fluid flowing = water ? Fluid.WATER : Fluid.LAVA;
+            Fluid flowing = water ? Fluid.FLOWING_WATER : Fluid.FLOWING_LAVA;
             return level >= 8 ? new Flowing(flowing, 8, true) : new Flowing(flowing, 8 - level, false);
         }
         if (data instanceof Waterlogged w && w.isWaterlogged() || id.equals("minecraft:bubble_column")) {
@@ -401,11 +400,11 @@ interface VWorldGaps extends World {
 
         @Override
         public boolean isSource() {
-            return fluid != Fluid.EMPTY && !(this instanceof Flowing);
+            return fluid == Fluid.WATER || fluid == Fluid.LAVA;
         }
 
         private boolean water() {
-            return fluid == Fluid.WATER;
+            return fluid == Fluid.WATER || fluid == Fluid.FLOWING_WATER;
         }
 
         private boolean same(Fluids other) {
@@ -497,19 +496,19 @@ interface VWorldGaps extends World {
 
     // ----- Biomes and chunk viewers
 
-    /** The stored biome of a block. */
+    /** The stored biome at a block ({@code getNoiseBiome} of its quarter cell). */
     @Override
     default org.bukkit.block.Biome getBiome(int x, int y, int z) {
         return self().getBlockAt(x, y, z).getBiome();
     }
 
-    /** {@code Level.getBiome}: the stored biome of the block. */
+    /** {@code Level.getBiome}: as blocks see it, with Vanilla's seeded jitter between cells. */
     @Override
     default org.bukkit.block.Biome getComputedBiome(int x, int y, int z) {
         return self().getBlockAt(x, y, z).getComputedBiome();
     }
 
-    /** The biome of the block. */
+    /** The biome of the quarter cell holding the block. */
     @Override
     default void setBiome(int x, int y, int z, org.bukkit.block.Biome biome) {
         VEntityKinds.notNull(biome, "Biome");

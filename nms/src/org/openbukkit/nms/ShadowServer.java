@@ -155,7 +155,7 @@ final class ShadowServer extends DedicatedServer {
      * ids, raids, world border) are Soulshale's files, which a second writer would overwrite.
      */
     private static final class PluginDataStorage extends net.minecraft.world.level.storage.SavedDataStorage {
-        PluginDataStorage(java.nio.file.Path dir, net.minecraft.core.HolderGetter.Provider registries) {
+        PluginDataStorage(java.nio.file.Path dir, net.minecraft.core.HolderLookup.Provider registries) {
             super(dir, LAZY_FIXER, registries);
         }
 
@@ -462,16 +462,23 @@ final class ShadowServer extends DedicatedServer {
             synchronized (this) {
                 if (services == null) {
                     File dir = new File(System.getProperty("openbukkit.jvm.dir", "."));
-                    services = Services.create(
-                            MinecraftServicesDiscoveryService.create(
-                                    Proxy.NO_PROXY,
-                                    net.minecraft.SharedConstants.getCurrentVersion()
-                                            .id()),
-                            dir);
+                    services = Services.create(MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY), dir);
                 }
                 s = services;
             }
         }
         return s;
+    }
+
+    private volatile net.minecraft.server.dedicated.DedicatedServerProperties dedicatedProps;
+
+    @Override
+    public net.minecraft.server.dedicated.DedicatedServerProperties getProperties() {
+        net.minecraft.server.dedicated.DedicatedServerProperties p = dedicatedProps;
+        if (p == null) {
+            p = net.minecraft.server.dedicated.DedicatedServerProperties.fromFile(java.nio.file.Path.of("server.properties"));
+            dedicatedProps = p;
+        }
+        return p;
     }
 }
