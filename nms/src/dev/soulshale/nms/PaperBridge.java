@@ -337,4 +337,12 @@ public final class PaperBridge {
     public static Object biomeContainerRWCodec(Object factory) {
         return PaperChunks.biomeContainerRWCodec((net.minecraft.world.level.chunk.PalettedContainerFactory) factory);
     }
+
+    private static final io.papermc.paper.configuration.WorldConfiguration WORLD_CONFIG =
+            new io.papermc.paper.configuration.WorldConfiguration();
+
+    /** {@code ServerLevel.paperConfig()} compatibility stub. */
+    public static Object paperConfig(Object level) {
+        return WORLD_CONFIG;
+    }
 }

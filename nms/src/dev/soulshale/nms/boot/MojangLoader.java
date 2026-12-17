@@ -46,6 +46,7 @@ public final class MojangLoader extends URLClassLoader {
             "net.minecraft.", "com.mojang.authlib.", "com.mojang.datafixers.", "com.mojang.serialization.",
             "com.mojang.logging.", "com.mojang.jtracy.", "com.mojang.math.", "com.mojang.blaze3d.", "io.netty.",
             "io.papermc.paper.network.", "io.papermc.paper.connection.", "io.papermc.paper.antixray.",
+            "io.papermc.paper.configuration.",
             "ca.spottedleaf.moonrise.common.time.", "ca.spottedleaf.moonrise.common.util.",
             "ca.spottedleaf.moonrise.common.PlatformHooks", "ca.spottedleaf.moonrise.patches.chunk_system.",
             "ca.spottedleaf.moonrise.patches.starlight.", "ca.spottedleaf.concurrentutil.util.Priority", "dev.soulshale.nms.");
@@ -722,6 +723,7 @@ public final class MojangLoader extends URLClassLoader {
                     List.of()),
             add("net/minecraft/server/level/ServerLevel", List.of(
                     nothing("getChunkIfLoaded", "(II)Lnet/minecraft/world/level/chunk/LevelChunk;"),
+                    bridge("paperConfig", "io/papermc/paper/configuration/WorldConfiguration", "paperConfig", false),
                     chunkTaskScheduler()),
                     List.of(new Field("serverLevelData", "Lio/papermc/paper/world/saveddata/PaperLevelOverrides;")),
                     List.of("getEntities")),
