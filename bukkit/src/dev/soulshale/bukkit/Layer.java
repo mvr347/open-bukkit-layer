@@ -943,6 +943,7 @@ public final class Layer implements JvmPlugin {
             server.getConsoleSender().recalculatePermissions();
             CompatCheck.registerCommand(server);
             registerServerAliases();
+            Commands.register();
             PaperCommands.start();
             server.pluginManager.callEvent(new org.bukkit.event.server.ServerLoadEvent(reload
                     ? org.bukkit.event.server.ServerLoadEvent.LoadType.RELOAD

@@ -325,7 +325,7 @@ final class CompatCheck {
         Command cmd = new Command("compatcheck",
                 "Check plugin compatibility and runtime health on Soulshale",
                 "/compatcheck [errors|ia|reset]",
-                List.of("ccheck", "plcheck")) {
+                List.of("compactcheck", "ccheck", "plcheck", "cc")) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 if (args.length > 0 && args[0].equalsIgnoreCase("reset")) {
@@ -374,6 +374,21 @@ final class CompatCheck {
                 }
                 sender.sendMessage("§7Summary: §aOK=" + ok + " §eWARN=" + warn + " §cFAIL=" + fail);
                 return true;
+            }
+
+            @Override
+            public List<String> tabComplete(CommandSender sender, String alias, String[] args) {
+                if (args.length == 1) {
+                    String prefix = args[0].toLowerCase(java.util.Locale.ROOT);
+                    List<String> out = new ArrayList<>();
+                    for (String sub : List.of("errors", "ia", "reset")) {
+                        if (sub.startsWith(prefix)) {
+                            out.add(sub);
+                        }
+                    }
+                    return out;
+                }
+                return List.of();
             }
         };
         cmd.setPermission("soulshale.compatcheck");

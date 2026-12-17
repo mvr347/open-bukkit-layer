@@ -58,7 +58,8 @@ public final class Taps {
      * tapped from its next packet on ({@link #late}).
      */
     private static volatile java.util.Set<UUID> late = java.util.Set.of();
-    private static boolean lateLogged;
+    private static volatile boolean lateLogged;
+    private static volatile boolean openLogged;
     private static final Map<Long, TapChannel> BY_CONNECTION = new ConcurrentHashMap<>();
     private static final Map<UUID, TapChannel> BY_PLAYER = new ConcurrentHashMap<>();
 
@@ -302,6 +303,11 @@ public final class Taps {
             c.connection.setupOutboundProtocol(Nms.clientbound());
             return null;
         });
+        if (!openLogged) {
+            openLogged = true;
+            Nms.host().log(NmsHost.INFO, "TapChannel opened: server=" + s.pipeline().names()
+                    + " child=" + c.pipeline().names());
+        }
         BY_CONNECTION.put(id, c);
         connections.add(c.connection);
         c.closeFuture().addListener(f -> forget(c));
