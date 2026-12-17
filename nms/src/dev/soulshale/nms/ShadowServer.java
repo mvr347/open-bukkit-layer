@@ -22,10 +22,22 @@ import net.minecraft.world.level.GameType;
 final class ShadowServer extends DedicatedServer {
     private volatile ServerScoreboard scoreboard;
     private volatile Services services;
+    private volatile net.minecraft.server.dedicated.DedicatedServerProperties dedicatedProperties;
 
     private ShadowServer() {
         super(null, null, null, null, Optional.empty(), null, null, null, null, null);
         throw new AssertionError("allocated, never constructed");
+    }
+
+    @Override
+    public net.minecraft.server.dedicated.DedicatedServerProperties getProperties() {
+        net.minecraft.server.dedicated.DedicatedServerProperties p = dedicatedProperties;
+        if (p == null) {
+            p = net.minecraft.server.dedicated.DedicatedServerProperties.fromFile(
+                    java.nio.file.Path.of("server.properties"));
+            dedicatedProperties = p;
+        }
+        return p;
     }
 
     @Override
