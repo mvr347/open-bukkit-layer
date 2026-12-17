@@ -72,7 +72,9 @@ final class ShadowChunk extends LevelChunk {
         }
         LevelChunkSection[] sections = new LevelChunkSection[Math.min(level.getSectionsCount(), blocks.palettes().length)];
         for (int i = 0; i < sections.length; i++) {
-            sections[i] = BlocksSection.of(blocks.palettes()[i], blocks.indices()[i]);
+            sections[i] = BlocksSection.of(level, x << 4,
+                    SectionPos.sectionToBlockCoord(level.getMinSectionY() + i), z << 4,
+                    blocks.palettes()[i], blocks.indices()[i]);
         }
         chunk.shadowSections = sections;
         return chunk;
@@ -101,7 +103,9 @@ final class ShadowChunk extends LevelChunk {
                 if (blocks != null) {
                     sections = new LevelChunkSection[Math.min(level.getSectionsCount(), blocks.palettes().length)];
                     for (int i = 0; i < sections.length; i++) {
-                        sections[i] = BlocksSection.of(blocks.palettes()[i], blocks.indices()[i]);
+                        sections[i] = BlocksSection.of(level, pos.getMinBlockX(),
+                                SectionPos.sectionToBlockCoord(level.getMinSectionY() + i), pos.getMinBlockZ(),
+                                blocks.palettes()[i], blocks.indices()[i]);
                     }
                     shadowSections = sections;
                     return sections;
@@ -163,10 +167,21 @@ final class ShadowChunk extends LevelChunk {
         public boolean maybeHas(java.util.function.Predicate<BlockState> predicate) {
             return false;
         }
+
+        @Override
+        public BlockState setBlockState(int x, int y, int z, BlockState state, boolean useLocks) {
+            BlockState prev = getBlockState(x, y, z);
+            level.setBlock(new BlockPos(this.x + x, this.y + y, this.z + z), state, 19);
+            return prev;
+        }
     }
 
     /** A section of a {@link #withBlocks} chunk: the blocks read with it, by palette. */
     static final class BlocksSection extends LevelChunkSection {
+        private Level level;
+        private int x;
+        private int y;
+        private int z;
         private int[] palette;
         private short[] indices;
 
@@ -175,8 +190,12 @@ final class ShadowChunk extends LevelChunk {
             throw new AssertionError("allocated, never constructed");
         }
 
-        static BlocksSection of(int[] palette, short[] indices) {
+        static BlocksSection of(Level level, int x, int y, int z, int[] palette, short[] indices) {
             BlocksSection section = Fields.allocate(BlocksSection.class);
+            section.level = level;
+            section.x = x;
+            section.y = y;
+            section.z = z;
             section.palette = palette;
             section.indices = indices;
             return section;
@@ -211,6 +230,15 @@ final class ShadowChunk extends LevelChunk {
                 }
             }
             return false;
+        }
+
+        @Override
+        public BlockState setBlockState(int x, int y, int z, BlockState state, boolean useLocks) {
+            BlockState prev = getBlockState(x, y, z);
+            if (level != null) {
+                level.setBlock(new BlockPos(this.x + x, this.y + y, this.z + z), state, 19);
+            }
+            return prev;
         }
     }
 

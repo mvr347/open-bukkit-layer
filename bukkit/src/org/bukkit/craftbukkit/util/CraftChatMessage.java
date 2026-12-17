@@ -13,6 +13,10 @@ public final class CraftChatMessage {
         return text == null || text.isEmpty() ? null : fromString(text)[0];
     }
 
+    public static net.minecraft.network.chat.Component fromStringOrNull(String text, boolean keepNewlines) {
+        return text == null || text.isEmpty() ? null : fromString(text, keepNewlines)[0];
+    }
+
     public static net.minecraft.network.chat.Component fromStringOrEmpty(String text) {
         return text == null ? net.minecraft.network.chat.Component.empty() : fromString(text)[0];
     }
