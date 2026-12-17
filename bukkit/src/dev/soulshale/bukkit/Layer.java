@@ -542,6 +542,7 @@ public final class Layer implements JvmPlugin {
             }
             if (next == null) {
                 next = rest.getFirst();
+                CompatCheck.recordCircular(next.description.getName());
                 Native.log(SsCore.log_level.WARN, "Circular dependency involving " + next.description.getName()
                         + "; loading it first");
             }
@@ -940,6 +941,7 @@ public final class Layer implements JvmPlugin {
             org.bukkit.util.permissions.DefaultPermissions.registerCorePermissions();
             VanillaPermissions.register();
             server.getConsoleSender().recalculatePermissions();
+            CompatCheck.registerCommand(server);
             registerServerAliases();
             PaperCommands.start();
             server.pluginManager.callEvent(new org.bukkit.event.server.ServerLoadEvent(reload
@@ -956,6 +958,7 @@ public final class Layer implements JvmPlugin {
             Events.reportUndelivered();
             server.pluginManager.dirtyPermissibles();
             WarmUp.start();
+            CompatCheck.scheduleStartupReport(server);
             NmsMode.collectBootstrapGarbage();
             IdleGc.schedule(server);
             ClassCache.schedule(server);
