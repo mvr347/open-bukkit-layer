@@ -91,6 +91,7 @@ final class WorldEvents {
         m.put("org/bukkit/event/player/PlayerInteractEvent", SsEvents.event.PLAYER_INTERACT);
         m.put("org/bukkit/event/player/PlayerInteractEntityEvent", SsEvents.event.PLAYER_INTERACT_ENTITY);
         m.put("org/bukkit/event/player/PlayerInteractAtEntityEvent", SsEvents.event.PLAYER_INTERACT_ENTITY);
+        m.put("io/papermc/paper/event/player/PlayerItemFrameChangeEvent", SsEvents.event.PLAYER_INTERACT_ENTITY);
         m.put("org/bukkit/event/entity/EntityDamageEvent", SsEvents.event.ENTITY_DAMAGE);
         m.put("org/bukkit/event/entity/EntityDamageByEntityEvent", SsEvents.event.ENTITY_DAMAGE);
         m.put("org/bukkit/event/entity/PlayerDeathEvent", SsEvents.event.PLAYER_DEATH);
@@ -120,6 +121,10 @@ final class WorldEvents {
     /** Native kinds a listened kind needs as well (menus: open and close keep the views). */
     static void implied(java.util.Set<Integer> kinds) {
         EventStates.implied(kinds);
+        if (kinds.contains(SsEvents.event.PLAYER_INTERACT_ENTITY)
+                && Events.listens(io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class)) {
+            kinds.add(SsEvents.event.ENTITY_DAMAGE);
+        }
         // PreCreatureSpawnEvent of spawn eggs comes with the spawn event.
         if (kinds.contains(SsEvents.event.PRE_CREATURE_SPAWN)) {
             kinds.add(SsEvents.event.ENTITY_SPAWN);
@@ -651,7 +656,9 @@ final class WorldEvents {
 
         @SuppressWarnings("removal")
         static Damage of(MemorySegment e) {
-            if (!Events.listens(EntityDamageEvent.class) && !Events.listens(EntityDamageByEntityEvent.class)) {
+            boolean frameListens = Events.listens(io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class);
+            if (!Events.listens(EntityDamageEvent.class) && !Events.listens(EntityDamageByEntityEvent.class)
+                    && !frameListens) {
                 return null;
             }
             VWorld w = world(e, SsEvents.EntityDamageEvent.world);
@@ -693,7 +700,18 @@ final class WorldEvents {
                         ? new EntityDamageByEntityEvent(damager, victim, cause, built, amount)
                         : byBlock != null ? byBlock : new EntityDamageEvent(victim, cause, built, amount);
             }
-            return new Damage(e, event);
+            Damage d = new Damage(e, event);
+            if (frameListens && victim instanceof org.bukkit.entity.ItemFrame frame
+                    && damager instanceof org.bukkit.entity.Player player && !frame.getItem().isEmpty()) {
+                var frameEvent = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent(
+                        player, frame, frame.getItem(),
+                        io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.REMOVE);
+                Layer.server.pluginManager.callEvent(frameEvent);
+                if (frameEvent.isCancelled()) {
+                    event.setCancelled(true);
+                }
+            }
+            return d;
         }
 
         @Override
@@ -1192,8 +1210,10 @@ final class WorldEvents {
 
         static InteractEntity of(MemorySegment e) {
             // The event shares its handlers with PlayerInteractEntityEvent.
+            boolean frameListens = Events.listens(io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class);
             if (!Events.listens(org.bukkit.event.player.PlayerInteractEntityEvent.class)
-                    && !Events.listens(org.bukkit.event.player.PlayerInteractAtEntityEvent.class)) {
+                    && !Events.listens(org.bukkit.event.player.PlayerInteractAtEntityEvent.class)
+                    && !frameListens) {
                 return null;
             }
             VPlayer player = Layer.server.players.get(uuid(e, SsEvents.InteractEntityEvent.player));
@@ -1209,10 +1229,24 @@ final class WorldEvents {
                     : EquipmentSlot.HAND;
             long point = SsEvents.InteractEntityEvent.point;
             Location base = clicked.getLocation();
-            return new InteractEntity(e, new org.bukkit.event.player.PlayerInteractAtEntityEvent(player, clicked,
+            var interactEvent = new org.bukkit.event.player.PlayerInteractAtEntityEvent(player, clicked,
                     new org.bukkit.util.Vector(e.get(JAVA_DOUBLE, point + SsCore.Vec3.x) - base.getX(),
                             e.get(JAVA_DOUBLE, point + SsCore.Vec3.y) - base.getY(),
-                            e.get(JAVA_DOUBLE, point + SsCore.Vec3.z) - base.getZ()), hand));
+                            e.get(JAVA_DOUBLE, point + SsCore.Vec3.z) - base.getZ()), hand);
+            if (frameListens && clicked instanceof org.bukkit.entity.ItemFrame frame) {
+                var action = frame.getItem().isEmpty()
+                        ? io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.PLACE
+                        : io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.ROTATE;
+                ItemStack item = action == io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.PLACE
+                        ? player.getInventory().getItem(hand)
+                        : frame.getItem();
+                var frameEvent = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent(player, frame, item, action);
+                Layer.server.pluginManager.callEvent(frameEvent);
+                if (frameEvent.isCancelled()) {
+                    interactEvent.setCancelled(true);
+                }
+            }
+            return new InteractEntity(e, interactEvent);
         }
     }
 

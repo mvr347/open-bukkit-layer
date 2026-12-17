@@ -151,7 +151,8 @@ final class MenuEvents {
     /** The grid's result through the event's crafting inventory ({@code getInventory().setResult}). */
     private static Events.State craft(MemorySegment e) {
         VPlayer p = Layer.server.players.get(uuid(e, SsEvents.CraftPrepareEvent.player));
-        if (p == null || !Events.listens(PrepareItemCraftEvent.class)) {
+        boolean listens = Events.listens(PrepareItemCraftEvent.class);
+        if (p == null || (!listens && !VRecipes.hasExactChoiceRecipes)) {
             return null;
         }
         VInventoryView open = p.openView;
@@ -168,7 +169,9 @@ final class MenuEvents {
         NamespacedKey key = id.isEmpty() ? null : NamespacedKey.fromString(id);
         grid.recipe = key == null ? null : Layer.server.getRecipe(key);
         ItemStack result = WorldEvents.stack(e, SsEvents.CraftPrepareEvent.result);
-        grid.result = result.clone();
+        grid.result = (grid.recipe != null && !VRecipes.matchesExactChoices(grid.recipe, grid.getMatrix()))
+                ? ItemStack.empty()
+                : result.clone();
         VInventoryView view = VInventoryView.create(p, grid, table ? open.title : Component.translatable("container.crafting"));
         PrepareItemCraftEvent event = new PrepareItemCraftEvent(grid, view, id.equals("minecraft:repair_item"));
         return EventStates.Fire.of(e, event, ContainerEvents.stackBack(e, SsEvents.CraftPrepareEvent.result, () -> grid.result, result));

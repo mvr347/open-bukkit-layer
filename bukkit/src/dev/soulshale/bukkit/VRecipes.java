@@ -66,11 +66,24 @@ final class VRecipes {
         }
     }
 
+    /** Whether any registered recipe uses {@link RecipeChoice.ExactChoice}. */
+    static volatile boolean hasExactChoiceRecipes;
+
     static MemorySegment ingredient(Native.Scratch s, MemorySegment at, RecipeChoice choice) {
         List<String> items = new ArrayList<>();
         if (choice instanceof RecipeChoice.MaterialChoice m) {
             for (Material mat : m.getChoices()) {
                 items.add(mat.getKey().toString());
+            }
+        } else if (choice instanceof RecipeChoice.ExactChoice ex) {
+            hasExactChoiceRecipes = true;
+            for (ItemStack stack : ex.getChoices()) {
+                if (stack != null && !stack.isEmpty()) {
+                    String key = stack.getType().getKey().toString();
+                    if (!items.contains(key)) {
+                        items.add(key);
+                    }
+                }
             }
         } else if (choice != null && choice != RecipeChoice.empty()) {
             throw new Unsupported("recipe choices other than materials (" + choice.getClass().getSimpleName()
@@ -85,6 +98,111 @@ final class VRecipes {
         at.set(ADDRESS, SsRecipes.RecipeIngredient.choices + SsCore.Items.ptr, data);
         at.set(JAVA_LONG, SsRecipes.RecipeIngredient.choices + SsCore.Items.len, items.size());
         return at;
+    }
+
+    /** Validates {@link RecipeChoice.ExactChoice} ingredients against the crafting matrix. */
+    static boolean matchesExactChoices(Recipe recipe, ItemStack[] matrix) {
+        if (recipe instanceof ShapedRecipe sr) {
+            Map<Character, RecipeChoice> map = sr.getChoiceMap();
+            boolean hasExact = false;
+            for (RecipeChoice c : map.values()) {
+                if (c instanceof RecipeChoice.ExactChoice) {
+                    hasExact = true;
+                    break;
+                }
+            }
+            if (!hasExact) {
+                return true;
+            }
+            String[] shape = sr.getShape();
+            int side = matrix.length == 4 ? 2 : 3;
+            int rows = shape.length;
+            int cols = rows > 0 ? shape[0].length() : 0;
+            if (rows > side || cols > side) {
+                return false;
+            }
+            for (int rOff = 0; rOff <= side - rows; rOff++) {
+                for (int cOff = 0; cOff <= side - cols; cOff++) {
+                    if (matchesShapedAt(shape, map, matrix, side, rOff, cOff, false)
+                            || matchesShapedAt(shape, map, matrix, side, rOff, cOff, true)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        if (recipe instanceof ShapelessRecipe sl) {
+            List<RecipeChoice> choices = sl.getChoiceList();
+            boolean hasExact = false;
+            for (RecipeChoice c : choices) {
+                if (c instanceof RecipeChoice.ExactChoice) {
+                    hasExact = true;
+                    break;
+                }
+            }
+            if (!hasExact) {
+                return true;
+            }
+            List<ItemStack> items = new ArrayList<>();
+            for (ItemStack item : matrix) {
+                if (item != null && !item.isEmpty()) {
+                    items.add(item);
+                }
+            }
+            if (items.size() != choices.size()) {
+                return false;
+            }
+            return matchesShapeless(choices, items, 0, new boolean[items.size()]);
+        }
+        return true;
+    }
+
+    private static boolean matchesShapedAt(String[] shape, Map<Character, RecipeChoice> map,
+            ItemStack[] matrix, int side, int rOff, int cOff, boolean mirror) {
+        int rows = shape.length;
+        int cols = rows > 0 ? shape[0].length() : 0;
+        for (int r = 0; r < side; r++) {
+            for (int c = 0; c < side; c++) {
+                ItemStack item = matrix[r * side + c];
+                boolean empty = item == null || item.isEmpty();
+                int sr = r - rOff;
+                int sc = c - cOff;
+                if (sr < 0 || sr >= rows || sc < 0 || sc >= cols) {
+                    if (!empty) {
+                        return false;
+                    }
+                    continue;
+                }
+                char ch = shape[sr].charAt(mirror ? cols - 1 - sc : sc);
+                RecipeChoice choice = map.get(ch);
+                if (choice == null || choice == RecipeChoice.empty()) {
+                    if (!empty) {
+                        return false;
+                    }
+                } else if (empty || !choice.test(item)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesShapeless(List<RecipeChoice> choices, List<ItemStack> items,
+            int idx, boolean[] used) {
+        if (idx == choices.size()) {
+            return true;
+        }
+        RecipeChoice choice = choices.get(idx);
+        for (int i = 0; i < items.size(); i++) {
+            if (!used[i] && choice.test(items.get(i))) {
+                used[i] = true;
+                if (matchesShapeless(choices, items, idx + 1, used)) {
+                    return true;
+                }
+                used[i] = false;
+            }
+        }
+        return false;
     }
 
     private static void ingredients(Native.Scratch s, MemorySegment rec, List<RecipeChoice> choices) {
