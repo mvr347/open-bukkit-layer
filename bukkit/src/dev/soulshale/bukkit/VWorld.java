@@ -248,6 +248,9 @@ public abstract class VWorld extends org.bukkit.craftbukkit.CraftWorld implement
 
     @Override
     public boolean isChunkLoaded(int x, int z) {
+        if (Layer.server != null && Layer.server.stopping) {
+            return false;
+        }
         return VChunk.state(this, x, z) != SsChunks.chunk_state.UNLOADED;
     }
 
