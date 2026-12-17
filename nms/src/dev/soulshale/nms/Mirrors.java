@@ -209,6 +209,10 @@ final class Mirrors {
             Fields.set(tap.connection, Connection.class, "packetListener", listener);
             return p;
         }
+        if (Taps.isTapping()) {
+            Nms.host().log(NmsHost.WARN, "Mirrors.create: no TapChannel for " + info.name()
+                    + " (" + info.uuid() + "), falling back to VirtualChannel");
+        }
         ShadowConnection connection = new ShadowConnection(info.uuid());
         VirtualChannel channel = new VirtualChannel(info.uuid(), null);
         ChannelPipeline pipeline = channel.pipeline();

@@ -48,6 +48,11 @@ final class ShadowChunk extends LevelChunk {
             }
         }
         Fields.set(chunk, ChunkAccess.class, "blockEntities", entities);
+        Fields.set(chunk, ChunkAccess.class, "heightmaps",
+                new java.util.EnumMap<>(net.minecraft.world.level.levelgen.Heightmap.Types.class));
+        Fields.set(chunk, ChunkAccess.class, "pendingBlockEntities", new java.util.HashMap<>());
+        Fields.set(chunk, ChunkAccess.class, "postProcessing",
+                new it.unimi.dsi.fastutil.shorts.ShortList[level.getSectionsCount()]);
         Object data = Nms.host().newPersistentData();
         if (data != null) {
             // Paper's chunk container (plugins mark chunks in it, Iris its structure sections); per view, empty
@@ -89,6 +94,13 @@ final class ShadowChunk extends LevelChunk {
                     : sections[index].getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
         }
         return getLevel().getBlockState(pos);
+    }
+
+    @Override
+    public BlockState setBlockState(BlockPos pos, BlockState state, int flags) {
+        BlockState prev = getBlockState(pos);
+        getLevel().setBlock(pos, state, flags);
+        return prev;
     }
 
     /** Sections that read their blocks from Soulshale (Geyser reads blocks through them). */

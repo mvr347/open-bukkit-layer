@@ -116,7 +116,7 @@ public abstract class VScheduler implements BukkitScheduler {
      * its class, the further ones within {@link #WINDOW_MS} as one line when that ends (#763).
      */
     static final class SlowTasks {
-        static final long SLOW_MS = 50;
+        static final long SLOW_MS = 500;
         static final long WINDOW_MS = 30_000;
         private static final Map<String, SlowTasks> SEEN = new java.util.HashMap<>();
         private final long since = System.currentTimeMillis();

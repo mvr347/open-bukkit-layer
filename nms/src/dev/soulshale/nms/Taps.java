@@ -193,6 +193,10 @@ public final class Taps {
         }
         if (state == LOGIN && direction == CLIENTBOUND && c.profile == null) {
             c.profile = profile(body);
+            if (c.profile != null && c.profile.id() != null && c.player == null) {
+                c.player = c.profile.id();
+                BY_PLAYER.put(c.player, c);
+            }
         }
         if (state != c.state) {
             // Not while check() asks whether the connection is open (that would release the
@@ -369,7 +373,21 @@ public final class Taps {
 
     /** The tapped channel of an online player, null when the player's connection is not tapped. */
     static TapChannel channel(UUID player) {
-        return BY_PLAYER.get(player);
+        TapChannel c = BY_PLAYER.get(player);
+        if (c == null && player != null) {
+            for (TapChannel candidate : BY_CONNECTION.values()) {
+                if (candidate.profile != null && player.equals(candidate.profile.id())) {
+                    candidate.player = player;
+                    BY_PLAYER.put(player, candidate);
+                    return candidate;
+                }
+            }
+        }
+        return c;
+    }
+
+    static boolean isTapping() {
+        return tapping;
     }
 
     /**
