@@ -98,8 +98,12 @@ final class VanillaDispatch {
             MemorySegment handle = arena.allocate(SoulCore.WorldHandle.SIZE, 8);
             MemorySegment.copy(Native.scratch().world(handleBits), 0, handle, 0, SoulCore.WorldHandle.SIZE);
             MemorySegment sender = arena.allocate(SoulCommands.Sender.SIZE, 8);
-            sender.set(JAVA_INT, SoulCommands.Sender.size, (int) SoulCommands.Sender.SIZE);
-            sender.set(JAVA_INT, SoulCommands.Sender.kind, kind);
+            if (Commands.LEGACY_COMMANDS) {
+                sender.set(JAVA_INT, 0L, kind);
+            } else {
+                sender.set(JAVA_INT, SoulCommands.Sender.size, (int) SoulCommands.Sender.SIZE);
+                sender.set(JAVA_INT, SoulCommands.Sender.kind, kind);
+            }
             if (entity != null) {
                 sender.set(JAVA_LONG, SoulCommands.Sender.entity + SoulCore.Uuid.hi, entity.getMostSignificantBits());
                 sender.set(JAVA_LONG, SoulCommands.Sender.entity + SoulCore.Uuid.lo, entity.getLeastSignificantBits());

@@ -1047,13 +1047,10 @@ public abstract class VPlayer extends VPlayerDisplay
             throw new IllegalArgumentException("location" + (location == null ? "" : ".world") + " cannot be null");
         }
         location.checkFinite();
-        if (!isValid() || !Ctx.mine() || !(location.getWorld() instanceof VWorld target) || teleportId() == null) {
+        if (!isValid() || !(location.getWorld() instanceof VWorld target)) {
             return false;
         }
         VWorld from = currentWorld();
-        if (from != target && SoulPlayers.hostMinor() < 18) {
-            return false;
-        }
         Location to = location.clone();
         if (fireEvent && Events.listens(PlayerTeleportEvent.class)) {
             PlayerTeleportEvent event = new PlayerTeleportEvent(this, getLocation(), to, cause);
@@ -1073,9 +1070,20 @@ public abstract class VPlayer extends VPlayerDisplay
             return false;
         }
         boolean crossWorld = destination != from;
-        if (crossWorld) {
-            if (SoulPlayers.hostMinor() < 18) return false;
-        } else {
+        if (crossWorld && SoulPlayers.hostMinor() < 18) {
+            var s = Native.scratch();
+            MemorySegment loc = s.location(destination.handle, to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch());
+            int status = SoulPlayers.move_to(Native.plugin, s.uuid(uuid), loc);
+            if (status != SoulCore.status.OK) {
+                return false;
+            }
+            movedFrom = null;
+            return true;
+        }
+        if (!Ctx.mine()) {
+            return false;
+        }
+        if (!crossWorld) {
             int x = to.getBlockX() >> 4;
             int z = to.getBlockZ() >> 4;
             if (!from.isChunkLoaded(x, z) && !NativeAccess.loadChunk(from.id, x, z)) {

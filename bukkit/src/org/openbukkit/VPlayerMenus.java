@@ -433,7 +433,9 @@ public abstract class VPlayerMenus extends VPlayerProps {
                 menuClosed(true);
             }
         };
-        if (Events.inMenuEvent || requested != null && requested.remote && WorldEvents.contextWorld() != null) {
+        if (Events.inMenuEvent
+                || Events.depth > 0
+                || requested != null && requested.remote && WorldEvents.contextWorld() != null) {
             Layer.server.scheduler.onMain(close);
         } else {
             close.run();
