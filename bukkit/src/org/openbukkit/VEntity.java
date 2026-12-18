@@ -842,8 +842,34 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (this instanceof VPlayer player) {
             Boolean visible = Commands.visibleByDefault(player);
             if (visible != null) return visible;
+            if (removedData == null && SoulPlayers.hostMinor() >= 19) return playerVisibleByDefault(player);
         }
         return prop(SoulEntities.prop.VISIBLE_BY_DEFAULT, 1) != 0;
+    }
+
+    /**
+     * A player's default visibility, readable from any thread as on Paper: its world's entity flag
+     * where this callback owns that world, else the online list's copy, which the server sets
+     * together with the flag (a plugin message handled in another world's tick, async tasks,
+     * packet listeners).
+     */
+    private boolean playerVisibleByDefault(VPlayer player) {
+        checkSession();
+        if (Ctx.mine()) {
+            int[] status = new int[1];
+            double value = Api.prop(uuid, SoulEntities.prop.VISIBLE_BY_DEFAULT, status);
+            if (status[0] != SoulCore.status.WRONG_OWNER) {
+                Ctx.check(status[0], "Entity property " + SoulEntities.prop.VISIBLE_BY_DEFAULT);
+                return value != 0;
+            }
+        }
+        List<UUID> hidden = Native.uuids(out -> SoulPlayers.hidden_by_default(Native.plugin, out));
+        if (hidden == null) {
+            throw new IllegalStateException("Player visibility is unavailable");
+        }
+        // The list holds online players only: one that left meanwhile has no current value.
+        checkSession();
+        return !hidden.contains(uuid);
     }
 
     @Override
