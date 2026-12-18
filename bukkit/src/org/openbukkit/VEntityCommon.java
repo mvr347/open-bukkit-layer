@@ -438,8 +438,22 @@ public abstract class VEntityCommon extends VEntityBase {
             Location to = location.clone();
             to.checkFinite();
             var options = flags.clone();
-            if (!player.isValid() || !(to.getWorld() instanceof VWorld target) || player.getWorld() != target) {
+            if (!player.isValid() || !(to.getWorld() instanceof VWorld target)) {
                 return java.util.concurrent.CompletableFuture.completedFuture(false);
+            }
+            if (player.getWorld() != target) {
+                var future = new java.util.concurrent.CompletableFuture<Boolean>();
+                Layer.server.scheduler.onMain(() -> {
+                    try {
+                        future.complete(player.isValid()
+                                && (options.length == 0
+                                        ? player.teleport(to, cause)
+                                        : player.teleport(to, cause, options)));
+                    } catch (RuntimeException e) {
+                        future.completeExceptionally(e);
+                    }
+                });
+                return future;
             }
             int x = to.getBlockX() >> 4;
             int z = to.getBlockZ() >> 4;
