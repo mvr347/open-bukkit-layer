@@ -136,18 +136,20 @@ public final class NativeAccess {
     }
 
     /** Physics listeners can inspect the six neighbours of each updated neighbour. The
-     * read-only callback cannot load chunks, so do it on the writer at chunk edges. */
-    static boolean preparePhysics(VWorld world, int x, int z) {
+     * read-only callback cannot load chunks, so do it on the writer at chunk edges. A neighbour
+     * chunk that cannot load (outside the world) does not stop the change: Paper sets the block
+     * and updates its neighbours there too. */
+    static void preparePhysics(VWorld world, int x, int z) {
         int dx = edge(x);
         int dz = edge(z);
         if ((dx == 0 && dz == 0) || !Events.listens(org.bukkit.event.block.BlockPhysicsEvent.class)) {
-            return true;
+            return;
         }
         int cx = x >> 4;
         int cz = z >> 4;
-        return (dx == 0 || ready(world, cx + dx, cz))
-                && (dz == 0 || ready(world, cx, cz + dz))
-                && (!corner(x) || !corner(z) || ready(world, cx + dx, cz + dz));
+        if (dx != 0) ready(world, cx + dx, cz);
+        if (dz != 0) ready(world, cx, cz + dz);
+        if (dx != 0 && dz != 0 && corner(x) && corner(z)) ready(world, cx + dx, cz + dz);
     }
 
     private static int edge(int coordinate) {
@@ -159,9 +161,10 @@ public final class NativeAccess {
         return (coordinate & 15) == 0 || (coordinate & 15) == 15;
     }
 
-    private static boolean ready(VWorld world, int x, int z) {
-        return world.isChunkLoaded(x, z)
-                || SoulChunks.load(Ctx.current(), world.nativeWorld(), x, z) == SoulCore.status.OK;
+    private static void ready(VWorld world, int x, int z) {
+        if (!world.isChunkLoaded(x, z)) {
+            SoulChunks.load(Ctx.current(), world.nativeWorld(), x, z);
+        }
     }
 
     /** The block state id, or -1 outside the world. */
@@ -211,7 +214,7 @@ public final class NativeAccess {
     }
 
     private static boolean setState(World world, int x, int y, int z, int state, boolean physics, int bits) {
-        if (physics && !preparePhysics((VWorld) world, x, z)) return false;
+        if (physics) preparePhysics((VWorld) world, x, z);
         var s = Native.scratch();
         MemorySegment changed = s.alloc(4);
         int status = SoulBlocks.set(
@@ -228,7 +231,7 @@ public final class NativeAccess {
 
     /** Replaces a block now without dropping container contents. Only an actual change succeeds. */
     public static boolean replaceState(World world, int x, int y, int z, int state, boolean physics) {
-        if (physics && !preparePhysics((VWorld) world, x, z)) return false;
+        if (physics) preparePhysics((VWorld) world, x, z);
         var s = Native.scratch();
         MemorySegment changed = s.alloc(4);
         int mode = (physics ? SoulBlocks.set_mode.UPDATE : SoulBlocks.set_mode.NO_PHYSICS)

@@ -97,9 +97,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     }
 
     private void set(int state, boolean applyPhysics, String what) {
-        if (applyPhysics && !NativeAccess.preparePhysics(world, x, z)) {
-            throw new IllegalStateException(what + ": neighbouring chunk unavailable");
-        }
+        if (applyPhysics) NativeAccess.preparePhysics(world, x, z);
         // CraftBukkit removes the old block entity first: no contents, experience, record or book drop.
         int mode = (applyPhysics ? SoulBlocks.set_mode.UPDATE : SoulBlocks.set_mode.NO_PHYSICS)
                 | NativeProps.skipBlockEntityDrops();
