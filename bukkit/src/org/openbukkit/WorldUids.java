@@ -82,10 +82,12 @@ final class WorldUids {
         String namespace = colon > 0 ? key.substring(0, colon) : "minecraft";
         String path = colon > 0 ? key.substring(colon + 1) : key;
         if (extra) {
-            if (folder != null && !folder.isEmpty()) {
-                out.add(new File(new File(root, folder), "uid.dat"));
-            }
             addDimensionDir(out, root, dimensionDir);
+            if (folder != null && !folder.isEmpty() && !folder.equals(level)) {
+                add(out, new File(new File(root, folder), "uid.dat"));
+            }
+            File own = new File(new File(new File(new File(root, level), "dimensions"), namespace), path);
+            add(out, new File(own, "uid.dat"));
             return out;
         }
         if (key.equals("minecraft:overworld")) {
