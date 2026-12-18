@@ -34,9 +34,7 @@ import zipfile
 UA = "openbukkit-plugin-test"
 # The line a host logs once it accepts players (Vanilla's "Done (<seconds>s)!").
 READY = r"Done \("
-GAME_VERSIONS = ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
-# The Minecraft version the layer is built for (nms/minecraft.txt).
-MINECRAFT = GAME_VERSIONS[0]
+GAME_VERSIONS = ["26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
 LOADERS = ["paper", "spigot", "bukkit", "purpur", "folia"]
 # Plugins that are neither on Hangar nor on Modrinth but are needed by many others.
 KNOWN = {
@@ -371,21 +369,19 @@ ENVIRONMENT = re.compile(
     # the test runs commands without arguments: a plugin that reads the first one unchecked fails on Paper too
     r"|Unhandled exception executing command '\S+' in plugin .*ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0")
 # The plugin's own word that it does not support this Minecraft version (it would fail on Paper
-# the same way): reported as not-ready, not as the layer's failure.
+# 26.3 the same way): reported as not-ready, not as the layer's failure.
 NOT_READY = [
-    (re.compile(r"Unsupported minecraft server version"), f"the plugin rejects {MINECRAFT}"),
-    (re.compile(r"Minecraft [\d.]+ is not supported"), f"the plugin rejects {MINECRAFT}"),
-    (re.compile(r"Missing NMSWrapper implementation for version|No implementation found for version"),
-     f"the plugin has no Minecraft internals adapter for {MINECRAFT}"),
-    (re.compile(r"supports Minecraft \S+ up to \(not including\) "), f"the plugin rejects {MINECRAFT}"),
+    (re.compile(r"Unsupported minecraft server version"), "the plugin rejects 26.3"),
+    (re.compile(r"Minecraft [\d.]+ is not supported"), "the plugin rejects 26.3"),
+    (re.compile(r"Missing NMSWrapper implementation for version"), "the plugin has no Minecraft internals adapter for 26.3"),
     (re.compile(r"Missing required JVM argument: -javaagent"), "needs a Java agent at JVM start (Nova)"),
     (re.compile(r"ChannelNotRegisteredException"), "sends on a channel it never registered (Paper throws as well)"),
     (re.compile(r"kr\.toxicity\.hud\.shaded\.kotlin\.UninitializedPropertyAccessException: lateinit property nms"),
-     f"the plugin has no Minecraft internals adapter for {MINECRAFT}"),
+     "the plugin has no Minecraft internals adapter for 26.3"),
     (re.compile(r"UnsupportedClassVersionError: .* class file version \d+\.0|is built for Java \d+, the layer runs on Java"),
      "built for a newer Java than the runtime the test ran on"),
     (re.compile(r"Failed same module check: subclass \S+ .* sealed class net\.kyori\.adventure\."),
-     "implements a sealed Adventure type of an older Adventure (Paper's Adventure refuses it as well)"),
+     "implements a sealed Adventure type of an older Adventure (Paper 26.3's Adventure refuses it as well)"),
     (re.compile(r"Migration of schema \S+ to version .* failed! Changes successfully rolled back"),
      "its own database migration fails on its default database (Paper fails the same way)"),
     (re.compile(r"ClassCastException: class [\w.]+\.net\.kyori\.adventure\.text\.\w+ cannot be cast to class net\.kyori\.adventure\.text\.Component"),
@@ -617,7 +613,7 @@ def finish(server, result, work):
     else:
         gone = [c for c in MOJANG_CLASS_MISSING.findall(text) if c not in minecraft_classes(CACHE_DIR)]
         if gone:
-            result["not_ready"] = f"built for another Minecraft version ({gone[0]} is not in {MINECRAFT})"
+            result["not_ready"] = f"built for another Minecraft version ({gone[0]} is not in 26.3)"
     result["notes"] = notes[:5]
     result["exceptions"] = sorted(exceptions, key=lambda k: -exceptions[k])[:15]
     return result
@@ -628,12 +624,10 @@ CACHE_DIR = ""  # set by main: the download cache (Mojang's server jar)
 
 
 def minecraft_classes(cache):
-    """Class names (internal) of Mojang's server jar of nms/minecraft.txt in the cache, empty when it is not there."""
+    """Class names (internal) of Mojang's server jar in the cache, empty when it is not there."""
     if cache not in _MINECRAFT_CLASSES:
         names = set()
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nms", "minecraft.txt")) as f:
-            sha = [line.split()[2] for line in f if line.strip() and not line.startswith("#")][0]
-        for jar in glob.glob(os.path.join(cache, "minecraft", sha, "META-INF", "versions", "*", "server-*.jar")):
+        for jar in glob.glob(os.path.join(cache, "minecraft", "*", "META-INF", "versions", "*", "server-*.jar")):
             with zipfile.ZipFile(jar) as z:
                 names |= {n[:-6] for n in z.namelist() if n.endswith(".class")}
         _MINECRAFT_CLASSES[cache] = names
@@ -797,7 +791,7 @@ def report(args, cases):
              f"{len(tested)} plugins tested ({len(cases) - len(tested)} skipped, not needed or combinations): "
              f"{len(enabled)} enable ({pct(len(enabled), len(tested))}), "
              f"{len(passed)} pass without any error ({pct(len(passed), len(tested))}). "
-             f"{len(not_ready)} not ready for {MINECRAFT} themselves (not counted).", "",
+             f"{len(not_ready)} not ready for 26.3 themselves (not counted).", "",
              "| # | Plugin | Version | Status | Not implemented / errors |", "|---:|---|---|---|---|"]
     for i, c in enumerate(cases, 1):
         detail = "; ".join(c.get("not_implemented", [])[:6])

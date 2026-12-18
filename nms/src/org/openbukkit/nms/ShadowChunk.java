@@ -54,6 +54,11 @@ final class ShadowChunk extends LevelChunk {
             entities.put(pos, entity);
         }
         Fields.set(chunk, ChunkAccess.class, "blockEntities", entities);
+        Fields.set(chunk, ChunkAccess.class, "heightmaps",
+                new java.util.EnumMap<>(net.minecraft.world.level.levelgen.Heightmap.Types.class));
+        Fields.set(chunk, ChunkAccess.class, "pendingBlockEntities", new java.util.HashMap<>());
+        Fields.set(chunk, ChunkAccess.class, "postProcessing",
+                new it.unimi.dsi.fastutil.shorts.ShortList[level.getSectionsCount()]);
         Object data = Nms.host().newPersistentData();
         if (data != null) {
             // Paper's chunk container (plugins mark chunks in it, Iris its structure sections); per view, empty
@@ -101,6 +106,13 @@ final class ShadowChunk extends LevelChunk {
                     : sections[index].getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
         }
         return getLevel().getBlockState(pos);
+    }
+
+    @Override
+    public BlockState setBlockState(BlockPos pos, BlockState state, int flags) {
+        BlockState prev = getBlockState(pos);
+        getLevel().setBlock(pos, state, flags);
+        return prev;
     }
 
     /** Sections that read their blocks from Soulshale (Geyser reads blocks through them). */
@@ -163,6 +175,18 @@ final class ShadowChunk extends LevelChunk {
         @Override
         public boolean hasOnlyAir() {
             return false;
+        }
+
+        @Override
+        public boolean maybeHas(java.util.function.Predicate<BlockState> predicate) {
+            return false;
+        }
+
+        @Override
+        public BlockState setBlockState(int x, int y, int z, BlockState state, boolean useLocks) {
+            BlockState prev = getBlockState(x, y, z);
+            level.setBlock(new BlockPos(this.x + x, this.y + y, this.z + z), state, 19);
+            return prev;
         }
     }
 

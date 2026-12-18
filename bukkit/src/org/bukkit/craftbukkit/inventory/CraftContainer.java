@@ -50,7 +50,7 @@ public final class CraftContainer extends AbstractContainerMenu {
             sync();
         }
         for (int i = 0; i < size; i++) {
-            addSlot(new Slot(top, i, 0, 0, Slot.Section.CONTAINER));
+            addSlot(new Slot(top, i, 0, 0));
         }
         addStandardInventorySlots(player.getInventory(), 8, 84);
     }

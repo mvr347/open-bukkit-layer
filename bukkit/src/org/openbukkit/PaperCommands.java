@@ -300,6 +300,7 @@ public final class PaperCommands {
         if (context == null) {
             var server = (net.minecraft.server.MinecraftServer) NmsMode.server();
             context = net.minecraft.commands.CommandBuildContext.simple(
+                    server.registryAccess(),
                     server.getWorldData().enabledFeatures());
             buildContext = context;
         }

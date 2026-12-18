@@ -380,12 +380,13 @@ public final class PaperBridge {
         return PaperChunks.nibbles((net.minecraft.world.level.chunk.ChunkAccess) chunk, true);
     }
 
-    /** {@code ChunkAccess.setBiome(x, y, z, biome)} ({@link PaperChunks#setBiome}). */
+    /** {@code ChunkAccess.setNoiseBiome(quartX, quartY, quartZ, biome)} ({@link PaperChunks#setNoiseBiome}). */
     @SuppressWarnings("unchecked")
-    public static void setBiome(Object chunk, int x, int y, int z, Object biome) {
-        PaperChunks.setBiome((net.minecraft.world.level.chunk.ChunkAccess) chunk, x, y, z, (net.minecraft.core.Holder<
-                        net.minecraft.world.level.biome.Biome>)
-                biome);
+    public static void setNoiseBiome(Object chunk, int quartX, int quartY, int quartZ, Object biome) {
+        PaperChunks.setNoiseBiome(
+                (net.minecraft.world.level.chunk.ChunkAccess) chunk, quartX, quartY, quartZ, (net.minecraft.core.Holder<
+                                net.minecraft.world.level.biome.Biome>)
+                        biome);
     }
 
     /** {@code ChunkHolder.getFullChunkNow()}. */
@@ -396,5 +397,9 @@ public final class PaperBridge {
     /** {@code PalettedContainerFactory.biomeContainerRWCodec()}. */
     public static Object biomeContainerRWCodec(Object factory) {
         return PaperChunks.biomeContainerRWCodec((net.minecraft.world.level.chunk.PalettedContainerFactory) factory);
+    }
+
+    public static io.papermc.paper.configuration.WorldConfiguration paperConfig() {
+        return new io.papermc.paper.configuration.WorldConfiguration();
     }
 }

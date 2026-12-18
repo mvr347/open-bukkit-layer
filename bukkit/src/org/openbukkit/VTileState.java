@@ -57,8 +57,10 @@ public abstract class VTileState
     }
 
     final void bind() {
-        if (!org.openbukkit.abi.SoulMenuTargets.available())
-            throw new UnsupportedOperationException("No block entity identity");
+        if (!org.openbukkit.abi.SoulMenuTargets.available()) {
+            requireTarget();
+            return;
+        }
         long handle = world.handle;
         binding = new VirtualStorage.Block(handle, x, y, z, VMenuTarget.identity(handle, getLocation()));
         requireTarget();

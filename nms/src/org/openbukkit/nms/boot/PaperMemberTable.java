@@ -285,12 +285,12 @@ final class PaperMemberTable {
     /** Paper's {@code TagValueOutput.createWrappingWithContext(reporter, registries, tag)}: an output that writes into {@code tag}. */
     private static Member wrappingOutput() {
         ClassDesc self = ClassDesc.ofInternalName(TAG_OUTPUT);
-        ClassDesc provider = ClassDesc.of("net.minecraft.core.HolderGetter$Provider");
+        ClassDesc provider = ClassDesc.of("net.minecraft.core.HolderLookup$Provider");
         ClassDesc ops = ClassDesc.of("com.mojang.serialization.DynamicOps");
         ClassDesc nbtOps = ClassDesc.of("net.minecraft.nbt.NbtOps");
         return new Member(
                 "createWrappingWithContext",
-                "(Lnet/minecraft/util/ProblemReporter;Lnet/minecraft/core/HolderGetter$Provider;"
+                "(Lnet/minecraft/util/ProblemReporter;Lnet/minecraft/core/HolderLookup$Provider;"
                         + "Lnet/minecraft/nbt/CompoundTag;)L" + TAG_OUTPUT + ";",
                 ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
                 code -> code.new_(self)
@@ -333,13 +333,13 @@ final class PaperMemberTable {
 
     private static final String PAPER_LEVEL =
             "(Lnet/minecraft/world/level/storage/WritableLevelData;Lnet/minecraft/resources/ResourceKey;"
-                + "Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/core/Holder;ZILjava/lang/String;Lorg/bukkit/generator/ChunkGenerator;"
-                + "Lorg/bukkit/generator/BiomeProvider;Lorg/bukkit/World$Environment;Ljava/util/function/Supplier;"
+                + "Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/core/Holder;ZZJILjava/lang/String;Lorg/bukkit/generator/ChunkGenerator;"
+                + "Lorg/bukkit/generator/BiomeProvider;Lorg/bukkit/World$Environment;Ljava/util/function/Function;"
                 + "Ljava/util/concurrent/Executor;)V";
     private static final String PAPER_SERVER_LEVEL =
             "(Lnet/minecraft/server/MinecraftServer;Ljava/util/concurrent/Executor;"
                 + "Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lnet/minecraft/world/level/levelgen/WorldGenSettings;"
-                + "Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/world/level/dimension/LevelStem;Ljava/util/List;Z"
+                + "Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/world/level/dimension/LevelStem;ZJLjava/util/List;Z"
                 + "Lnet/minecraft/resources/ResourceKey;Lorg/bukkit/World$Environment;Lorg/bukkit/generator/ChunkGenerator;"
                 + "Lorg/bukkit/generator/BiomeProvider;Lnet/minecraft/world/level/storage/SavedDataStorage;"
                     + L_LOADED_WORLD + ")V";
@@ -542,6 +542,7 @@ final class PaperMemberTable {
                                         "(" + L_ENTITY + ")Z"),
                                 java(SERVER_LEVEL, "getTypeKey", "()Lnet/minecraft/resources/ResourceKey;", "typeKey"),
                                 java(SERVER_LEVEL, "getChunkIfLoaded", "(II)" + L_CHUNK, "chunkNow"),
+                                java(SERVER_LEVEL, "paperConfig", "()Lio/papermc/paper/configuration/WorldConfiguration;", "paperConfig", true),
                                 serverLevelInit()),
                         // uuid: the Bukkit world's UID; worldGenSettings: the world's seed and dimensions (set on the
                         // shadow level)
@@ -839,7 +840,7 @@ final class PaperMemberTable {
                                 "net/minecraft/world/level/storage/LevelStorageSource",
                                 "readExistingSavedData",
                                 "(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;"
-                                    + "Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/core/HolderGetter$Provider;"
+                                    + "Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/core/HolderLookup$Provider;"
                                     + "Lnet/minecraft/world/level/saveddata/SavedDataType;)Lcom/mojang/serialization/DataResult;",
                                 "readExistingSavedData",
                                 true)),
@@ -911,11 +912,15 @@ final class PaperMemberTable {
                                 "packAll")),
                 add(
                         "net/minecraft/server/players/PlayerList",
-                        forward(
-                                "net/minecraft/server/players/PlayerList",
-                                "remove",
-                                "(Lnet/minecraft/server/level/ServerPlayer;)Lnet/kyori/adventure/text/Component;",
-                                "(Lnet/minecraft/server/level/ServerPlayer;)V")),
+                        List.of(
+                                forward(
+                                        "net/minecraft/server/players/PlayerList",
+                                        "remove",
+                                        "(Lnet/minecraft/server/level/ServerPlayer;)Lnet/kyori/adventure/text/Component;",
+                                        "(Lnet/minecraft/server/level/ServerPlayer;)V"),
+                                MojangLoader.nothing("reloadRecipes", "()V")),
+                        List.of(),
+                        List.of()),
                 add(
                         "net/minecraft/world/item/component/BlocksAttacks",
                         forward(
@@ -1097,31 +1102,9 @@ final class PaperMemberTable {
                                 "createEndPlatform",
                                 "(Lnet/minecraft/world/level/ServerLevelAccessor;" + L_POS + "Z" + L_ENTITY + ")V",
                                 "(Lnet/minecraft/world/level/ServerLevelAccessor;" + L_POS + "Z)V")),
-                // 26.3's overload for registry lookups, which 26.4 widened to HolderGetter.Provider
-                // (a supertype): called by plugins built for 26.3 (eco).
-                add(
-                        "net/minecraft/resources/RegistryOps",
-                        forwardStatic(
-                                "net/minecraft/resources/RegistryOps",
-                                "create",
-                                "(Lcom/mojang/serialization/DynamicOps;Lnet/minecraft/core/HolderLookup$Provider;)"
-                                        + "Lnet/minecraft/resources/RegistryOps;",
-                                "(Lcom/mojang/serialization/DynamicOps;Lnet/minecraft/core/HolderGetter$Provider;)"
-                                        + "Lnet/minecraft/resources/RegistryOps;")),
                 // Paper's world name check before a world is created: Soulshale creates worlds itself.
                 add(
                         "net/minecraft/world/level/storage/PrimaryLevelData",
-                        MojangLoader.nothing("checkName", "(Ljava/lang/String;)V")),
-                // 26.3's create(reporter, HolderLookup.Provider, tag), which 26.4 widened to a
-                // HolderGetter.Provider (InteractiveChat's 26.3 internals call it).
-                add(
-                        "net/minecraft/world/level/storage/TagValueInput",
-                        forwardStatic(
-                                "net/minecraft/world/level/storage/TagValueInput",
-                                "create",
-                                "(Lnet/minecraft/util/ProblemReporter;Lnet/minecraft/core/HolderLookup$Provider;"
-                                    + "Lnet/minecraft/nbt/CompoundTag;)Lnet/minecraft/world/level/storage/ValueInput;",
-                                "(Lnet/minecraft/util/ProblemReporter;Lnet/minecraft/core/HolderGetter$Provider;"
-                                    + "Lnet/minecraft/nbt/CompoundTag;)Lnet/minecraft/world/level/storage/ValueInput;")));
+                        MojangLoader.nothing("checkName", "(Ljava/lang/String;)V")));
     }
 }

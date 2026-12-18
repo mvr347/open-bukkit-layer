@@ -244,7 +244,7 @@ final class TapChannel extends AbstractChannel {
 
     /** The profile a plugin gave the login ({@code startClientVerification}), or null. */
     static Object givenProfile(ServerLoginPacketListenerImpl login) {
-        return Fields.get(login, ServerLoginPacketListenerImpl.class, "resolvedUserProfile");
+        return Fields.get(login, ServerLoginPacketListenerImpl.class, "authenticatedProfile");
     }
 
     /** Ends a login a plugin disconnected (Floodgate's kick) with Mojang's login disconnect. */
@@ -476,17 +476,7 @@ final class TapChannel extends AbstractChannel {
         int protocol = b.readVarInt();
         String host = b.readUtf(Short.MAX_VALUE);
         int port = b.readUnsignedShort();
-        int intent = b.readVarInt();
-        return new ClientIntentionPacket(
-                protocol,
-                host,
-                port,
-                switch (intent) {
-                    case 1 -> ClientIntent.STATUS;
-                    case 2 -> ClientIntent.LOGIN;
-                    case 3 -> ClientIntent.TRANSFER;
-                    default -> throw new IllegalArgumentException("unknown intent " + intent);
-                });
+        return new ClientIntentionPacket(protocol, host, port, ClientIntent.byId(b.readVarInt()));
     }
 
     /** A serverbound packet as Soulshale's body; null when Mojang's codec cannot write it. */

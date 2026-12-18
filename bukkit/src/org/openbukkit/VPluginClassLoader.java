@@ -31,6 +31,7 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
     private final File dataFolder;
     private final Logger logger;
     private final ClassLoader libraries;
+    private final ClassLoader libraryLoader;
     private JavaPlugin plugin;
     /** Adapts the classes of a plugin built against an older API; null when it needs nothing. */
     private LegacyApi legacy;
@@ -69,6 +70,7 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
         this.dataFolder = dataFolder;
         this.logger = logger;
         this.libraries = libraries;
+        this.libraryLoader = libraries;
         ALL.add(this);
     }
 

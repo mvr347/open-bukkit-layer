@@ -112,6 +112,10 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
         if (status == SoulCore.status.NOT_LOADED && NativeAccess.loadChunk(world.id, x >> 4, z >> 4)) {
             status = call.getAsInt();
         }
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            Layer.server.scheduler.onWorld(world.id, () -> set(state, applyPhysics, what));
+            return;
+        }
         Ctx.check(status, what);
     }
 
@@ -161,10 +165,93 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
         return VBlockSources.blockCall(world, x, y, z, SoulBlocks::is_suffocating, "Block.isSuffocating");
     }
 
-    /** {@code Level.getBiome}: the stored biome of the block (biomes are kept per block since 26.4). */
+    /**
+     * {@code Level.getBiome}: the stored biome of the nearest quarter-block corner after Vanilla's
+     * seeded jitter ({@code BiomeManager}'s zoom), as blocks see it (grass colour, rain).
+     */
     @Override
     public org.bukkit.block.Biome getComputedBiome() {
-        return getBiome();
+        long seed = zoomSeed(world.getSeed());
+        int bx = x - 2;
+        int by = y - 2;
+        int bz = z - 2;
+        int qx = bx >> 2;
+        int qy = by >> 2;
+        int qz = bz >> 2;
+        double fx = (bx & 3) / 4.0;
+        double fy = (by & 3) / 4.0;
+        double fz = (bz & 3) / 4.0;
+        int best = 0;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (int corner = 0; corner < 8; corner++) {
+            boolean lx = (corner & 4) == 0;
+            boolean ly = (corner & 2) == 0;
+            boolean lz = (corner & 1) == 0;
+            double d = fiddledDistance(
+                    seed,
+                    lx ? qx : qx + 1,
+                    ly ? qy : qy + 1,
+                    lz ? qz : qz + 1,
+                    lx ? fx : fx - 1,
+                    ly ? fy : fy - 1,
+                    lz ? fz : fz - 1);
+            if (nearest > d) {
+                best = corner;
+                nearest = d;
+            }
+        }
+        int cx = (best & 4) == 0 ? qx : qx + 1;
+        int cy = (best & 2) == 0 ? qy : qy + 1;
+        int cz = (best & 1) == 0 ? qz : qz + 1;
+        int minY = world.getMinHeight();
+        int qyClamped = Math.clamp(cy, minY >> 2, (world.getMaxHeight() - 1) >> 2);
+        String key = NativeAccess.biome(world, cx << 2, qyClamped << 2, cz << 2);
+        org.bukkit.NamespacedKey k = key == null ? null : org.bukkit.NamespacedKey.fromString(key);
+        org.bukkit.block.Biome b = k == null ? null : org.bukkit.Registry.BIOME.get(k);
+        return b != null ? b : org.bukkit.block.Biome.PLAINS;
+    }
+
+    /** {@code BiomeManager.obfuscateSeed}: the first 8 bytes (little-endian) of SHA-256 of the seed's little-endian bytes. */
+    private static long zoomSeed(long seed) {
+        try {
+            byte[] in = java.nio.ByteBuffer.allocate(8)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .putLong(seed)
+                    .array();
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(in);
+            return java.nio.ByteBuffer.wrap(hash, 0, 8)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .getLong();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** {@code LinearCongruentialGenerator.next}. */
+    private static long lcg(long a, long b) {
+        return a * (a * 6364136223846793005L + 1442695040888963407L) + b;
+    }
+
+    /** {@code BiomeManager.getFiddledDistance}. */
+    private static double fiddledDistance(long seed, int x, int y, int z, double fx, double fy, double fz) {
+        long l = lcg(seed, x);
+        l = lcg(l, y);
+        l = lcg(l, z);
+        l = lcg(l, x);
+        l = lcg(l, y);
+        l = lcg(l, z);
+        double dx = fiddle(l);
+        l = lcg(l, seed);
+        double dy = fiddle(l);
+        l = lcg(l, seed);
+        double dz = fiddle(l);
+        return (fz + dz) * (fz + dz) + (fy + dy) * (fy + dy) + (fx + dx) * (fx + dx);
+    }
+
+    /** {@code BiomeManager.getFiddle}. */
+    private static double fiddle(long l) {
+        double d = Math.floorMod(l >> 24, 1024) / 1024.0;
+        return (d - 0.5) * 0.9;
     }
 
     @Override

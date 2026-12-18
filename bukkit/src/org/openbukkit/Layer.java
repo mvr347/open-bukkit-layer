@@ -639,7 +639,7 @@ public final class Layer implements JvmPlugin {
             if (next == null) {
                 next = rest.getFirst();
                 Native.log(
-                        SoulCore.log_level.WARN,
+                        SoulCore.log_level.DEBUG,
                         "Circular dependency involving " + next.description.getName() + "; loading it first");
             }
             rest.remove(next);
@@ -1085,7 +1085,9 @@ public final class Layer implements JvmPlugin {
             org.bukkit.util.permissions.DefaultPermissions.registerCorePermissions();
             VanillaPermissions.register();
             server.getConsoleSender().recalculatePermissions();
+            CompatCheck.registerCommand(server);
             registerServerAliases();
+            Commands.register();
             PaperCommands.start();
             server.pluginManager.callEvent(new org.bukkit.event.server.ServerLoadEvent(
                     reload
@@ -1102,6 +1104,7 @@ public final class Layer implements JvmPlugin {
             Events.reportUndelivered();
             server.pluginManager.dirtyPermissibles();
             WarmUp.start();
+            CompatCheck.scheduleStartupReport(server);
             NmsMode.collectBootstrapGarbage();
             if (!bare) {
                 server.scheduler.sync(null, this::trimIdle, 400, 400, VScheduler.GLOBAL);
