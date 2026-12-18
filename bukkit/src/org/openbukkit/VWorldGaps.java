@@ -905,12 +905,17 @@ interface VWorldGaps extends World {
 
     /** The loaded (full) chunks, as {@code chunks.loaded} packs them. */
     default long[] loadedChunkKeys() {
+        if (Layer.server != null && Layer.server.stopping) {
+            return new long[0];
+        }
         List<Long> keys = new ArrayList<>();
-        Ctx.check(
-                Native.forEach(
-                        sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink),
-                        item -> keys.add(item.reinterpret(8).get(JAVA_LONG, 0))),
-                "World.getLoadedChunks");
+        int status = Native.forEach(
+                sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink),
+                item -> keys.add(item.reinterpret(8).get(JAVA_LONG, 0)));
+        if (status == SoulCore.status.WRONG_OWNER && !Ctx.mine()) {
+            return new long[0];
+        }
+        Ctx.check(status, "World.getLoadedChunks");
         long[] out = new long[keys.size()];
         for (int i = 0; i < out.length; i++) {
             out[i] = keys.get(i);
