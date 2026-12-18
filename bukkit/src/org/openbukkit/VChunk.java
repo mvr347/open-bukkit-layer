@@ -256,7 +256,18 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
                     && m.get("y") instanceof Number by
                     && m.get("z") instanceof Number bz)) throw new IllegalStateException("Invalid block entity");
             int px = bx.intValue(), py = by.intValue(), pz = bz.intValue();
-            int state = NativeAccess.state(world, px, py, pz);
+            if ((px >> 4) != x || (pz >> 4) != z) {
+                continue;
+            }
+            int state;
+            try {
+                state = NativeAccess.state(world, px, py, pz);
+            } catch (IllegalStateException ex) {
+                continue;
+            }
+            if (state < 0) {
+                continue;
+            }
             @SuppressWarnings("unchecked")
             VTileState tile = VTileKinds.of(world, px, py, pz, state, (java.util.Map<String, Object>) m);
             if (!useSnapshot) tile.bind();

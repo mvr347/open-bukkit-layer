@@ -85,6 +85,9 @@ final class WorldEvents {
         m.put("org/bukkit/event/player/PlayerInteractEvent", SoulEvents.event.PLAYER_INTERACT);
         m.put("org/bukkit/event/player/PlayerInteractEntityEvent", SoulEvents.event.PLAYER_INTERACT_ENTITY);
         m.put("org/bukkit/event/player/PlayerInteractAtEntityEvent", SoulEvents.event.PLAYER_INTERACT_ENTITY);
+        if (!ServerStateEvents.NATIVE) {
+            m.put("io/papermc/paper/event/player/PlayerItemFrameChangeEvent", SoulEvents.event.PLAYER_INTERACT_ENTITY);
+        }
         m.put("org/bukkit/event/entity/EntityDamageEvent", SoulEvents.event.ENTITY_DAMAGE);
         m.put("org/bukkit/event/entity/EntityDamageByEntityEvent", SoulEvents.event.ENTITY_DAMAGE);
         m.put("org/bukkit/event/entity/PlayerDeathEvent", SoulEvents.event.PLAYER_DEATH);
@@ -711,18 +714,30 @@ final class WorldEvents {
 
     private static final class Damage extends Events.State {
         private final EntityDamageEvent event;
+        private final io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent;
         private double damage;
 
-        private Damage(MemorySegment e, EntityDamageEvent event) {
+        private Damage(
+                MemorySegment e,
+                EntityDamageEvent event,
+                io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent) {
             super(e);
             this.event = event;
+            this.frameEvent = frameEvent;
             this.damage = event.getDamage();
             event.setCancelled(cancelled());
+            if (frameEvent != null) {
+                frameEvent.setCancelled(cancelled());
+            }
         }
 
         @SuppressWarnings("removal")
         static Damage of(MemorySegment e) {
-            if (!Events.listens(EntityDamageEvent.class) && !Events.listens(EntityDamageByEntityEvent.class)) {
+            boolean frameFallback = !ServerStateEvents.NATIVE
+                    && Events.listens(io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class);
+            if (!Events.listens(EntityDamageEvent.class)
+                    && !Events.listens(EntityDamageByEntityEvent.class)
+                    && !frameFallback) {
                 return null;
             }
             VWorld w = world(e, SoulEvents.EntityDamageEvent.world);
@@ -767,12 +782,32 @@ final class WorldEvents {
                         ? new EntityDamageByEntityEvent(damager, victim, cause, built, amount)
                         : byBlock != null ? byBlock : new EntityDamageEvent(victim, cause, built, amount);
             }
-            return new Damage(e, event);
+            io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent = null;
+            if (frameFallback && victim instanceof org.bukkit.entity.ItemFrame frame && damager instanceof VPlayer player) {
+                ItemStack current = frame.getItem();
+                if (current != null && !current.getType().isAir()) {
+                    frameEvent = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent(
+                            player,
+                            frame,
+                            current.clone(),
+                            io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.REMOVE);
+                }
+            }
+            return new Damage(e, event, frameEvent);
         }
 
         @Override
         void stage(EventPriority p) {
             Layer.server.pluginManager.call(event, p);
+            if (frameEvent != null) {
+                if (p != EventPriority.MONITOR && event.isCancelled()) {
+                    frameEvent.setCancelled(true);
+                }
+                Layer.server.pluginManager.call(frameEvent, p);
+                if (p != EventPriority.MONITOR && frameEvent.isCancelled()) {
+                    event.setCancelled(true);
+                }
+            }
             if (p == EventPriority.MONITOR) {
                 if (!event.isCancelled()) {
                     VEntity.rememberDamage(event.getEntity().getUniqueId(), event);
@@ -1289,14 +1324,41 @@ final class WorldEvents {
      * get it too. Cancelling it cancels the interaction.
      */
     private static final class InteractEntity extends Cancellable {
-        InteractEntity(MemorySegment e, org.bukkit.event.player.PlayerInteractAtEntityEvent event) {
+        private final io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent;
+
+        InteractEntity(
+                MemorySegment e,
+                org.bukkit.event.player.PlayerInteractAtEntityEvent event,
+                io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent) {
             super(e, event);
+            this.frameEvent = frameEvent;
+            if (frameEvent != null) {
+                frameEvent.setCancelled(cancelled());
+            }
+        }
+
+        @Override
+        void stage(EventPriority p) {
+            super.stage(p);
+            if (frameEvent != null) {
+                if (p != EventPriority.MONITOR && ((org.bukkit.event.Cancellable) event).isCancelled()) {
+                    frameEvent.setCancelled(true);
+                }
+                Layer.server.pluginManager.call(frameEvent, p);
+                if (p != EventPriority.MONITOR && frameEvent.isCancelled()) {
+                    ((org.bukkit.event.Cancellable) event).setCancelled(true);
+                    cancel(true);
+                }
+            }
         }
 
         static InteractEntity of(MemorySegment e) {
+            boolean frameFallback = !ServerStateEvents.NATIVE
+                    && Events.listens(io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class);
             // The event shares its handlers with PlayerInteractEntityEvent.
             if (!Events.listens(org.bukkit.event.player.PlayerInteractEntityEvent.class)
-                    && !Events.listens(org.bukkit.event.player.PlayerInteractAtEntityEvent.class)) {
+                    && !Events.listens(org.bukkit.event.player.PlayerInteractAtEntityEvent.class)
+                    && !frameFallback) {
                 return null;
             }
             VPlayer player = Layer.server.players.get(uuid(e, SoulEvents.InteractEntityEvent.player));
@@ -1311,6 +1373,26 @@ final class WorldEvents {
             EquipmentSlot hand = e.get(JAVA_INT, SoulEvents.InteractEntityEvent.hand) == SoulCore.hand.OFF
                     ? EquipmentSlot.OFF_HAND
                     : EquipmentSlot.HAND;
+            io.papermc.paper.event.player.PlayerItemFrameChangeEvent frameEvent = null;
+            if (frameFallback && clicked instanceof org.bukkit.entity.ItemFrame frame) {
+                ItemStack current = frame.getItem();
+                if (current == null || current.getType().isAir()) {
+                    ItemStack held = player.getInventory().getItem(hand);
+                    if (held != null && !held.getType().isAir()) {
+                        frameEvent = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent(
+                                player,
+                                frame,
+                                held.clone(),
+                                io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.PLACE);
+                    }
+                } else {
+                    frameEvent = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent(
+                            player,
+                            frame,
+                            current.clone(),
+                            io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.ROTATE);
+                }
+            }
             long point = SoulEvents.InteractEntityEvent.point;
             Location base = clicked.getLocation();
             return new InteractEntity(
@@ -1322,7 +1404,8 @@ final class WorldEvents {
                                     e.get(JAVA_DOUBLE, point + SoulCore.Vec3.x) - base.getX(),
                                     e.get(JAVA_DOUBLE, point + SoulCore.Vec3.y) - base.getY(),
                                     e.get(JAVA_DOUBLE, point + SoulCore.Vec3.z) - base.getZ()),
-                            hand));
+                            hand),
+                    frameEvent);
         }
     }
 

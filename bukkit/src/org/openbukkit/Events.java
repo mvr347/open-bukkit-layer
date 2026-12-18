@@ -133,11 +133,20 @@ final class Events {
      * A plugin registered a listener: subscribes its native event when no plugin jar named it at
      * load (a class first used at run time), or warns once where the server cannot do that.
      */
+    static void ensureSubscribed(int kind) {
+        if (LATE && started && !subscribed.contains(kind)) {
+            subscribeLate(kind);
+        }
+    }
+
     static void listened(Class<?> type) {
         ServerTicks.listened(type);
+        if (!ServerStateEvents.NATIVE && type == io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class) {
+            ensureSubscribed(SoulEvents.event.ENTITY_DAMAGE);
+        }
         Integer kind = KINDS.get(type.getName().replace('.', '/'));
-        if (kind != null && LATE && started && !subscribed.contains(kind)) {
-            subscribeLate(kind);
+        if (kind != null) {
+            ensureSubscribed(kind);
         }
         if (kind != null && !subscribed.contains(kind) && warned.add(type)) {
             Native.log(
