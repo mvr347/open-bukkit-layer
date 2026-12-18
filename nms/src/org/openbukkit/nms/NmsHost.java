@@ -468,6 +468,11 @@ public interface NmsHost {
         return null;
     }
 
+    /** Whether this thread may wait for a world's owner; a network thread may not. */
+    default boolean mayWaitForWorld() {
+        return true;
+    }
+
     /** Reads one view on the owner so its parts come from the same world state. */
     default <T> T readWorld(String dimension, java.util.function.Supplier<T> read) {
         return read.get();

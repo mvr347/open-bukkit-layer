@@ -715,8 +715,13 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
+    public boolean mayWaitForWorld() {
+        return isServerThread() || io.netty.util.internal.ThreadExecutorMap.currentExecutor() == null;
+    }
+
+    @Override
     public <T> T readWorld(String dimension, java.util.function.Supplier<T> read) {
-        if (!isServerThread() && io.netty.util.internal.ThreadExecutorMap.currentExecutor() != null) {
+        if (!mayWaitForWorld()) {
             throw new IllegalStateException("Cannot wait for a world on the network thread");
         }
         return Ctx.asyncTask() ? Layer.server.scheduler.onWorldAndWait(world(dimension).id, read) : read.get();
