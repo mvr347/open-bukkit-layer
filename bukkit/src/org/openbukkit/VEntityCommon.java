@@ -426,7 +426,7 @@ public abstract class VEntityCommon extends VEntityBase {
         return teleport(destination.getLocation());
     }
 
-    /** A player moves on the global owner once the destination chunk is loaded. */
+    /** A player moves on the global owner once the destination chunk is loaded, also to another world. */
     @Override
     public java.util.concurrent.CompletableFuture<Boolean> teleportAsync(
             Location location,
@@ -461,7 +461,7 @@ public abstract class VEntityCommon extends VEntityBase {
             var loaded = new java.util.concurrent.CompletableFuture<org.bukkit.Chunk>();
             // Register before enqueueing so even a fast load runs the teleport on the global owner.
             var move = loaded.thenApply(chunk -> player.isValid()
-                    && player.getWorld() == target
+                    && Layer.server.world(target.id) == target
                     && target.isChunkLoaded(x, z)
                     && (options.length == 0 ? player.teleport(to, cause) : player.teleport(to, cause, options)));
             try {

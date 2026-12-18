@@ -127,7 +127,7 @@ public final class BehavePlugin extends JavaPlugin {
     }
 
     /** {@code call <target> <method> [args]}: one call with arguments parsed from the words. */
-    private Object call(String[] a) {
+    Object call(String[] a) {
         Object target = fixture.target(a[0]);
         Class<?> api = fixture.apiOf(a[0]);
         if (api == null) {

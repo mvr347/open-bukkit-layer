@@ -409,6 +409,16 @@ final class Fuzz {
         }
     }
 
+    /** One call from inside an event handler (policy {@code call:<target>:<method>[:<arg>...]}). */
+    void callInside(Event e, Object rec) {
+        Map<String, Object> in = new LinkedHashMap<>();
+        in.put("in", Norm.eventName(e.getClass()));
+        in.put("call", rec);
+        synchronized (inside) {
+            inside.add(in);
+        }
+    }
+
     List<Object> takeInside() {
         synchronized (inside) {
             List<Object> out = new ArrayList<>(inside);

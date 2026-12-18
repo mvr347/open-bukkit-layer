@@ -11,7 +11,7 @@ Steps (besides those of scenario_test.py: con, a, b, wait, chat):
   {eid:<name>}        in a bot step: the entity id of a test entity (pig, zombie, villager, stand,
                       cart, item) or a bot on that server
 Policies: cancel, uncancel, set:<setter>:<pool index>, fuzz:<seed>:<calls> (random API calls inside
-the next handler of that event).
+the next handler of that event), call:<target>:<method>[:<arg>...] (one call inside the next handler).
 """
 
 
@@ -138,6 +138,14 @@ SCENARIOS = [
     {"name": "teleport-command", "steps": ["con tp pt00000 4.5 200 4.5", "con tp pt00001 pt00000"]},
     {"name": "teleport-nether", "steps": ["bh call playerA teleport 0.5,120,0.5,world_nether", "wait 2",
                                           "bh call playerA teleport 0.5,200,0.5,world", "wait 1"]},
+    {"name": "teleport-nether-in-event", "steps": [
+        "bh policy PlayerArmSwingEvent call:playerA:teleport:0.5,120,0.5,world_nether", "a !swing", "wait 2",
+        "bh call playerA teleport 0.5,200,0.5,world", "wait 1"]},
+    {"name": "teleport-nether-async", "steps": ["bh call playerA teleportAsync 0.5,120,0.5,world_nether", "wait 2",
+                                                "bh call playerA teleportAsync 0.5,200,0.5,world", "wait 1"]},
+    {"name": "teleport-nether-async-in-event", "steps": [
+        "bh policy PlayerArmSwingEvent call:playerA:teleportAsync:0.5,120,0.5,world_nether", "a !swing", "wait 2",
+        "bh call playerA teleport 0.5,200,0.5,world", "wait 1"]},
     {"name": "gamemode", "steps": ["bh call playerA setGameMode SURVIVAL", "con gamemode adventure pt00000",
                                    "bh call playerA setGameMode SPECTATOR", "bh call playerA setGameMode CREATIVE"]},
     {"name": "gamemode-cancel", "steps": ["bh policy PlayerGameModeChangeEvent cancel",

@@ -1188,9 +1188,6 @@ final class Events {
             if (cancelled()) {
                 return;
             }
-            if (silent) {
-                return;
-            }
             VPlayer player = (VPlayer) event.getPlayer();
             // Paper: leaving the world closes the player's own inventory view (an open menu
             // closes in the core and fires its own close).

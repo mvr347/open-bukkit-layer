@@ -1043,6 +1043,18 @@ public abstract class VPlayer extends VPlayerDisplay
     }
 
     boolean teleport(Location location, PlayerTeleportEvent.TeleportCause cause, boolean fireEvent) {
+        return teleport(location, cause, fireEvent, true);
+    }
+
+    /**
+     * A world change asked for where the server cannot move the player between worlds (an event
+     * handler on a world's owner): it runs at the next safe point unless a later teleport
+     * replaced it; null when none waits. Only touched under the layer's lock.
+     */
+    private Object pendingTransfer;
+
+    private boolean teleport(
+            Location location, PlayerTeleportEvent.TeleportCause cause, boolean fireEvent, boolean mayDefer) {
         if (location == null || location.getWorld() == null) {
             throw new IllegalArgumentException("location" + (location == null ? "" : ".world") + " cannot be null");
         }
@@ -1105,6 +1117,9 @@ public abstract class VPlayer extends VPlayerDisplay
             int status = crossWorld
                     ? SoulPlayers.move_now(Ctx.current(), s.uuid(uuid), loc)
                     : SoulEntities.teleport(Ctx.current(), s.uuid(uuid), loc);
+            if (crossWorld && status == SoulCore.status.WRONG_OWNER && mayDefer) {
+                return deferTransfer(to, cause);
+            }
             if (status != SoulCore.status.OK) {
                 return false;
             }
@@ -1118,6 +1133,39 @@ public abstract class VPlayer extends VPlayerDisplay
                 return false;
             }
         }
+        pendingTransfer = null;
+        movedFrom = null;
+        return true;
+    }
+
+    /**
+     * Paper changes the world inside an event handler at once; the worlds tick in parallel here,
+     * so the player moves at the next safe point (the global owner between ticks, where the
+     * teleport event has already fired). Refused now where that move would be refused.
+     */
+    private boolean deferTransfer(Location to, PlayerTeleportEvent.TeleportCause cause) {
+        if (isDead() || Math.abs(to.getX()) >= 3.0E7 || Math.abs(to.getZ()) >= 3.0E7 || Math.abs(to.getY()) >= 2.0E7) {
+            return false;
+        }
+        Object token = new Object();
+        Location target = to.clone();
+        try {
+            Layer.server.scheduler.onMain(() -> {
+                if (pendingTransfer != token) {
+                    return;
+                }
+                pendingTransfer = null;
+                if (isValid() && !teleport(target, cause, false, false)) {
+                    Layer.server
+                            .getLogger()
+                            .warning("The world change of " + getName() + " to "
+                                    + target.getWorld().getName() + " was refused at the next tick");
+                }
+            });
+        } catch (RuntimeException e) {
+            return false;
+        }
+        pendingTransfer = token;
         movedFrom = null;
         return true;
     }
