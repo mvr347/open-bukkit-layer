@@ -1121,6 +1121,9 @@ final class SelfTestEvents {
             throw new AssertionError("setRespawnWorld succeeded without a server");
         } catch (UnsupportedOperationException e) {
             check(e.getMessage().contains("worlds.spawn"), "setRespawnWorld reads the loaded world's spawn");
+        } catch (IllegalStateException e) {
+            // no server: the world's handle is looked up first (Api.handle) and is not there
+            check(e.getMessage().contains("Missing world handle"), "setRespawnWorld looks up the world's handle");
         } finally {
             Layer.server.worlds = worlds;
         }
