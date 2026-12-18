@@ -2,7 +2,6 @@
 package org.openbukkit;
 
 import java.lang.invoke.MethodHandle;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -41,10 +40,19 @@ public abstract class VGenWorldInfo implements WorldInfo {
         return name;
     }
 
-    /** The UUID {@link VWorld} gives the same dimension. */
+    /**
+     * The UUID {@link VWorld} gives the same dimension ({@link WorldUids}): the one this run kept
+     * for the key, else the loaded world's, else the derived one (a world whose generator runs
+     * before it was ever loaded in this run).
+     */
     @Override
     public UUID getUID() {
-        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        UUID known = WorldUids.known(key);
+        if (known != null) {
+            return known;
+        }
+        org.bukkit.World world = Layer.server == null ? null : Layer.server.getWorld(net.kyori.adventure.key.Key.key(key));
+        return world != null ? world.getUID() : WorldUids.derived(key);
     }
 
     @Override

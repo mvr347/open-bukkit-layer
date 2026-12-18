@@ -418,6 +418,7 @@ public final class SelfTest {
         SelfTestApi.mapCanvases();
         SelfTestApi.menuViews();
         SelfTestApi.structures();
+        SelfTestWorldUids.run();
         SelfTestApi.apiPartD();
         SelfTestApi.apiGaps730();
         SelfTestApi.messagePaths();

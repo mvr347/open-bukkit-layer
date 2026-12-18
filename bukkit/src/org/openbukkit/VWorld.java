@@ -8,7 +8,6 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -26,8 +25,8 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     static final MethodHandle NEW = Impl.constructor(VWorld.class, long.class, String.class, String.class);
 
     private final String name;
+    /** Its UUID once {@link WorldUids} kept one for its key; null until then. */
     private volatile UUID uid;
-    private volatile boolean uidResolved;
 
     /** The type it was created with in this run (createWorld); NORMAL otherwise. */
     org.bukkit.WorldType worldType = org.bukkit.WorldType.NORMAL;
@@ -50,7 +49,30 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     protected VWorld(long handle, String key, String name) {
         super(handle, key);
         this.name = name;
-        this.uid = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        resolveUid();
+    }
+
+    /**
+     * Its UUID from {@link WorldUids}: kept once the server said where the world lies, so it is
+     * the same for the whole run (a plugin that keeps it finds the world with
+     * {@code Server.getWorld(UUID)}). Never throws: {@code getWorld(UUID)} asks every world.
+     */
+    private UUID resolveUid() {
+        UUID u = uid;
+        if (u != null) {
+            return u;
+        }
+        WorldApi.Info info;
+        try {
+            info = WorldApi.infoOf(handle);
+        } catch (RuntimeException | LinkageError e) {
+            info = null; // no server (self test), or the world is gone: the derived UUID, not kept
+        }
+        u = WorldUids.of(key, info);
+        if (WorldUids.known(key) != null) {
+            uid = u;
+        }
+        return u;
     }
 
     /**
@@ -156,36 +178,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public UUID getUID() {
-        if (!uidResolved) {
-            WorldApi.Info info = WorldApi.info(id);
-            if (info != null && info.folder() != null && !info.folder().isEmpty()) {
-                uidResolved = true;
-                java.io.File f = new java.io.File(info.folder(), "uid.dat");
-                if (!f.isFile() || f.length() < 16) {
-                    int colon = key.indexOf(':');
-                    if (colon > 0 && !"minecraft:overworld".equals(key)) {
-                        String rel = "dimensions/" + key.substring(0, colon) + "/" + key.substring(colon + 1) + "/uid.dat";
-                        java.io.File dim = new java.io.File(info.folder(), rel);
-                        if (dim.isFile() && dim.length() >= 16) {
-                            f = dim;
-                        } else {
-                            String level = Layer.server != null ? Layer.server.levelName() : "world";
-                            java.io.File lvlDim = new java.io.File(level, rel);
-                            if (lvlDim.isFile() && lvlDim.length() >= 16) {
-                                f = lvlDim;
-                            }
-                        }
-                    }
-                }
-                if (f.isFile() && f.length() >= 16) {
-                    try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
-                        uid = new UUID(in.readLong(), in.readLong());
-                    } catch (java.io.IOException ignored) {
-                    }
-                }
-            }
-        }
-        return uid;
+        return resolveUid();
     }
 
     @Override
