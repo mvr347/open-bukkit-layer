@@ -23,6 +23,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
 
     volatile VWorldGaps.Unspawned.State draft;
     boolean inSpawnEvent;
+    /** A plugin removed the entity in its spawn event: Paper leaves it out of the world. */
+    boolean removedInSpawnEvent;
 
     /** CraftBukkit's type ({@code CraftPersistentDataContainer}): plugins built against it link to that descriptor. */
     @Override
