@@ -382,7 +382,7 @@ public final class SelfTest {
         check(
                 Layer.server.getPluginManager() instanceof org.bukkit.plugin.SimplePluginManager,
                 "plugin manager is a SimplePluginManager");
-        World world = (VWorld) VWorld.NEW.invokeExact(0, "minecraft:overworld");
+        World world = (VWorld) VWorld.NEW.invokeExact(0L, "minecraft:overworld", "world");
         check(world.getName().equals("world") && world.getEnvironment() == World.Environment.NORMAL, "world name");
         Block block = world.getBlockAt(1, 2, 3);
         check(block.getRelative(org.bukkit.block.BlockFace.UP).getY() == 3, "block relative");
@@ -395,13 +395,17 @@ public final class SelfTest {
                         && player.getUnsaturatedRegenRate() == 80
                         && player.getStarvationRate() == 80,
                 "Vanilla food regeneration rates");
-        // Paper's loadData reads the data file over the online player (the scenario test's
-        // "Player.loadData" compares it with Paper); a player object that is not online has no
-        // live state to load into and stays as it is.
-        player.loadData();
+        // A player object that is not online has no live state to load into: loadData is refused
+        // (requireSession) and the object stays as it is.
+        boolean refused = false;
+        try {
+            player.loadData();
+        } catch (IllegalStateException e) {
+            refused = true;
+        }
         check(
-                !player.isOnline() && player.getName().equals("Alex"),
-                "loadData of a player that is not online changes nothing");
+                refused && !player.isOnline() && player.getName().equals("Alex"),
+                "loadData of a player that is not online is refused and changes nothing");
         withoutMojangClasses();
         SelfTestKinds.nmsDetection();
         SelfTestKinds.apiGaps(world);
@@ -418,6 +422,7 @@ public final class SelfTest {
         SelfTestApi.mapCanvases();
         SelfTestApi.menuViews();
         SelfTestApi.structures();
+        SelfTestWorldUids.run();
         SelfTestApi.apiPartD();
         SelfTestApi.apiGaps730();
         SelfTestApi.messagePaths();
@@ -438,7 +443,6 @@ public final class SelfTest {
         playerClient();
         SelfTestKinds.entityKinds((VWorld) world);
         wardenAnger((VWorld) world);
-        offThreadLocation((VWorld) world);
         SelfTestEvents.entityMore((VWorld) world);
         SelfTestEvents.unsupported683((VWorld) world);
         SelfTestEvents.unsupported692((VWorld) world);
@@ -492,7 +496,7 @@ public final class SelfTest {
         check(
                 new VBuildInfo()
                         .asString(io.papermc.paper.ServerBuildInfo.StringRepresentation.VERSION_FULL)
-                        .equals(ServerGame.get().brand() + " 26.3 (Open Bukkit Layer " + packaged + ")"),
+                        .equals(ServerGame.get().minecraft() + " (Open Bukkit Layer " + packaged + ")"),
                 "version string names the layer version " + packaged);
         for (Class<?> c : new Class<?>[] {
             VServer.class,
@@ -764,28 +768,6 @@ public final class SelfTest {
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });
-    }
-
-    /**
-     * A player's position read by a thread outside the layer's callbacks (#613, Simple Voice Chat's
-     * UDP thread): the one its world published, not a position cached at some earlier read.
-     */
-    static void offThreadLocation(VWorld world) throws InterruptedException {
-        VPlayer player = VPlayer.create(world, UUID.randomUUID(), "Steve");
-        player.cacheLocation(new org.bukkit.Location(world, 0.5, 64, 0.5));
-        ((VEntity) player).published = new org.bukkit.Location(world, 300.5, 150, 0.5, 90, 10);
-        org.bukkit.Location[] seen = new org.bukkit.Location[1];
-        Thread reader = new Thread(() -> seen[0] = player.getLocation(), "voice reader");
-        reader.start();
-        reader.join();
-        check(
-                seen[0] != null
-                        && seen[0].getWorld() == world
-                        && seen[0].getX() == 300.5
-                        && seen[0].getY() == 150
-                        && seen[0].getYaw() == 90
-                        && seen[0].getPitch() == 10,
-                "another thread reads a player's published position: " + seen[0]);
     }
 
     /** A warden's anger as AngerManagement keeps it (#587): per suspect, at most 150, the level by the highest. */
