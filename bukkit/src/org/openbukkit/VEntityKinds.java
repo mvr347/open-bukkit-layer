@@ -175,12 +175,6 @@ public final class VEntityKinds {
         if (data.get("Passengers") instanceof List<?> riders && !riders.isEmpty()) {
             throw new UnsupportedOperationException("Cannot atomically spawn an entity with passengers");
         }
-        if (data.get("Bukkit.persist") instanceof Number n && n.intValue() == 0 && SoulEntities.hostMinor() < 20) {
-            throw new UnsupportedOperationException("Spawning non-persistent entities requires entities 1.20");
-        }
-        if (data.containsKey("BukkitValues") && SoulEntities.hostMinor() < 19) {
-            throw new UnsupportedOperationException("Spawning persistent data requires entities 1.19");
-        }
     }
 
     static Map<String, Object> nbt(Entity e) {

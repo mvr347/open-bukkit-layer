@@ -826,6 +826,14 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
         checkSession();
         int status = Ctx.asyncTask() ? onOwner(call::getAsInt) : call.getAsInt();
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    call.getAsInt();
+                }
+            });
+            return;
+        }
         Ctx.check(status, what);
     }
 

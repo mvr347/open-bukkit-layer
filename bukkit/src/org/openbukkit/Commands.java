@@ -175,15 +175,21 @@ final class Commands {
      * layer does not know (e.g. during a reload), or for a missing or too short record: such a
      * command is refused, it never runs as the console.
      */
+    static final boolean LEGACY_COMMANDS = SoulCommands.hostMinor() < 3;
+
     static CommandSender sender(MemorySegment pointer) {
         if (pointer.equals(MemorySegment.NULL)) {
             return null;
         }
-        MemorySegment rec = pointer.reinterpret(SoulCommands.Sender.SIZE);
-        if (Integer.toUnsignedLong(rec.get(JAVA_INT, SoulCommands.Sender.size)) < SoulCommands.Sender.SIZE) {
+        return senderRecord(pointer.reinterpret(SoulCommands.Sender.SIZE));
+    }
+
+    private static CommandSender senderRecord(MemorySegment rec) {
+        if (!LEGACY_COMMANDS
+                && Integer.toUnsignedLong(rec.get(JAVA_INT, SoulCommands.Sender.size)) < SoulCommands.Sender.SIZE) {
             return null;
         }
-        int kind = rec.get(JAVA_INT, SoulCommands.Sender.kind);
+        int kind = rec.get(JAVA_INT, LEGACY_COMMANDS ? 0L : SoulCommands.Sender.kind);
         if (kind == SoulCommands.sender.CONSOLE) {
             return Layer.server.console;
         }
@@ -218,10 +224,12 @@ final class Commands {
         Ctx.set(ctx);
         Native.epoch++;
         try {
-            MemorySegment inv = invocation.reinterpret(SoulCommands.CommandInvocation.SIZE);
-            int number = inv.get(JAVA_INT, SoulCommands.CommandInvocation.command);
-            String line = Events.str(inv, SoulCommands.CommandInvocation.line).strip();
-            CommandSender who = sender(inv.get(ADDRESS, SoulCommands.CommandInvocation.sender));
+            MemorySegment inv = invocation.reinterpret(LEGACY_COMMANDS ? 96L : SoulCommands.CommandInvocation.SIZE);
+            int number = inv.get(JAVA_INT, LEGACY_COMMANDS ? 4L : SoulCommands.CommandInvocation.command);
+            String line = Events.str(inv, LEGACY_COMMANDS ? 64L : SoulCommands.CommandInvocation.line).strip();
+            CommandSender who = LEGACY_COMMANDS
+                    ? senderRecord(inv.asSlice(8L, 56L))
+                    : sender(inv.get(ADDRESS, SoulCommands.CommandInvocation.sender));
             boolean ok;
             if (who == null) {
                 Native.log(SoulCore.log_level.WARN, "The command /" + line + " was refused: its sender is unknown");
@@ -322,19 +330,32 @@ final class Commands {
         Ctx.set(ctx);
         Native.epoch++;
         try {
-            long size = Integer.toUnsignedLong(
-                    request.reinterpret(JAVA_INT.byteSize()).get(JAVA_INT, 0));
-            if (size < SoulCommands.SuggestRequest.has_rotation) {
-                return SoulCore.status.INVALID_ARGUMENT;
+            MemorySegment req;
+            int number;
+            String remaining;
+            CommandSender who;
+            Location at;
+            if (LEGACY_COMMANDS) {
+                req = request.reinterpret(96L);
+                number = req.get(JAVA_INT, 4L);
+                remaining = Events.str(req, 64L);
+                who = senderRecord(req.asSlice(8L, 56L));
+                at = null;
+            } else {
+                long size = Integer.toUnsignedLong(
+                        request.reinterpret(JAVA_INT.byteSize()).get(JAVA_INT, 0));
+                if (size < SoulCommands.SuggestRequest.has_rotation) {
+                    return SoulCore.status.INVALID_ARGUMENT;
+                }
+                req = request.reinterpret(Math.min(size, SoulCommands.SuggestRequest.SIZE));
+                number = req.get(JAVA_INT, SoulCommands.SuggestRequest.provider);
+                remaining = Events.str(req, SoulCommands.SuggestRequest.remaining);
+                who = sender(req.get(ADDRESS, SoulCommands.SuggestRequest.sender));
+                at = suggestionLocation(req);
             }
-            MemorySegment req = request.reinterpret(Math.min(size, SoulCommands.SuggestRequest.SIZE));
-            int number = req.get(JAVA_INT, SoulCommands.SuggestRequest.provider);
-            String remaining = Events.str(req, SoulCommands.SuggestRequest.remaining);
-            CommandSender who = sender(req.get(ADDRESS, SoulCommands.SuggestRequest.sender));
             if (who == null) {
                 return SoulCore.status.OK;
             }
-            Location at = suggestionLocation(req);
             List<String> found;
             String prefix = "";
             if (number > PROVIDERS) {

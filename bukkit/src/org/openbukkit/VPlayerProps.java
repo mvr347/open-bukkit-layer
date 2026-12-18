@@ -167,6 +167,9 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             Native.scratch();
             int[] status = new int[1];
             double value = Api.prop(uuid, prop, status);
+            if (status[0] == SoulCore.status.NOT_FOUND) {
+                return 0d;
+            }
             Ctx.check(status[0], "Player property " + prop);
             return value;
         });

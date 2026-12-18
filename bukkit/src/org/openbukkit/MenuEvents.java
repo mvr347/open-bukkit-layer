@@ -32,6 +32,7 @@ import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.event.inventory.SmithItemEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
 import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
 import org.openbukkit.jvm.Native;
@@ -169,7 +170,8 @@ final class MenuEvents {
     /** The grid's result through the event's crafting inventory ({@code getInventory().setResult}). */
     private static Events.State craft(MemorySegment e) {
         VPlayer p = Layer.server.players.get(uuid(e, SoulEvents.CraftPrepareEvent.player));
-        if (p == null || !Events.listens(PrepareItemCraftEvent.class)) {
+        boolean listens = Events.listens(PrepareItemCraftEvent.class);
+        if (p == null || (!listens && VRecipes.EXACT_RECIPES.isEmpty())) {
             return null;
         }
         VInventoryView open = p.openView;
@@ -189,6 +191,16 @@ final class MenuEvents {
         grid.recipe = key == null ? null : Layer.server.getRecipe(key);
         ItemStack result = WorldEvents.stack(e, SoulEvents.CraftPrepareEvent.result);
         grid.result = result.clone();
+        Recipe exact = VRecipes.EXACT_RECIPES.get(id);
+        if (exact != null && !VRecipes.matchesExact(exact, grid.getMatrix())) {
+            grid.result = null;
+        }
+        if (!listens) {
+            if (grid.result == null && !result.isEmpty()) {
+                ContainerEvents.stackBack(e, SoulEvents.CraftPrepareEvent.result, () -> null, result).run();
+            }
+            return null;
+        }
         VInventoryView view =
                 VInventoryView.create(p, grid, table ? open.title : Component.translatable("container.crafting"));
         PrepareItemCraftEvent event = new PrepareItemCraftEvent(grid, view, id.equals("minecraft:repair_item"));

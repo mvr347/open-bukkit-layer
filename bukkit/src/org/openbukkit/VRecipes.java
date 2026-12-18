@@ -37,6 +37,7 @@ import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulEvents;
 import org.openbukkit.abi.SoulRecipes;
 import org.openbukkit.jvm.Native;
 
@@ -86,6 +87,10 @@ final class VRecipes {
         } else if (choice instanceof RecipeChoice.ExactChoice && exact != null) {
             kind = SoulRecipes.choice_kind.STACK;
             items.addAll(exact);
+        } else if (choice instanceof RecipeChoice.ExactChoice e) {
+            for (ItemStack stack : e.getChoices()) {
+                items.add(stack.getType().getKey().toString());
+            }
         } else if (choice != null && choice != RecipeChoice.empty()) {
             throw new Unsupported("recipe choices other than materials and exact stacks ("
                     + choice.getClass().getSimpleName() + ") are not supported");
@@ -121,7 +126,7 @@ final class VRecipes {
             return null;
         }
         if (SoulRecipes.hostMinor() < 3) {
-            throw new Unsupported("the server's recipes do not take exact stacks (ExactChoice)");
+            return null;
         }
         List<String> out = new ArrayList<>();
         for (ItemStack stack : e.getChoices()) {
@@ -491,9 +496,122 @@ final class VRecipes {
         return Ctx.strings(sink -> SoulRecipes.list(Native.plugin, sink), "list recipes");
     }
 
+    /** ExactChoice recipes kept on the layer when the server's recipe ABI is older than 1.3. */
+    static final Map<String, Recipe> EXACT_RECIPES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean hasExactChoice(Recipe recipe) {
+        if (recipe instanceof ShapedRecipe r) {
+            for (RecipeChoice c : r.getChoiceMap().values()) {
+                if (c instanceof RecipeChoice.ExactChoice) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (RecipeChoice c : choicesOf(recipe)) {
+            if (c instanceof RecipeChoice.ExactChoice) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Checks whether a crafting matrix satisfies a recipe's ExactChoice requirements. */
+    static boolean matchesExact(Recipe recipe, ItemStack[] matrix) {
+        if (recipe instanceof ShapedRecipe r) {
+            int dim = matrix.length == 4 ? 2 : 3;
+            int minR = dim, maxR = -1, minC = dim, maxC = -1;
+            for (int row = 0; row < dim; row++) {
+                for (int col = 0; col < dim; col++) {
+                    ItemStack s = matrix[row * dim + col];
+                    if (s != null && !s.getType().isAir()) {
+                        if (row < minR) minR = row;
+                        if (row > maxR) maxR = row;
+                        if (col < minC) minC = col;
+                        if (col > maxC) maxC = col;
+                    }
+                }
+            }
+            String[] shape = r.getShape();
+            int h = shape.length;
+            int w = h == 0 ? 0 : shape[0].length();
+            if (maxR < minR || (maxR - minR + 1) != h || (maxC - minC + 1) != w) {
+                return false;
+            }
+            Map<Character, RecipeChoice> choices = r.getChoiceMap();
+            return matchesShaped(matrix, dim, minR, minC, shape, choices, false)
+                    || matchesShaped(matrix, dim, minR, minC, shape, choices, true);
+        }
+        if (recipe instanceof ShapelessRecipe r) {
+            List<ItemStack> items = new ArrayList<>();
+            for (ItemStack s : matrix) {
+                if (s != null && !s.getType().isAir()) {
+                    items.add(s);
+                }
+            }
+            List<RecipeChoice> choices = r.getChoiceList();
+            if (items.size() != choices.size()) {
+                return false;
+            }
+            return matchesShapeless(items, choices, new boolean[items.size()], 0);
+        }
+        return true;
+    }
+
+    private static boolean matchesShaped(
+            ItemStack[] matrix,
+            int dim,
+            int minR,
+            int minC,
+            String[] shape,
+            Map<Character, RecipeChoice> choices,
+            boolean mirror) {
+        int h = shape.length;
+        int w = shape[0].length();
+        for (int dr = 0; dr < h; dr++) {
+            String row = shape[dr];
+            for (int dc = 0; dc < w; dc++) {
+                char sym = row.charAt(mirror ? (w - 1 - dc) : dc);
+                RecipeChoice choice = sym == ' ' ? null : choices.get(sym);
+                ItemStack slot = matrix[(minR + dr) * dim + (minC + dc)];
+                boolean empty = slot == null || slot.getType().isAir();
+                if (choice == null) {
+                    if (!empty) {
+                        return false;
+                    }
+                } else if (empty || !choice.test(slot)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesShapeless(
+            List<ItemStack> items, List<RecipeChoice> choices, boolean[] used, int idx) {
+        if (idx == choices.size()) {
+            return true;
+        }
+        RecipeChoice choice = choices.get(idx);
+        for (int i = 0; i < items.size(); i++) {
+            if (!used[i] && choice.test(items.get(i))) {
+                used[i] = true;
+                if (matchesShapeless(items, choices, used, idx + 1)) {
+                    return true;
+                }
+                used[i] = false;
+            }
+        }
+        return false;
+    }
+
     /** A recipe of the server as Bukkit's recipe; null for none or a special one. */
     static Recipe get(NamespacedKey key) {
         require();
+        Recipe exact = EXACT_RECIPES.get(key.toString());
+        if (exact != null) {
+            return exact;
+        }
         var s = Native.scratch();
         Recipe[] out = new Recipe[1];
         int status = Native.forEach(sink -> SoulRecipes.info(Native.plugin, s.str(key.toString()), sink), rec -> {
@@ -529,7 +647,12 @@ final class VRecipes {
                         "The server rejects the recipe " + ((Keyed) recipe).getKey() + ": " + Native.lastError());
             }
             Ctx.check(status, "add recipe");
-            return out.get(JAVA_INT, 0) != 0;
+            boolean added = out.get(JAVA_INT, 0) != 0;
+            if (added && SoulRecipes.hostMinor() < 3 && hasExactChoice(recipe) && recipe instanceof Keyed keyed) {
+                EXACT_RECIPES.put(keyed.getKey().toString(), recipe);
+                Events.ensureSubscribed(SoulEvents.event.CRAFT_PREPARE);
+            }
+            return added;
         } finally {
             Api.release(result[0]);
         }
@@ -538,6 +661,7 @@ final class VRecipes {
     /** Removes a recipe a plugin added; false when there is none. */
     static boolean remove(NamespacedKey key) {
         require();
+        EXACT_RECIPES.remove(key.toString());
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulRecipes.remove(Native.plugin, s.str(key.toString()), out), "remove recipe");

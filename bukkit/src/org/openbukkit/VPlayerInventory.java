@@ -50,7 +50,11 @@ public abstract class VPlayerInventory extends VHumanInventory {
         player.requireSession();
         String slot = name(index);
         String[] snbt = new String[1];
-        MenuStates.checkInventory(EntityApi.slot(player.getUniqueId(), slot, snbt), "PlayerInventory.getItem");
+        int status = EntityApi.slot(player.getUniqueId(), slot, snbt);
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            return null;
+        }
+        MenuStates.checkInventory(status, "PlayerInventory.getItem");
         VItemStack v = VItemStack.fromSnbt(snbt[0]);
         return v.isEmpty() ? null : v.mirror(this, index);
     }
@@ -73,9 +77,19 @@ public abstract class VPlayerInventory extends VHumanInventory {
             throw new ArrayIndexOutOfBoundsException(index);
         }
         player.requireSession();
-        MenuStates.checkInventory(
-                EntityApi.setSlot(player.getUniqueId(), name(index), VItemStack.snbt(stack)),
-                "PlayerInventory.setItem");
+        String slot = name(index);
+        String snbt = VItemStack.snbt(stack);
+        int status = EntityApi.setSlot(player.getUniqueId(), slot, snbt);
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            int worldId = player.worldId();
+            Layer.server.scheduler.onWorld(worldId, () -> {
+                if (player.isOnline()) {
+                    EntityApi.setSlot(player.getUniqueId(), slot, snbt);
+                }
+            });
+            return;
+        }
+        MenuStates.checkInventory(status, "PlayerInventory.setItem");
     }
 
     @Override

@@ -265,16 +265,19 @@ public final class CommandTrees {
             return null;
         }
         StringBuilder line = new StringBuilder(p.label());
-        long count = request.get(JAVA_LONG, SoulCommands.SuggestRequest.args + SoulCore.Items.len);
+        long argsOffset = Commands.LEGACY_COMMANDS ? 80L : SoulCommands.SuggestRequest.args;
+        long count = request.get(JAVA_LONG, argsOffset + SoulCore.Items.len);
         // The arguments are `size` bytes apart (a newer server's records are longer); none when
         // they are shorter than this layer's.
         MemorySegment first = count == 0
                 ? MemorySegment.NULL
-                : request.get(ADDRESS, SoulCommands.SuggestRequest.args + SoulCore.Items.ptr);
+                : request.get(ADDRESS, argsOffset + SoulCore.Items.ptr);
         long stride = count == 0
                 ? 0
-                : Integer.toUnsignedLong(first.reinterpret(4).get(JAVA_INT, SoulCommands.CommandArg.size));
-        if (stride < SoulCommands.CommandArg.SIZE) {
+                : Commands.LEGACY_COMMANDS
+                        ? 112L
+                        : Integer.toUnsignedLong(first.reinterpret(4).get(JAVA_INT, SoulCommands.CommandArg.size));
+        if (!Commands.LEGACY_COMMANDS && stride < SoulCommands.CommandArg.SIZE) {
             count = 0;
         }
         MemorySegment args = count == 0 ? MemorySegment.NULL : first.reinterpret(count * stride);
@@ -314,26 +317,28 @@ public final class CommandTrees {
     /** An argument the server parsed, as text the layer's dispatcher reads again. */
     private static String text(Kind kind, MemorySegment arg) {
         int type = kind == null ? SoulCommands.arg.GREEDY_STRING : kind.type();
+        long s = Commands.LEGACY_COMMANDS ? -8L : 0L;
         return switch (type) {
-            case SoulCommands.arg.BOOL -> arg.get(JAVA_LONG, SoulCommands.CommandArg.integer) != 0 ? "true" : "false";
+            case SoulCommands.arg.BOOL ->
+                arg.get(JAVA_LONG, SoulCommands.CommandArg.integer + s) != 0 ? "true" : "false";
             case SoulCommands.arg.INTEGER, SoulCommands.arg.LONG ->
-                Long.toString(arg.get(JAVA_LONG, SoulCommands.CommandArg.integer));
+                Long.toString(arg.get(JAVA_LONG, SoulCommands.CommandArg.integer + s));
             case SoulCommands.arg.FLOAT, SoulCommands.arg.DOUBLE ->
-                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.number));
+                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.number + s));
             case SoulCommands.arg.STRING ->
-                StringArgumentType.escapeIfRequired(Events.str(arg, SoulCommands.CommandArg.text));
+                StringArgumentType.escapeIfRequired(Events.str(arg, SoulCommands.CommandArg.text + s));
             case SoulCommands.arg.GAME_MODE -> {
-                GameMode mode = GameMode.getByValue((int) arg.get(JAVA_LONG, SoulCommands.CommandArg.integer));
+                GameMode mode = GameMode.getByValue((int) arg.get(JAVA_LONG, SoulCommands.CommandArg.integer + s));
                 yield mode == null ? "survival" : mode.name().toLowerCase(Locale.ROOT);
             }
-            case SoulCommands.arg.TIME -> arg.get(JAVA_LONG, SoulCommands.CommandArg.integer) + "t";
+            case SoulCommands.arg.TIME -> arg.get(JAVA_LONG, SoulCommands.CommandArg.integer + s) + "t";
             case SoulCommands.arg.PLAYER,
                     SoulCommands.arg.PLAYERS,
                     SoulCommands.arg.ENTITY,
                     SoulCommands.arg.ENTITIES -> {
-                long n = arg.get(JAVA_LONG, SoulCommands.CommandArg.entities + SoulCore.Items.len);
+                long n = arg.get(JAVA_LONG, SoulCommands.CommandArg.entities + s + SoulCore.Items.len);
                 if (n == 1) {
-                    MemorySegment uuids = arg.get(ADDRESS, SoulCommands.CommandArg.entities + SoulCore.Items.ptr)
+                    MemorySegment uuids = arg.get(ADDRESS, SoulCommands.CommandArg.entities + s + SoulCore.Items.ptr)
                             .reinterpret(SoulCore.Uuid.SIZE);
                     UUID u = org.openbukkit.jvm.Native.uuid(uuids);
                     yield u.toString();
@@ -341,17 +346,17 @@ public final class CommandTrees {
                 yield type == SoulCommands.arg.PLAYER || type == SoulCommands.arg.PLAYERS ? "@a" : "@e";
             }
             case SoulCommands.arg.BLOCK_POS ->
-                arg.get(JAVA_INT, SoulCommands.CommandArg.pos + SoulCore.BlockPos.x) + " "
-                        + arg.get(JAVA_INT, SoulCommands.CommandArg.pos + SoulCore.BlockPos.y) + " "
-                        + arg.get(JAVA_INT, SoulCommands.CommandArg.pos + SoulCore.BlockPos.z);
+                arg.get(JAVA_INT, SoulCommands.CommandArg.pos + s + SoulCore.BlockPos.x) + " "
+                        + arg.get(JAVA_INT, SoulCommands.CommandArg.pos + s + SoulCore.BlockPos.y) + " "
+                        + arg.get(JAVA_INT, SoulCommands.CommandArg.pos + s + SoulCore.BlockPos.z);
             case SoulCommands.arg.VEC3 ->
-                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + SoulCore.Vec3.x)) + " "
-                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + SoulCore.Vec3.y)) + " "
-                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + SoulCore.Vec3.z));
+                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + s + SoulCore.Vec3.x)) + " "
+                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + s + SoulCore.Vec3.y)) + " "
+                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + s + SoulCore.Vec3.z));
             case SoulCommands.arg.ROTATION ->
-                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + SoulCore.Vec3.x)) + " "
-                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + SoulCore.Vec3.y));
-            default -> Events.str(arg, SoulCommands.CommandArg.text);
+                plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + s + SoulCore.Vec3.x)) + " "
+                        + plain(arg.get(JAVA_DOUBLE, SoulCommands.CommandArg.vec + s + SoulCore.Vec3.y));
+            default -> Events.str(arg, SoulCommands.CommandArg.text + s);
         };
     }
 
