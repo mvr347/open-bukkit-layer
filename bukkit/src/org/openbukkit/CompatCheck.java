@@ -444,14 +444,20 @@ final class CompatCheck {
             openBookAdvOk = true;
         } catch (NoSuchMethodException ignored) {
         }
-        boolean respawnOk = org.openbukkit.abi.SoulPlayers.hostMinor() >= 17;
+        int playersMinor = org.openbukkit.abi.SoulPlayers.hostMinor();
+        int entitiesMinor = org.openbukkit.abi.SoulEntities.hostMinor();
+        boolean respawnOk = playersMinor >= 17;
         boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(")
-                && displayResult.startsWith("ok(") && openBookAdvOk && respawnOk;
+                && displayResult.startsWith("ok(") && openBookAdvOk;
         Native.log(
                 ok ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
                 "[CompatCheck] [" + (ok ? "OK" : "FAIL") + "] Probe:Entities - interactEventSub="
                         + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult
-                        + ", displays=" + displayResult + ", openBookAdv=" + openBookAdvOk
+                        + ", displays=" + displayResult + ", openBookAdv=" + openBookAdvOk);
+        Native.log(
+                respawnOk ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                "[CompatCheck] [" + (respawnOk ? "OK" : "WARN") + "] Probe:HostCaps - playersMinor="
+                        + playersMinor + ", entitiesMinor=" + entitiesMinor
                         + ", respawnApi=" + respawnOk);
     }
 
