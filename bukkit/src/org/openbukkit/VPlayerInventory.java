@@ -63,6 +63,7 @@ public abstract class VPlayerInventory extends VHumanInventory {
         int status = EntityApi.slot(player.getUniqueId(), slot, snbt);
         int ci = cacheIndex(index);
         if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && packetOrEventThread()) {
+            PerfMonitor.recordWrongOwnerDefer("VPlayerInventory.read");
             String cachedSnbt = ci >= 0 ? cachedSlots.get(ci) : null;
             if (cachedSnbt != null) {
                 VItemStack cached = VItemStack.fromSnbt(cachedSnbt);

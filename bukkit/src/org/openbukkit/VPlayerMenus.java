@@ -343,6 +343,7 @@ public abstract class VPlayerMenus extends VPlayerProps {
                 if (view.top instanceof VMenuInventory m && m.merchant != null) m.merchant.trader = (VPlayer) this;
             } else {
                 if (status == SoulCore.status.WRONG_OWNER && !retried[0]) {
+                    PerfMonitor.recordWrongOwnerDefer("VPlayerMenus.openView");
                     retried[0] = true;
                     view.scheduled = true;
                     pendingView = null;

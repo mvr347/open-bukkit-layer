@@ -56,7 +56,8 @@ final class Diagnostics {
             case "mem" -> report(sender, memory());
             case "gc" -> gc(sender, args.length > 1 ? Integer.parseInt(args[1]) : 30);
             case "perf" -> report(sender, PerfMonitor.diagnosticsSnapshot());
-            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf");
+            case "lag" -> report(sender, PerfMonitor.lagReport());
+            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf | lag");
         }
         return true;
     }

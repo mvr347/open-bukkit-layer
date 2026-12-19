@@ -59,6 +59,7 @@ final class PerfMonitor {
     private static final ConcurrentLinkedQueue<String> QUEUE = new ConcurrentLinkedQueue<>();
     private static final Map<String, Throttle> THROTTLES = new ConcurrentHashMap<>();
     private static final Map<String, PluginStats> SESSION_PLUGINS = new ConcurrentHashMap<>();
+    private static final Map<String, AtomicInteger> WRONG_OWNER_DEFERS = new ConcurrentHashMap<>();
 
     private static volatile boolean running;
     private static Thread worker;
@@ -75,8 +76,12 @@ final class PerfMonitor {
         final AtomicInteger slowTasks = new AtomicInteger();
         final AtomicInteger slowEvents = new AtomicInteger();
         final AtomicLong totalSlowMs = new AtomicLong();
+        final AtomicLong totalExclusiveNs = new AtomicLong();
+        final AtomicInteger exclusiveCount = new AtomicInteger();
         volatile long maxMs;
         volatile String worstSource = "";
+        volatile long maxExclusiveMs;
+        volatile String worstExclusiveSource = "";
 
         void record(boolean event, String detail, long ms) {
             if (event) slowEvents.incrementAndGet();
@@ -85,6 +90,16 @@ final class PerfMonitor {
             if (ms > maxMs) {
                 maxMs = ms;
                 worstSource = detail;
+            }
+        }
+
+        void recordExclusive(String detail, long tookNs) {
+            totalExclusiveNs.addAndGet(tookNs);
+            exclusiveCount.incrementAndGet();
+            long ms = tookNs / 1_000_000L;
+            if (ms > maxExclusiveMs) {
+                maxExclusiveMs = ms;
+                worstExclusiveSource = detail;
             }
         }
     }
@@ -169,6 +184,52 @@ final class PerfMonitor {
         lines.add("active-tasks by plugin: " + topActiveTasks(5));
         for (String offender : topOffenders(5)) {
             lines.add("  " + offender);
+        }
+        return lines;
+    }
+
+    /** Records every sync/exclusive task duration (sub-50ms included) for cumulative lag attribution. */
+    static void recordExclusiveTask(String plugin, String taskName, long tookNs) {
+        if (!running || tookNs <= 0L) return;
+        String safePlugin = plugin == null ? "unknown" : plugin;
+        SESSION_PLUGINS.computeIfAbsent(safePlugin, k -> new PluginStats()).recordExclusive(taskName, tookNs);
+    }
+
+    /** Records a WRONG_OWNER fallback or deferral so hidden contention stays observable. */
+    static void recordWrongOwnerDefer(String source) {
+        if (!running) return;
+        WRONG_OWNER_DEFERS.computeIfAbsent(source, k -> new AtomicInteger()).incrementAndGet();
+    }
+
+    /** Returns live TPS/MSPT, top plugins by cumulative EXCLUSIVE time, and WRONG_OWNER deferral counts. */
+    static List<String> lagReport() {
+        Snapshot snap = sample(0L, 0L);
+        List<String> lines = new ArrayList<>();
+        lines.add(formatSnapshot(snap));
+        List<Map.Entry<String, PluginStats>> list = new ArrayList<>(SESSION_PLUGINS.entrySet());
+        list.removeIf(e -> e.getValue().exclusiveCount.get() == 0);
+        list.sort(Comparator.<Map.Entry<String, PluginStats>>comparingLong(e -> e.getValue().totalExclusiveNs.get())
+                .reversed());
+        if (list.isEmpty()) {
+            lines.add("exclusive tasks: none recorded yet");
+        } else {
+            for (int i = 0; i < Math.min(10, list.size()); i++) {
+                var e = list.get(i);
+                PluginStats ps = e.getValue();
+                int count = ps.exclusiveCount.get();
+                double totalMs = ps.totalExclusiveNs.get() / 1_000_000.0;
+                double avgMs = count == 0 ? 0.0 : totalMs / count;
+                lines.add(String.format(
+                        "  %s: exclTotal=%.1fms count=%d avg=%.2fms max=%dms worst=%s",
+                        e.getKey(), totalMs, count, avgMs, ps.maxExclusiveMs, ps.worstExclusiveSource));
+            }
+        }
+        if (WRONG_OWNER_DEFERS.isEmpty()) {
+            lines.add("wrong-owner defers: none");
+        } else {
+            Map<String, Integer> snapshot = new HashMap<>();
+            WRONG_OWNER_DEFERS.forEach((k, v) -> snapshot.put(k, v.get()));
+            lines.add("wrong-owner defers: " + snapshot);
         }
         return lines;
     }

@@ -84,10 +84,10 @@ final class Events {
             Map.entry("org/bukkit/event/world/AsyncStructureGenerateEvent", StructureEvents.KIND));
 
     /** True while Bukkit listeners of a menu event run: menu changes they make wait for the next tick. */
-    static boolean inMenuEvent;
+    static volatile boolean inMenuEvent;
 
     /** How many native events are being dispatched right now (nested events count each). */
-    static int depth;
+    static volatile int depth;
 
     /** Kinds subscribed (at load, and later for listeners registered at run time). */
     static final Set<Integer> subscribed = ConcurrentHashMap.newKeySet();

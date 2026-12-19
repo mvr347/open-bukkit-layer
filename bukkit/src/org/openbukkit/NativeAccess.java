@@ -49,6 +49,7 @@ public final class NativeAccess {
         if (status != SoulCore.status.WRONG_OWNER || Ctx.current().address() == 0) {
             return false;
         }
+        PerfMonitor.recordWrongOwnerDefer("NativeAccess.deferred");
         int id = ((VWorld) world).id;
         boolean[] schedule = new boolean[1];
         var queue = DEFERRED.computeIfAbsent(id, k -> {
@@ -196,6 +197,7 @@ public final class NativeAccess {
             } else if (status == SoulCore.status.NOT_LOADED
                     && loadStatus == SoulCore.status.WRONG_OWNER
                     && Events.depth > 0) {
+                PerfMonitor.recordWrongOwnerDefer("NativeAccess.state");
                 // Read-only event hooks (LevelView) forbid synchronous chunk loads mid-tick;
                 // match Level::block() for inaccessible edge chunks so chunk-border checks don't crash.
                 return Materials.state(org.bukkit.Material.AIR);
