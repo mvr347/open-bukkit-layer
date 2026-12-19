@@ -85,6 +85,7 @@ final class BlockEvents {
         Block block = WorldEvents.block(w, p);
         BlockState next =
                 VBlockState.create(w, p[0], p[1], p[2], e.get(JAVA_INT, SoulEvents.BlockChangeEvent.new_state));
+        var beforeData = next.getBlockData();
         Event event = switch (kind) {
             case SoulEvents.event.BLOCK_GROW -> new BlockGrowEvent(block, next);
             case SoulEvents.event.BLOCK_FORM -> new BlockFormEvent(block, next);
@@ -93,7 +94,20 @@ final class BlockEvents {
             case SoulEvents.event.BLOCK_FADE -> new BlockFadeEvent(block, next);
             default -> new LeavesDecayEvent(block);
         };
-        return EventStates.Fire.of(e, event);
+        EventStates.Fire fire = EventStates.Fire.of(e, event);
+        if (fire != null && event instanceof org.bukkit.event.Cancellable c) {
+            fire.then(() -> {
+                if (!c.isCancelled() && !next.getBlockData().equals(beforeData)) {
+                    var chosen = next.getBlockData();
+                    Layer.server.scheduler.onWorld(w.id, () -> {
+                        if (block.getType() == beforeData.getMaterial()) {
+                            block.setBlockData(chosen, true);
+                        }
+                    });
+                }
+            });
+        }
+        return fire;
     }
 
     private static Events.State fertilize(MemorySegment e) {

@@ -264,6 +264,14 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             return SoulEntities.add_effect(Ctx.current(), s.uuid(uuid), spec);
         };
         int status = add.getAsInt();
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    addPotionEffect(effect);
+                }
+            });
+            return true;
+        }
         if (status != SoulCore.status.OK) {
             return false;
         }
@@ -280,13 +288,29 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public void removePotionEffect(org.bukkit.potion.PotionEffectType type) {
+        if (Ctx.asyncTask()) {
+            onOwner(() -> {
+                removePotionEffect(type);
+                return null;
+            });
+            return;
+        }
         int key = Api.key(type.getKey().toString());
         if (key == 0 || !ApiEvents.potionRemoved(this, getPotionEffect(type))) {
             return;
         }
         java.util.function.IntSupplier remove =
                 () -> SoulEntities.remove_effect(Ctx.current(), Native.scratch().uuid(uuid), key);
-        Ctx.check(remove.getAsInt(), "LivingEntity.removePotionEffect");
+        int status = remove.getAsInt();
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    remove.getAsInt();
+                }
+            });
+            return;
+        }
+        Ctx.check(status, "LivingEntity.removePotionEffect");
     }
 
     public boolean clearActivePotionEffects() {

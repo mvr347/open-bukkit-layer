@@ -874,6 +874,17 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             keep(prop, value);
             return;
         }
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    setProp(prop, value, what);
+                }
+            });
+            if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
+                cachedInvulnerable = value != 0;
+            }
+            return;
+        }
         Ctx.check(status, what);
         unkeep(prop);
         if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {

@@ -197,11 +197,29 @@ public final class VEntityKinds {
             mergeInto(detached, compound(Snbt.write(values)));
             return;
         }
+        if (Ctx.asyncTask() && e instanceof VEntity v) {
+            v.onOwner(() -> {
+                merge(e, values);
+                return null;
+            });
+            return;
+        }
         if (e instanceof VEntity v) v.checkSession();
+        String snbt = Snbt.write(values);
         var s = Native.scratch();
-        Ctx.check(
-                SoulEntities.merge_nbt(Ctx.current(), s.uuid(e.getUniqueId()), s.str(Snbt.write(values))),
-                "Entity data");
+        int status = SoulEntities.merge_nbt(Ctx.current(), s.uuid(e.getUniqueId()), s.str(snbt));
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && e.getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (e.isValid()) {
+                    var s2 = Native.scratch();
+                    Ctx.check(
+                            SoulEntities.merge_nbt(Ctx.current(), s2.uuid(e.getUniqueId()), s2.str(snbt)),
+                            "Entity data");
+                }
+            });
+            return;
+        }
+        Ctx.check(status, "Entity data");
     }
 
     static void removeField(Entity entity, String... path) {

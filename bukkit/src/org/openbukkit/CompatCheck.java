@@ -400,11 +400,59 @@ final class CompatCheck {
         } catch (Throwable t) {
             interactionResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
         }
-        boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(");
+        String displayResult;
+        try {
+            org.bukkit.entity.ItemDisplay itemDisp = spawn.spawn(at, org.bukkit.entity.ItemDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setItemStack(new ItemStack(org.bukkit.Material.DIAMOND));
+                d.setItemDisplayTransform(org.bukkit.entity.ItemDisplay.ItemDisplayTransform.GROUND);
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                d.setInterpolationDuration(5);
+                d.setTeleportDuration(3);
+                d.setTransformation(new org.bukkit.util.Transformation(
+                        new org.joml.Vector3f(0f, 0.5f, 0f),
+                        new org.joml.Quaternionf(),
+                        new org.joml.Vector3f(1.5f, 1.5f, 1.5f),
+                        new org.joml.Quaternionf()));
+            });
+            org.bukkit.entity.TextDisplay textDisp = spawn.spawn(at, org.bukkit.entity.TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.text(net.kyori.adventure.text.Component.text("ProbeHolo"));
+                d.setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.CENTER);
+                d.setLineWidth(120);
+                d.setSeeThrough(true);
+                d.setShadowed(true);
+                d.setBackgroundColor(org.bukkit.Color.fromARGB(0x40000000));
+            });
+            boolean itemOk = itemDisp.getItemStack().getType() == org.bukkit.Material.DIAMOND
+                    && itemDisp.getBillboard() == org.bukkit.entity.Display.Billboard.CENTER
+                    && Math.abs(itemDisp.getTransformation().getScale().x() - 1.5f) < 0.01f;
+            boolean textOk = !textDisp.getText().isEmpty()
+                    && textDisp.isSeeThrough()
+                    && textDisp.isShadowed();
+            itemDisp.remove();
+            textDisp.remove();
+            displayResult = (itemOk && textOk ? "ok" : "FAIL")
+                    + "(item=" + itemOk + ",text=" + textOk + ")";
+        } catch (Throwable t) {
+            displayResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        boolean openBookAdvOk = false;
+        try {
+            VPlayerFakes.class.getDeclaredMethod("openBook", net.kyori.adventure.inventory.Book.class);
+            openBookAdvOk = true;
+        } catch (NoSuchMethodException ignored) {
+        }
+        boolean respawnOk = org.openbukkit.abi.SoulPlayers.hostMinor() >= 17;
+        boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(")
+                && displayResult.startsWith("ok(") && openBookAdvOk && respawnOk;
         Native.log(
                 ok ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
                 "[CompatCheck] [" + (ok ? "OK" : "FAIL") + "] Probe:Entities - interactEventSub="
-                        + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult);
+                        + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult
+                        + ", displays=" + displayResult + ", openBookAdv=" + openBookAdvOk
+                        + ", respawnApi=" + respawnOk);
     }
 
     private static int errorCount(String plugin) {
