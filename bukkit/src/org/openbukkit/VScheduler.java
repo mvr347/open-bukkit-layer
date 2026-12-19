@@ -217,6 +217,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
             task.invoke();
         } finally {
             long took = (System.nanoTime() - start) / 1_000_000;
+            PerfMonitor.recordTask(task.plugin != null ? task.plugin.getName() : "openbukkit", SlowTasks.name(task), took, true);
             // The server names only the layer: which plugin's task it was. The layer's own tasks
             // (commands, conversations, chunk callbacks) run what Paper runs inline, unannounced.
             if (task.plugin != null) {
@@ -300,6 +301,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                     }
                     Worker worker = new Worker(task.id, task.plugin, Thread.currentThread());
                     WORKERS.add(worker);
+                    long asyncStart = System.nanoTime();
                     try {
                         task.invoke();
                     } catch (Throwable t) {
@@ -309,6 +311,8 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                                 "Async task #" + task.id + " of " + (plugin == null ? "the layer" : plugin.getName()) + " threw",
                                 t);
                     } finally {
+                        long asyncTook = (System.nanoTime() - asyncStart) / 1_000_000;
+                        PerfMonitor.recordTask(plugin == null ? "openbukkit" : plugin.getName(), SlowTasks.name(task), asyncTook, false);
                         WORKERS.remove(worker);
                     }
                     if (period > 0) {

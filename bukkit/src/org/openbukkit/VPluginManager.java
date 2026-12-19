@@ -430,6 +430,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         if (!listener.getPlugin().isEnabled()) {
             return;
         }
+        long start = System.nanoTime();
         try {
             listener.callEvent(event);
         } catch (Throwable t) {
@@ -439,6 +440,15 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
                     "Could not pass event " + event.getEventName() + " to "
                             + listener.getPlugin().getPluginMeta().getDisplayName(),
                     t);
+        } finally {
+            long tookMs = (System.nanoTime() - start) / 1_000_000;
+            if (tookMs >= PerfMonitor.SLOW_EVENT_MS) {
+                PerfMonitor.recordEvent(
+                        listener.getPlugin().getName(),
+                        event.getEventName(),
+                        listener.getListener().getClass().getName(),
+                        tookMs);
+            }
         }
     }
 

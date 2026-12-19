@@ -1105,6 +1105,7 @@ public final class Layer implements JvmPlugin {
             server.pluginManager.dirtyPermissibles();
             WarmUp.start();
             CompatCheck.scheduleStartupReport(server);
+            PerfMonitor.start();
             NmsMode.collectBootstrapGarbage();
             if (!bare) {
                 server.scheduler.sync(null, this::trimIdle, 400, 400, VScheduler.GLOBAL);
@@ -1185,6 +1186,7 @@ public final class Layer implements JvmPlugin {
         Native.epoch++;
         try {
             server.stopping = true;
+            PerfMonitor.stop();
             server.pluginManager.disablePlugins();
             server.virtualStorage.shutdown();
             server.scheduler.cancelTasks(null);
