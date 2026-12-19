@@ -46,7 +46,9 @@ public enum Kind {
     SECTION_POS(BlockPosition.class),
     SHORT_ARRAY(short[].class),
     BLOCK_DATA_ARRAY(WrappedBlockData[].class),
-    USE_ACTION(EnumWrappers.EntityUseAction.class);
+    USE_ACTION(EnumWrappers.EntityUseAction.class),
+    PLAYER_DIG_TYPE(EnumWrappers.PlayerDigType.class),
+    DIRECTION(EnumWrappers.Direction.class);
 
     /** The type plugins see. */
     public final Class<?> type;

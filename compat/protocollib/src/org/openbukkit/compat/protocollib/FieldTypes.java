@@ -40,6 +40,8 @@ public final class FieldTypes {
     private short[] shortArray;
     private com.comphenix.protocol.wrappers.WrappedBlockData[] blockDataArray;
     private com.comphenix.protocol.wrappers.EnumWrappers.EntityUseAction useAction;
+    private com.comphenix.protocol.wrappers.EnumWrappers.PlayerDigType playerDigType;
+    private com.comphenix.protocol.wrappers.EnumWrappers.Direction direction;
 
     private static final Map<Kind, Field> FIELDS = new EnumMap<>(Kind.class);
 

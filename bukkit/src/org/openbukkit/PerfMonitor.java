@@ -201,6 +201,16 @@ final class PerfMonitor {
         WRONG_OWNER_DEFERS.computeIfAbsent(source, k -> new AtomicInteger()).incrementAndGet();
     }
 
+    /** Returns a compact summary of WRONG_OWNER deferrals/fallbacks since startup. */
+    static String wrongOwnerSummary() {
+        if (WRONG_OWNER_DEFERS.isEmpty()) {
+            return "none";
+        }
+        Map<String, Integer> snapshot = new HashMap<>();
+        WRONG_OWNER_DEFERS.forEach((k, v) -> snapshot.put(k, v.get()));
+        return snapshot.toString();
+    }
+
     /** Returns live TPS/MSPT, top plugins by cumulative EXCLUSIVE time, and WRONG_OWNER deferral counts. */
     static List<String> lagReport() {
         Snapshot snap = sample(0L, 0L);

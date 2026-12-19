@@ -750,6 +750,28 @@ public final class Codecs {
                 () -> PlayerCommand.START_SPRINTING);
     }
 
+    private static Field playerDigType() {
+        return f(
+                Kind.PLAYER_DIG_TYPE,
+                (in, b) -> {
+                    EnumWrappers.PlayerDigType[] vals = EnumWrappers.PlayerDigType.values();
+                    return vals[Math.clamp(in.varInt(), 0, vals.length - 1)];
+                },
+                (out, v, a) -> out.varInt(((EnumWrappers.PlayerDigType) v).ordinal()),
+                () -> EnumWrappers.PlayerDigType.START_DESTROY_BLOCK);
+    }
+
+    private static Field directionByte() {
+        return f(
+                Kind.DIRECTION,
+                (in, b) -> {
+                    EnumWrappers.Direction[] vals = EnumWrappers.Direction.values();
+                    return vals[Math.clamp(in.u8(), 0, vals.length - 1)];
+                },
+                (out, v, a) -> out.u8(((EnumWrappers.Direction) v).ordinal()),
+                () -> EnumWrappers.Direction.DOWN);
+    }
+
     /**
      * A {@code move_player_*} packet as Vanilla's {@code ServerboundMovePlayerPacket} holds it:
      * x, y, z, yRot, xRot, onGround, horizontalCollision, hasPos, hasRot; what the packet does not
@@ -846,6 +868,12 @@ public final class Codecs {
         CLIENTBOUND.put("set_entity_motion", new Codec(List.of(varInt(), lpVec3())));
         CLIENTBOUND.put("player_abilities", codec(flagBits(0, 1, 2, 4, 8), f32(), f32()));
         CLIENTBOUND.put("ping", new Codec(List.of(int32())));
+        // Item list + carried item stay as kept bytes; windowId and stateId are exposed.
+        CLIENTBOUND.put("container_set_content", new Codec(List.of(varInt(), varInt())));
+        // Particle options payload stays as kept bytes after the fixed header.
+        CLIENTBOUND.put(
+                "level_particles",
+                new Codec(List.of(bool(), bool(), f64(), f64(), f64(), f32(), f32(), f32(), f32(), int32())));
         SERVERBOUND.put("move_player_pos", move(true, false));
         SERVERBOUND.put("move_player_pos_rot", move(true, true));
         SERVERBOUND.put("move_player_rot", move(false, true));
@@ -866,5 +894,6 @@ public final class Codecs {
         SERVERBOUND.put("chat", new Codec(List.of(string(), instant(), i64())));
         SERVERBOUND.put("chat_command", new Codec(List.of(string())));
         SERVERBOUND.put("use_item_on", new Codec(List.of(hand(), blockHit(), varInt())));
+        SERVERBOUND.put("player_action", new Codec(List.of(playerDigType(), blockPos(), directionByte(), varInt())));
     }
 }

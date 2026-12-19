@@ -253,7 +253,11 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<EnumWrappers.Direction> getDirections() {
-        return none(EnumWrappers.Direction.class);
+        return of(Kind.DIRECTION);
+    }
+
+    public StructureModifier<EnumWrappers.PlayerDigType> getPlayerDigTypes() {
+        return of(Kind.PLAYER_DIG_TYPE);
     }
 
     public StructureModifier<EnumWrappers.ChatType> getChatTypes() {
