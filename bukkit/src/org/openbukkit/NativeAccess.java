@@ -110,15 +110,23 @@ public final class NativeAccess {
     }
 
     /**
+     * Status of loading a chunk now; returns {@link SoulCore.status#WRONG_OWNER} inside read-only
+     * event callbacks where the host cannot mutate chunk holders.
+     */
+    static int loadChunkStatus(int world, int x, int z) {
+        if (Ctx.current().equals(MemorySegment.NULL)) {
+            return SoulCore.status.WRONG_PHASE;
+        }
+        var s = Native.scratchKept();
+        return SoulChunks.load(Ctx.current(), s.world(Api.handle(world)), x, z);
+    }
+
+    /**
      * Loads a chunk now, as Bukkit's block and chunk access does (the owner waits); false when it
      * cannot (outside a callback, another owner's world).
      */
     static boolean loadChunk(int world, int x, int z) {
-        if (Ctx.current().equals(MemorySegment.NULL)) {
-            return false;
-        }
-        var s = Native.scratchKept();
-        return SoulChunks.load(Ctx.current(), s.world(Api.handle(world)), x, z) == SoulCore.status.OK;
+        return loadChunkStatus(world, x, z) == SoulCore.status.OK;
     }
 
     static void requireChunk(World world, int x, int z) {
@@ -170,8 +178,17 @@ public final class NativeAccess {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         int status = SoulBlocks.get(Ctx.current(), world(s, world), s.pos(x, y, z), out);
-        if (notLoaded(status) && loadChunk(((VWorld) world).id, x >> 4, z >> 4)) {
-            status = SoulBlocks.get(Ctx.current(), world(s, world), s.pos(x, y, z), out);
+        if (notLoaded(status)) {
+            int loadStatus = loadChunkStatus(((VWorld) world).id, x >> 4, z >> 4);
+            if (loadStatus == SoulCore.status.OK) {
+                status = SoulBlocks.get(Ctx.current(), world(s, world), s.pos(x, y, z), out);
+            } else if (status == SoulCore.status.NOT_LOADED
+                    && loadStatus == SoulCore.status.WRONG_OWNER
+                    && Events.depth > 0) {
+                // Read-only event hooks (LevelView) forbid synchronous chunk loads mid-tick;
+                // match Level::block() for inaccessible edge chunks so chunk-border checks don't crash.
+                return Materials.state(org.bukkit.Material.AIR);
+            }
         }
         if (notLoaded(status)) {
             throw new IllegalStateException("Chunk unavailable for block read at " + x + ", " + y + ", " + z);
