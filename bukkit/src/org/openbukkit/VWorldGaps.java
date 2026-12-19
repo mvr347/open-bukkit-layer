@@ -202,7 +202,7 @@ interface VWorldGaps extends World {
                 }
                 String name = key(property);
                 if (name != null && nbt.get(name) instanceof Number n) return n.doubleValue();
-                if (name == null || property == SoulEntities.prop.HEALTH) {
+                if (property == SoulEntities.prop.HEALTH) {
                     throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
                 }
                 return fallback;
@@ -319,6 +319,12 @@ interface VWorldGaps extends World {
                 VEntity v = (VEntity) e;
                 v.world = destination;
                 v.draft = null;
+                if (!state.data.isEmpty()) {
+                    try {
+                        state.data.copyTo(e.getPersistentDataContainer(), true);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
                 return e;
             } finally {
                 if (state.prepared != 0) state.discard();

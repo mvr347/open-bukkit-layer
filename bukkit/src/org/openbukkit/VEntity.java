@@ -483,6 +483,10 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         MemorySegment out = s.alloc(SoulEntities.AttributeValue.SIZE);
         if (key == 0) return null;
         checkSession();
+        var state = draft;
+        if (state != null && state.handle() == 0) {
+            return null;
+        }
         int status = readAttribute(key, out);
         if (status == SoulCore.status.INVALID_ARGUMENT) return null;
         Ctx.check(status, "Attributable.getAttribute");
