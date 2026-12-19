@@ -542,7 +542,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         return this instanceof VPlayer
                 && (prop == VEntityTraits.JUMPING
                         || prop == VEntityTraits.NO_ACTION_TICKS
-                        || prop == SoulEntities.prop.BODY_YAW);
+                        || prop == SoulEntities.prop.BODY_YAW
+                        || prop == SoulEntities.prop.AIR);
     }
 
     /** The kept value of a property ({@link #keep}), null when none. */
@@ -872,6 +873,13 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         int status = Api.setProp(uuid, prop, value);
         if (status == SoulCore.status.INVALID_ARGUMENT && localPlayerProperty(prop)) {
             keep(prop, value);
+            return;
+        }
+        if (status == SoulCore.status.UNSUPPORTED && prop == SoulEntities.prop.INVULNERABLE) {
+            keep(prop, value);
+            if (this instanceof VPlayer) {
+                cachedInvulnerable = value != 0;
+            }
             return;
         }
         if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {

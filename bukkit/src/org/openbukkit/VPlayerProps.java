@@ -17,6 +17,8 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
 
     volatile String name;
     volatile int heldSlot = -1;
+    final java.util.Map<Integer, Double> cachedProps = new java.util.concurrent.ConcurrentHashMap<>();
+    final java.util.Map<String, Integer> cachedStatistics = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Re-declared with Player's return type: {@link VPlayer} implements it. */
     @Override
@@ -171,7 +173,12 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             if (status[0] == SoulCore.status.NOT_FOUND) {
                 return 0d;
             }
+            if (status[0] == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                Double cached = cachedProps.get(prop);
+                return cached != null ? cached : (prop == SoulEntities.prop.PLAYER_FOOD ? 20d : 0d);
+            }
             Ctx.check(status[0], "Player property " + prop);
+            cachedProps.put(prop, value);
             return value;
         });
     }
@@ -186,6 +193,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             int status = Api.setProp(uuid, prop, value);
             if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
                 int id = worldId();
+                cachedProps.put(prop, value);
                 Layer.server.scheduler.onWorld(id, () -> {
                     if (!leaving && isOnline() && worldId() == id) {
                         set(prop, value, refusable);
@@ -195,6 +203,9 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             }
             if (!refusable || status != SoulCore.status.ERROR) {
                 Ctx.check(status, "Player property " + prop);
+                if (status == SoulCore.status.OK) {
+                    cachedProps.put(prop, value);
+                }
             }
         });
     }
@@ -220,10 +231,14 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
         return live(() -> {
             var s = Native.scratch();
             MemorySegment out = s.alloc(4);
-            Ctx.check(
-                    SoulPlayers.statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), out),
-                    "Player statistic " + criteria);
-            return out.get(JAVA_INT, 0);
+            int status = SoulPlayers.statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), out);
+            if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                return cachedStatistics.getOrDefault(criteria, 0);
+            }
+            Ctx.check(status, "Player statistic " + criteria);
+            int value = out.get(JAVA_INT, 0);
+            cachedStatistics.put(criteria, value);
+            return value;
         });
     }
 
@@ -236,6 +251,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             Ctx.check(
                     SoulPlayers.set_statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), value),
                     "Player statistic " + criteria);
+            cachedStatistics.put(criteria, value);
         });
     }
 

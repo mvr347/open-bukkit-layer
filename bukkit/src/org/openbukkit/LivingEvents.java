@@ -85,12 +85,19 @@ final class LivingEvents {
             return null;
         }
         var item = WorldEvents.stack(e, SoulEvents.FoodLevelEvent.item);
+        int newLevel = e.get(JAVA_INT, SoulEvents.FoodLevelEvent.food_level);
         var event = new FoodLevelChangeEvent(
                 who,
-                e.get(JAVA_INT, SoulEvents.FoodLevelEvent.food_level),
+                newLevel,
                 item.getType().isAir() ? null : item);
         return EventStates.Fire.of(
-                e, event, () -> e.set(JAVA_INT, SoulEvents.FoodLevelEvent.food_level, event.getFoodLevel()));
+                e, event, () -> {
+                    int applied = event.getFoodLevel();
+                    e.set(JAVA_INT, SoulEvents.FoodLevelEvent.food_level, applied);
+                    if (!event.isCancelled() && who instanceof VPlayer vp) {
+                        vp.cachedProps.put(org.openbukkit.abi.SoulEntities.prop.PLAYER_FOOD, (double) applied);
+                    }
+                });
     }
 
     private static Events.State regain(MemorySegment e) {

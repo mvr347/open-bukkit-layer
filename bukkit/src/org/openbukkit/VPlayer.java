@@ -1162,11 +1162,19 @@ public abstract class VPlayer extends VPlayerDisplay
         return "CraftPlayer{name=" + name + "}";
     }
 
+    private static volatile boolean warnedRespawnUnsupported;
+
     private final Player.Spigot spigot = new Player.Spigot() {
         @Override
         public void respawn() {
             if (SoulPlayers.hostMinor() < 17) {
-                throw new UnsupportedOperationException("Requesting a respawn requires players 1.17");
+                if (!warnedRespawnUnsupported) {
+                    warnedRespawnUnsupported = true;
+                    Native.log(
+                            SoulCore.log_level.WARN,
+                            "Player.Spigot.respawn() skipped: server players ABI is below 1.17 (set gamerule immediate_respawn true for auto-respawn).");
+                }
+                return;
             }
             request(
                     () -> SoulPlayers.request_respawn(

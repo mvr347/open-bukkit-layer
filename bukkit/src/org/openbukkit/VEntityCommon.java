@@ -178,7 +178,8 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public boolean isInvulnerable() {
-        return prop(SoulEntities.prop.INVULNERABLE, 0) != 0;
+        Double kept = keptValue(SoulEntities.prop.INVULNERABLE);
+        return kept != null ? kept != 0 : prop(SoulEntities.prop.INVULNERABLE, 0) != 0;
     }
 
     /**
@@ -832,6 +833,9 @@ public abstract class VEntityCommon extends VEntityBase {
         String json = Native.readString(buf -> status[0] = SoulEntities.name(Ctx.current(), s.uuid(uuid), buf));
         if (status[0] == SoulCore.status.NOT_FOUND) {
             if (!awaitsSpawn()) requirePresent();
+            return null;
+        }
+        if (status[0] == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
             return null;
         }
         Ctx.check(status[0], "Entity.customName");
