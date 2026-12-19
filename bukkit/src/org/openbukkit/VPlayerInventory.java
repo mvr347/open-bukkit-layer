@@ -118,6 +118,26 @@ public abstract class VPlayerInventory extends VHumanInventory {
         Native.scratch();
         int[] status = new int[1];
         double slot = Api.prop(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, status);
+        if (status[0] == org.openbukkit.abi.SoulCore.status.OK) {
+            int s = (int) slot;
+            player.heldSlot = s;
+            return s;
+        }
+        if (status[0] == org.openbukkit.abi.SoulCore.status.NOT_FOUND) {
+            ItemStack hand = slot(MAIN_HAND);
+            int cached = player.heldSlot;
+            if (cached >= 0 && cached <= 8 && java.util.Objects.equals(hand, slot(cached))) {
+                return cached;
+            }
+            for (int i = 0; i < 9; i++) {
+                if (java.util.Objects.equals(hand, slot(i))) {
+                    player.heldSlot = i;
+                    return i;
+                }
+            }
+            if (cached >= 0 && cached <= 8) return cached;
+            return 0;
+        }
         MenuStates.checkInventory(status[0], "PlayerInventory.getHeldItemSlot");
         return (int) slot;
     }
@@ -129,8 +149,18 @@ public abstract class VPlayerInventory extends VHumanInventory {
         }
         player.requireSession();
         Native.scratch();
-        MenuStates.checkInventory(
-                Api.setProp(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, slot),
-                "PlayerInventory.setHeldItemSlot");
+        int status = Api.setProp(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, slot);
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            int worldId = player.worldId();
+            Layer.server.scheduler.onWorld(worldId, () -> {
+                if (player.isOnline()) {
+                    Api.setProp(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, slot);
+                }
+            });
+            player.heldSlot = slot;
+            return;
+        }
+        MenuStates.checkInventory(status, "PlayerInventory.setHeldItemSlot");
+        player.heldSlot = slot;
     }
 }

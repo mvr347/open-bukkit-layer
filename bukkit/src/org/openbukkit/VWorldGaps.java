@@ -121,6 +121,7 @@ interface VWorldGaps extends World {
             final Map<String, Object> nbt;
             volatile boolean removed;
             volatile boolean busy;
+            volatile boolean deferredSpawn;
             VWorldActions.DropSource source;
             private Entity fresh;
             volatile long prepared;
@@ -147,6 +148,9 @@ interface VWorldGaps extends World {
                         kind,
                         s.vec3(at.getX(), at.getY(), at.getZ()),
                         out);
+                if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                    return;
+                }
                 Ctx.check(status, "World.createEntity");
                 long handle = out.get(JAVA_LONG, 0);
                 prepared = handle;
@@ -170,7 +174,6 @@ interface VWorldGaps extends World {
             private static String key(int property) {
                 return switch (property) {
                     case SoulEntities.prop.INVULNERABLE -> "Invulnerable";
-                    case SoulEntities.prop.SAVED -> "Bukkit.persist";
                     case SoulEntities.prop.NO_GRAVITY -> "NoGravity";
                     case SoulEntities.prop.GLOWING -> "Glowing";
                     case SoulEntities.prop.CUSTOM_NAME_VISIBLE -> "CustomNameVisible";
@@ -305,6 +308,7 @@ interface VWorldGaps extends World {
         static Entity insert(Entity e, Location at, World world, State state) {
             synchronized (state) {
                 state.fresh = null;
+                state.deferredSpawn = false;
             }
             try {
                 if (e.getType() == EntityType.LIGHTNING_BOLT
@@ -318,7 +322,19 @@ interface VWorldGaps extends World {
                 if (at != null) data.put("Rotation", List.of(at.getYaw(), at.getPitch()));
                 String snbt = VWorld.withUuid(Snbt.write(data), e.getUniqueId());
                 VWorld destination = (VWorld) world;
-                if (!destination.addDraft(target, e, snbt, state.source, state.prepared)) return null;
+                int status = destination.addDraft(target, e, snbt, state.source, state.prepared);
+                if (status != SoulCore.status.OK) {
+                    if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                        state.deferredSpawn = true;
+                        Layer.server.scheduler.onWorld(destination.id, () -> {
+                            if (!state.removed && state(e) == state) {
+                                spawn(e, at, world);
+                            }
+                        });
+                        return e;
+                    }
+                    return null;
+                }
                 VEntity v = (VEntity) e;
                 v.world = destination;
                 v.draft = null;
@@ -369,7 +385,7 @@ interface VWorldGaps extends World {
                 }
                 return e;
             } finally {
-                if (state.prepared != 0) state.discard();
+                if (!state.deferredSpawn && state.prepared != 0) state.discard();
                 state.busy = false;
             }
         }

@@ -221,6 +221,10 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
             // (commands, conversations, chunk callbacks) run what Paper runs inline, unannounced.
             if (task.plugin != null) {
                 SlowTasks.note(task, took);
+            } else if (took >= SlowTasks.SLOW_MS) {
+                Native.log(
+                        SoulCore.log_level.WARN,
+                        "Slow layer task #" + task.id + " (" + SlowTasks.name(task) + ") took " + took + " ms");
             }
             Ctx.set(previous);
             Native.epoch++;

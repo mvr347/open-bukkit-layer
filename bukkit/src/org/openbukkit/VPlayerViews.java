@@ -63,11 +63,27 @@ public interface VPlayerViews extends Player {
                 return;
             }
             boolean changed = add ? by.isEmpty() : by.size() == 1;
+            boolean deferred = false;
             if (changed) {
                 if (!hide && entity instanceof VPlayer shown && NmsMode.running()) {
                     NmsMode.syncProfile(shown);
                 }
-                Ctx.check(send(getUniqueId(), entity.getUniqueId(), hide), "Player visibility");
+                int status = VWorldGaps.Unspawned.isUnspawned(entity)
+                        ? org.openbukkit.abi.SoulCore.status.WRONG_OWNER
+                        : send(getUniqueId(), entity.getUniqueId(), hide);
+                if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER
+                        && (Events.depth > 0 || VWorldGaps.Unspawned.isUnspawned(entity))) {
+                    deferred = true;
+                    VPlayer viewer = (VPlayer) this;
+                    int wid = viewer.worldId();
+                    Layer.server.scheduler.onWorld(wid, () -> {
+                        if (!viewer.leaving && viewer.isOnline() && entity.isValid() && viewer.worldId() == wid) {
+                            send(viewer.getUniqueId(), entity.getUniqueId(), !canSee(entity));
+                        }
+                    });
+                } else {
+                    Ctx.check(status, "Player visibility");
+                }
             }
             if (add) {
                 by.add(plugin);
@@ -82,7 +98,9 @@ public interface VPlayerViews extends Player {
                 if (hide && unlisted != null) {
                     unlisted.remove(entity.getUniqueId());
                 }
-                ClientEvents.visibility(this, entity, hide);
+                if (!deferred) {
+                    ClientEvents.visibility(this, entity, hide);
+                }
             }
         });
     }

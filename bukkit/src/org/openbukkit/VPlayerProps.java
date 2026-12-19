@@ -16,6 +16,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
     }
 
     volatile String name;
+    volatile int heldSlot = -1;
 
     /** Re-declared with Player's return type: {@link VPlayer} implements it. */
     @Override

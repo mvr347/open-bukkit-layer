@@ -538,7 +538,7 @@ public abstract class VEntityCommon extends VEntityBase {
             state.discard();
             return;
         }
-        if (removedData != null) return;
+        if (removedData != null || deferredRemove) return;
         checkSession();
         if (Ctx.asyncTask()) {
             onOwner(() -> {
@@ -549,6 +549,20 @@ public abstract class VEntityCommon extends VEntityBase {
         }
         if (awaitsSpawn()) throw new IllegalStateException("Cannot remove an entity before spawn");
         if (!isValid()) return;
+        if (Ctx.mine()) {
+            var s = Native.scratch();
+            int probe = SoulEntities.location(Ctx.current(), s.uuid(uuid), s.alloc(SoulCore.Location.SIZE));
+            if (probe == SoulCore.status.WRONG_OWNER) {
+                if (this instanceof VEntity v && v.world != null) {
+                    deferredRemove = true;
+                    Layer.server.scheduler.onWorld(v.world.id, () -> {
+                        deferredRemove = false;
+                        if (isValid()) remove();
+                    });
+                }
+                return;
+            }
+        }
         getLocation();
         Object[] before = dataNow();
         ApiEvents.removing(

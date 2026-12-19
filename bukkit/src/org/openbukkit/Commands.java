@@ -257,6 +257,7 @@ final class Commands {
 
     /** Runs a command line of the command map; false when it has no such command. */
     static boolean dispatch(CommandSender who, String line) {
+        long start = System.nanoTime();
         try {
             return Layer.server.commandMap.dispatch(who, line);
         } catch (org.bukkit.command.CommandException e) {
@@ -267,6 +268,13 @@ final class Commands {
             who.sendMessage(net.kyori.adventure.text.Component.translatable(
                     "command.failed", net.kyori.adventure.text.format.NamedTextColor.RED));
             return false;
+        } finally {
+            long took = (System.nanoTime() - start) / 1_000_000;
+            if (took >= VScheduler.SlowTasks.SLOW_MS) {
+                Native.log(
+                        SoulCore.log_level.WARN,
+                        "Slow command /" + line + " by " + who.getName() + " took " + took + " ms");
+            }
         }
     }
 

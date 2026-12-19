@@ -373,8 +373,10 @@ final class CompatCheck {
             var scaleAfter = m.getAttribute(org.bukkit.attribute.Attribute.SCALE);
             double scaleVal = scaleAfter != null ? scaleAfter.getBaseValue() : -1.0;
             boolean vis = m.isVisibleByDefault();
+            boolean pers = m.isPersistent();
             m.remove();
-            mannequinResult = "ok(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ")";
+            mannequinResult = (!pers ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ")";
         } catch (Throwable t) {
             mannequinResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
         }
@@ -391,8 +393,10 @@ final class CompatCheck {
             float w = inter.getInteractionWidth();
             float h = inter.getInteractionHeight();
             boolean r = inter.isResponsive();
+            boolean pers = inter.isPersistent();
             inter.remove();
-            interactionResult = "ok(pdc=" + pdc + ",w=" + w + ",h=" + h + ",resp=" + r + ")";
+            interactionResult = (!pers ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",w=" + w + ",h=" + h + ",resp=" + r + ",pers=" + pers + ")";
         } catch (Throwable t) {
             interactionResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
         }

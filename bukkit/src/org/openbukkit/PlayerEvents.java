@@ -116,15 +116,17 @@ final class PlayerEvents {
 
     private static Events.State held(MemorySegment e) {
         VPlayer p = player(e, SoulEvents.ItemHeldEvent.player);
-        if (p == null || !Events.listens(PlayerItemHeldEvent.class)) {
+        int prev = e.get(JAVA_INT, SoulEvents.ItemHeldEvent.previous);
+        int next = e.get(JAVA_INT, SoulEvents.ItemHeldEvent.slot);
+        if (p == null) {
             return null;
         }
-        return EventStates.Fire.of(
-                e,
-                new PlayerItemHeldEvent(
-                        p,
-                        e.get(JAVA_INT, SoulEvents.ItemHeldEvent.previous),
-                        e.get(JAVA_INT, SoulEvents.ItemHeldEvent.slot)));
+        if (!Events.listens(PlayerItemHeldEvent.class)) {
+            p.heldSlot = next;
+            return null;
+        }
+        PlayerItemHeldEvent event = new PlayerItemHeldEvent(p, prev, next);
+        return EventStates.Fire.of(e, event).then(() -> p.heldSlot = event.isCancelled() ? prev : next);
     }
 
     static EquipmentSlot hand(int hand) {
