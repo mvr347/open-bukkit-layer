@@ -26,13 +26,24 @@ final class WorldApi {
             String dimensionType,
             String dimensionDir) {}
 
-    /** A loaded world's current info. */
+    /** A loaded world's current info, or that of the world {@code createWorld} is opening. */
     static Info info(int world) {
-        Info info = infoOf(Api.handle(world));
-        if ((info.flags() & SoulWorlds.world_flag.LOADED) == 0) {
+        long handle = Api.handle(world);
+        Info info = infoOf(handle);
+        if ((info.flags() & SoulWorlds.world_flag.LOADED) == 0 && !opening(world, handle)) {
             throw new IllegalStateException("World " + world + " is not loaded");
         }
         return info;
+    }
+
+    /**
+     * Whether the server still prepares the world of this handle while the layer already lists
+     * it: as on Paper, a world being created is a world (its generator looks it up) before the
+     * server has generated its first chunks.
+     */
+    private static boolean opening(int world, long handle) {
+        VWorld listed = Layer.server == null ? null : Layer.server.world(world);
+        return listed != null && listed.handle == handle;
     }
 
     static Info infoOf(long handle) {

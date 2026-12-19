@@ -41,6 +41,14 @@ public abstract class VServerWorlds extends VServerAccess {
         worlds = next;
     }
 
+    /** Sets the world listed at index {@code id} (null: none). */
+    private void list(int id, VWorld world) {
+        List<VWorld> next = new ArrayList<>(worlds);
+        while (next.size() <= id) next.add(null);
+        next.set(id, world);
+        worlds = next;
+    }
+
     VWorld world(int id) {
         List<VWorld> current = worlds;
         return id >= 0 && id < current.size() ? current.get(id) : null;
@@ -180,6 +188,12 @@ public abstract class VServerWorlds extends VServerAccess {
             try {
                 Ctx.check(SoulWorlds.open(Ctx.current(), spec, out), "Server.createWorld");
                 initialized = creating.initialized[0];
+            } catch (RuntimeException failed) {
+                VWorld listed = creating.initialized[0];
+                if (listed != null && world(listed.id) == listed) {
+                    list(listed.id, null); // it did not open
+                }
+                throw failed;
             } finally {
                 CREATING.remove();
             }
@@ -194,10 +208,7 @@ public abstract class VServerWorlds extends VServerAccess {
         VWorld world = initialized == null ? createdWorld(handle, key, name, creator, dimensionType) : initialized;
         if (world.handle != handle)
             throw new IllegalStateException("Server.createWorld: world changed during initialization");
-        List<VWorld> next = new ArrayList<>(worlds);
-        while (next.size() <= id) next.add(null);
-        next.set(id, world);
-        worlds = next;
+        list(id, world);
         if (initialized == null) {
             pluginManager.callEvent(new org.bukkit.event.world.WorldInitEvent(world));
         }
@@ -274,6 +285,10 @@ public abstract class VServerWorlds extends VServerAccess {
         }
         VWorld world = createdWorld(handle, c.key, c.name, c.creator, c.dimensionType);
         c.initialized[0] = world;
+        // As on Paper: Bukkit.getWorld finds it from its WorldInitEvent and generator on, from any
+        // thread (PlotSquared looks its world up by name while generating its chunks)
+        Api.refreshWorlds();
+        list(world.id, world);
         MemorySegment ctx = Ctx.current();
         Ctx.set(MemorySegment.NULL);
         try {

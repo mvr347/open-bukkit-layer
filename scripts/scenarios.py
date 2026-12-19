@@ -802,8 +802,12 @@ SCENARIOS = [
                       " the plot world is Vanilla terrain without plots, the bots drown",
      # No road block (quartz) of PlotSquared's generator around the first plot.
      "gap_when": ["ground", r"^\{(?!.*quartz_block)"],
-     "drop": [r"[Gg]enerat", r"Preparing", r"took \d+"], "steps": [
+     "drop": [r"[Gg]enerat", r"Preparing", r"took \d+"],
+     # The chunks around the spawn are generated while Multiverse's createWorld runs: PlotSquared's
+     # generator looks its world up by name there and must find it.
+     "expect": {"spawn": [r"quartz_block"]}, "steps": [
         "con mv create plots normal -s 7 -g PlotSquared", "wait 40", "probe worlds worlds",
+        "probe spawn blocks plots -3 60 -3 3 66 3",
         "con mv tp pt00000 plots", "con mv tp pt00001 plots", "wait 5", "chat _tp",
         "a /plot auto", "wait 8", "probe auto player pt00000", "chat auto",
         # The generated plot world around the first plot: plot top, wall and road.
