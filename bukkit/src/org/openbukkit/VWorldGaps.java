@@ -121,6 +121,7 @@ interface VWorldGaps extends World {
             final Map<String, Object> nbt;
             volatile boolean removed;
             volatile boolean busy;
+            volatile boolean deferredSpawn;
             VWorldActions.DropSource source;
             private Entity fresh;
             volatile long prepared;
@@ -147,6 +148,9 @@ interface VWorldGaps extends World {
                         kind,
                         s.vec3(at.getX(), at.getY(), at.getZ()),
                         out);
+                if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                    return;
+                }
                 Ctx.check(status, "World.createEntity");
                 long handle = out.get(JAVA_LONG, 0);
                 prepared = handle;
@@ -170,7 +174,6 @@ interface VWorldGaps extends World {
             private static String key(int property) {
                 return switch (property) {
                     case SoulEntities.prop.INVULNERABLE -> "Invulnerable";
-                    case SoulEntities.prop.SAVED -> "Bukkit.persist";
                     case SoulEntities.prop.NO_GRAVITY -> "NoGravity";
                     case SoulEntities.prop.GLOWING -> "Glowing";
                     case SoulEntities.prop.CUSTOM_NAME_VISIBLE -> "CustomNameVisible";
@@ -188,6 +191,11 @@ interface VWorldGaps extends World {
                 };
             }
 
+            final Map<Integer, Double> deferredProps = new LinkedHashMap<>();
+            final Map<org.bukkit.attribute.Attribute, Double> deferredAttributes = new LinkedHashMap<>();
+            final Map<org.bukkit.inventory.EquipmentSlot, org.bukkit.inventory.ItemStack> deferredEquipment =
+                    new java.util.EnumMap<>(org.bukkit.inventory.EquipmentSlot.class);
+
             double property(int property, double fallback) {
                 if (nativeProperty(property)) {
                     var out = Native.scratch().alloc(Double.BYTES);
@@ -195,9 +203,12 @@ interface VWorldGaps extends World {
                             SoulEntities.prepared_property(Native.plugin, prepared, property, out), "Entity property");
                     return out.get(JAVA_DOUBLE, 0);
                 }
+                if (deferredProps.containsKey(property)) {
+                    return deferredProps.get(property);
+                }
                 String name = key(property);
                 if (name != null && nbt.get(name) instanceof Number n) return n.doubleValue();
-                if (name == null || property == SoulEntities.prop.HEALTH) {
+                if (property == SoulEntities.prop.HEALTH) {
                     throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
                 }
                 return fallback;
@@ -211,8 +222,10 @@ interface VWorldGaps extends World {
                     return;
                 }
                 String name = key(property);
-                if (name == null)
-                    throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
+                if (name == null) {
+                    deferredProps.put(property, value);
+                    return;
+                }
                 Object field = switch (property) {
                     case SoulEntities.prop.FIRE_TICKS, SoulEntities.prop.AIR -> (short) value;
                     case SoulEntities.prop.AGE, SoulEntities.prop.FREEZE_TICKS, SoulEntities.prop.PORTAL_COOLDOWN ->
@@ -295,6 +308,7 @@ interface VWorldGaps extends World {
         static Entity insert(Entity e, Location at, World world, State state) {
             synchronized (state) {
                 state.fresh = null;
+                state.deferredSpawn = false;
             }
             try {
                 if (e.getType() == EntityType.LIGHTNING_BOLT
@@ -308,13 +322,70 @@ interface VWorldGaps extends World {
                 if (at != null) data.put("Rotation", List.of(at.getYaw(), at.getPitch()));
                 String snbt = VWorld.withUuid(Snbt.write(data), e.getUniqueId());
                 VWorld destination = (VWorld) world;
-                if (!destination.addDraft(target, e, snbt, state.source, state.prepared)) return null;
+                int status = destination.addDraft(target, e, snbt, state.source, state.prepared);
+                if (status != SoulCore.status.OK) {
+                    if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                        state.deferredSpawn = true;
+                        Layer.server.scheduler.onWorld(destination.id, () -> {
+                            if (!state.removed && state(e) == state) {
+                                spawn(e, at, world);
+                            }
+                        });
+                        return e;
+                    }
+                    return null;
+                }
                 VEntity v = (VEntity) e;
                 v.world = destination;
                 v.draft = null;
+                if (!state.data.isEmpty()) {
+                    try {
+                        state.data.copyTo(e.getPersistentDataContainer(), true);
+                    } catch (RuntimeException ex) {
+                        Native.log(
+                                SoulCore.log_level.WARN,
+                                "Unspawned PDC copy failed for " + e.getType() + ": " + ex);
+                    }
+                }
+                if (!state.deferredProps.isEmpty()) {
+                    for (var entry : state.deferredProps.entrySet()) {
+                        try {
+                            v.setProp(entry.getKey(), entry.getValue(), "Deferred entity property " + entry.getKey());
+                        } catch (RuntimeException ex) {
+                            Native.log(
+                                    SoulCore.log_level.WARN,
+                                    "Unspawned prop " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                        }
+                    }
+                }
+                if (!state.deferredAttributes.isEmpty()) {
+                    for (var entry : state.deferredAttributes.entrySet()) {
+                        try {
+                            v.setAttributeBase(entry.getKey(), entry.getValue());
+                        } catch (RuntimeException ex) {
+                            Native.log(
+                                    SoulCore.log_level.WARN,
+                                    "Unspawned attribute " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                        }
+                    }
+                }
+                if (!state.deferredEquipment.isEmpty() && e instanceof org.bukkit.entity.LivingEntity living) {
+                    var eq = living.getEquipment();
+                    if (eq != null) {
+                        for (var entry : state.deferredEquipment.entrySet()) {
+                            try {
+                                eq.setItem(entry.getKey(), entry.getValue());
+                            } catch (RuntimeException ex) {
+                                Native.log(
+                                        SoulCore.log_level.WARN,
+                                        "Unspawned equipment " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                            }
+                        }
+                    }
+                }
                 return e;
             } finally {
-                if (state.prepared != 0) state.discard();
+                if (!state.deferredSpawn && state.prepared != 0) state.discard();
                 state.busy = false;
             }
         }
@@ -905,12 +976,17 @@ interface VWorldGaps extends World {
 
     /** The loaded (full) chunks, as {@code chunks.loaded} packs them. */
     default long[] loadedChunkKeys() {
+        if (Layer.server != null && Layer.server.stopping) {
+            return new long[0];
+        }
         List<Long> keys = new ArrayList<>();
-        Ctx.check(
-                Native.forEach(
-                        sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink),
-                        item -> keys.add(item.reinterpret(8).get(JAVA_LONG, 0))),
-                "World.getLoadedChunks");
+        int status = Native.forEach(
+                sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink),
+                item -> keys.add(item.reinterpret(8).get(JAVA_LONG, 0)));
+        if (status == SoulCore.status.WRONG_OWNER && !Ctx.mine()) {
+            return new long[0];
+        }
+        Ctx.check(status, "World.getLoadedChunks");
         long[] out = new long[keys.size()];
         for (int i = 0; i < out.length; i++) {
             out[i] = keys.get(i);

@@ -215,10 +215,35 @@ public final class VPersistentData extends org.bukkit.craftbukkit.persistence.Di
 
     @Override
     public void copyTo(PersistentDataContainer other, boolean replace) {
-        VPersistentData o = (VPersistentData) other;
+        if (other instanceof VPersistentData o) {
+            values.forEach((k, v) -> {
+                if (replace || !o.values.containsKey(k)) {
+                    o.values.put(k, v);
+                }
+            });
+            return;
+        }
         values.forEach((k, v) -> {
-            if (replace || !o.values.containsKey(k)) {
-                o.values.put(k, v);
+            if (!replace && other.has(k)) {
+                return;
+            }
+            switch (v) {
+                case Byte b -> other.set(k, PersistentDataType.BYTE, b);
+                case Short s -> other.set(k, PersistentDataType.SHORT, s);
+                case Integer i -> other.set(k, PersistentDataType.INTEGER, i);
+                case Long l -> other.set(k, PersistentDataType.LONG, l);
+                case Float f -> other.set(k, PersistentDataType.FLOAT, f);
+                case Double d -> other.set(k, PersistentDataType.DOUBLE, d);
+                case byte[] bytes -> other.set(k, PersistentDataType.BYTE_ARRAY, bytes);
+                case String str -> other.set(k, PersistentDataType.STRING, str);
+                case int[] ints -> other.set(k, PersistentDataType.INTEGER_ARRAY, ints);
+                case long[] longs -> other.set(k, PersistentDataType.LONG_ARRAY, longs);
+                case VPersistentData nested -> {
+                    PersistentDataContainer sub = other.getAdapterContext().newPersistentDataContainer();
+                    nested.copyTo(sub, true);
+                    other.set(k, PersistentDataType.TAG_CONTAINER, sub);
+                }
+                default -> {}
             }
         });
     }

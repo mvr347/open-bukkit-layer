@@ -38,6 +38,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     private long lastEpoch = -1;
     /** The passengers a plugin gave this entity after it removed it, as Paper's removed vehicle takes them. */
     volatile List<Entity> removedRiders;
+    volatile boolean deferredRemove;
+    volatile Boolean cachedInvulnerable;
 
     protected VEntityBase(VWorld world, UUID uuid) {
         this.world = world;
@@ -459,7 +461,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public boolean isValid() {
-        if (awaitsSpawn()
+        if (deferredRemove
+                || awaitsSpawn()
                 || VWorldGaps.Unspawned.isUnspawned(this)
                 || this instanceof VEntity v && v.removedData != null) {
             return false;
@@ -488,6 +491,9 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                     out.get(JAVA_FLOAT, SoulCore.Location.pitch));
         }
         if (status == SoulCore.status.NOT_FOUND) return false;
+        if (status == SoulCore.status.WRONG_OWNER && Ctx.mine()) {
+            return !(this instanceof VPlayer p) || p.isOnline();
+        }
         Ctx.check(status, "Entity.isValid");
         return true;
     }
@@ -515,6 +521,10 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (this instanceof VEntity v && v.removedData != null) return kept(prop, fallback);
         var state = VWorldGaps.Unspawned.state(this);
         if (state != null) return state.property(prop, fallback);
+        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE && Ctx.asyncTask()) {
+            Boolean cached = cachedInvulnerable;
+            if (cached != null) return cached ? 1.0 : 0.0;
+        }
         if (Ctx.asyncTask()) return onOwner(() -> prop(prop, fallback));
         checkSession();
         Native.scratch();
@@ -522,6 +532,9 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         double value = Api.prop(uuid, prop, status);
         if (status[0] == SoulCore.status.INVALID_ARGUMENT && localPlayerProperty(prop)) return kept(prop, fallback);
         Ctx.check(status[0], "Entity property " + prop);
+        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
+            cachedInvulnerable = value != 0;
+        }
         return value;
     }
 
@@ -861,7 +874,21 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             keep(prop, value);
             return;
         }
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    setProp(prop, value, what);
+                }
+            });
+            if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
+                cachedInvulnerable = value != 0;
+            }
+            return;
+        }
         Ctx.check(status, what);
         unkeep(prop);
+        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
+            cachedInvulnerable = value != 0;
+        }
     }
 }

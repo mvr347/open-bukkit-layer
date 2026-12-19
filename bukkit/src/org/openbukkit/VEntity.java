@@ -264,6 +264,14 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             return SoulEntities.add_effect(Ctx.current(), s.uuid(uuid), spec);
         };
         int status = add.getAsInt();
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    addPotionEffect(effect);
+                }
+            });
+            return true;
+        }
         if (status != SoulCore.status.OK) {
             return false;
         }
@@ -280,13 +288,29 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public void removePotionEffect(org.bukkit.potion.PotionEffectType type) {
+        if (Ctx.asyncTask()) {
+            onOwner(() -> {
+                removePotionEffect(type);
+                return null;
+            });
+            return;
+        }
         int key = Api.key(type.getKey().toString());
         if (key == 0 || !ApiEvents.potionRemoved(this, getPotionEffect(type))) {
             return;
         }
         java.util.function.IntSupplier remove =
                 () -> SoulEntities.remove_effect(Ctx.current(), Native.scratch().uuid(uuid), key);
-        Ctx.check(remove.getAsInt(), "LivingEntity.removePotionEffect");
+        int status = remove.getAsInt();
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (isValid()) {
+                    remove.getAsInt();
+                }
+            });
+            return;
+        }
+        Ctx.check(status, "LivingEntity.removePotionEffect");
     }
 
     public boolean clearActivePotionEffects() {
@@ -483,6 +507,10 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         MemorySegment out = s.alloc(SoulEntities.AttributeValue.SIZE);
         if (key == 0) return null;
         checkSession();
+        var state = draft;
+        if (state != null && state.handle() == 0) {
+            return this instanceof org.bukkit.entity.LivingEntity ? VAttribute.create(this, attribute) : null;
+        }
         int status = readAttribute(key, out);
         if (status == SoulCore.status.INVALID_ARGUMENT) return null;
         Ctx.check(status, "Attributable.getAttribute");
@@ -535,6 +563,12 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (Ctx.asyncTask()) {
             return onOwner(() -> attribute(attribute));
         }
+        var state = draft;
+        if (state != null && state.handle() == 0) {
+            Double deferred = state.deferredAttributes.get(attribute);
+            double base = deferred != null ? deferred : VEntityCore.attributeDefault(attribute);
+            return new double[] {base, base};
+        }
         int key = EntityApi.key(attribute.getKey().toString(), "AttributeInstance.getValue");
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulEntities.AttributeValue.SIZE);
@@ -548,10 +582,14 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     void setAttributeBase(org.bukkit.attribute.Attribute attribute, double value) {
         int key = EntityApi.key(attribute.getKey().toString(), "AttributeInstance.setBaseValue");
         var state = draft;
-        if (state != null && state.handle() != 0) {
-            Ctx.check(
-                    SoulEntities.set_prepared_base(Native.plugin, state.prepared, key, value),
-                    "AttributeInstance.setBaseValue");
+        if (state != null) {
+            if (state.handle() != 0) {
+                Ctx.check(
+                        SoulEntities.set_prepared_base(Native.plugin, state.prepared, key, value),
+                        "AttributeInstance.setBaseValue");
+            } else {
+                state.deferredAttributes.put(attribute, value);
+            }
             return;
         }
         write(

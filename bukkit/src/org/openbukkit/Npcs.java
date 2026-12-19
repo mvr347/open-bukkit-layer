@@ -181,6 +181,17 @@ public final class Npcs {
         var s = Native.scratch();
         int[] status = new int[1];
         var viewers = EntityApi.uuids(sink -> SoulEntities.viewers(Ctx.current(), s.uuid(id), sink), status);
+        if (status[0] == SoulCore.status.UNSUPPORTED || status[0] == SoulCore.status.NOT_FOUND) {
+            Entity entity = Layer.server.getEntity(id);
+            org.bukkit.World world = entity != null ? entity.getWorld() : null;
+            java.util.List<UUID> fallback = new java.util.ArrayList<>();
+            for (org.bukkit.entity.Player p : Layer.server.getOnlinePlayers()) {
+                if (world == null || p.getWorld() == world) {
+                    fallback.add(p.getUniqueId());
+                }
+            }
+            return fallback;
+        }
         Ctx.check(status[0], "Entity viewers");
         return viewers;
     }

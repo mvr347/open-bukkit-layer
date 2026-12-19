@@ -438,8 +438,22 @@ public abstract class VEntityCommon extends VEntityBase {
             Location to = location.clone();
             to.checkFinite();
             var options = flags.clone();
-            if (!player.isValid() || !(to.getWorld() instanceof VWorld target) || player.getWorld() != target) {
+            if (!player.isValid() || !(to.getWorld() instanceof VWorld target)) {
                 return java.util.concurrent.CompletableFuture.completedFuture(false);
+            }
+            if (player.getWorld() != target) {
+                var future = new java.util.concurrent.CompletableFuture<Boolean>();
+                Layer.server.scheduler.onMain(() -> {
+                    try {
+                        future.complete(player.isValid()
+                                && (options.length == 0
+                                        ? player.teleport(to, cause)
+                                        : player.teleport(to, cause, options)));
+                    } catch (RuntimeException e) {
+                        future.completeExceptionally(e);
+                    }
+                });
+                return future;
             }
             int x = to.getBlockX() >> 4;
             int z = to.getBlockZ() >> 4;
@@ -524,7 +538,7 @@ public abstract class VEntityCommon extends VEntityBase {
             state.discard();
             return;
         }
-        if (removedData != null) return;
+        if (removedData != null || deferredRemove) return;
         checkSession();
         if (Ctx.asyncTask()) {
             onOwner(() -> {
@@ -535,6 +549,20 @@ public abstract class VEntityCommon extends VEntityBase {
         }
         if (awaitsSpawn()) throw new IllegalStateException("Cannot remove an entity before spawn");
         if (!isValid()) return;
+        if (Ctx.mine()) {
+            var s = Native.scratch();
+            int probe = SoulEntities.location(Ctx.current(), s.uuid(uuid), s.alloc(SoulCore.Location.SIZE));
+            if (probe == SoulCore.status.WRONG_OWNER) {
+                if (this instanceof VEntity v && v.world != null) {
+                    deferredRemove = true;
+                    Layer.server.scheduler.onWorld(v.world.id, () -> {
+                        deferredRemove = false;
+                        if (isValid()) remove();
+                    });
+                }
+                return;
+            }
+        }
         getLocation();
         Object[] before = dataNow();
         ApiEvents.removing(

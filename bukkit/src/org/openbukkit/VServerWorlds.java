@@ -316,11 +316,13 @@ public abstract class VServerWorlds extends VServerAccess {
     public boolean unloadWorld(World world, boolean save) {
         if (!(world instanceof VWorld loaded)
                 || !Ctx.mine()
-                || world(loaded.id) != loaded
-                || SoulWorlds.hostMinor() < 19) {
+                || world(loaded.id) != loaded) {
             return false;
         }
-        int status = SoulWorlds.unload_now(Ctx.current(), Native.scratch().world(loaded.handle), save ? 1 : 0);
+        var handle = Native.scratch().world(loaded.handle);
+        int status = SoulWorlds.hostMinor() >= 19
+                ? SoulWorlds.unload_now(Ctx.current(), handle, save ? 1 : 0)
+                : SoulWorlds.unload(Native.plugin, handle, save ? 1 : 0);
         if (status != SoulCore.status.OK) return false;
         Api.forgetWorld(loaded.handle);
         List<VWorld> next = new ArrayList<>(worlds);

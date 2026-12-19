@@ -60,6 +60,12 @@ public abstract class VWorldActions extends VWorldRules {
             throw new IllegalArgumentException("Cannot spawn an entity of type " + type);
         }
         Spawned spawned = spawnNow(loc, type, nbt, null, 0);
+        if (spawned.status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            Entity deferred = VWorldGaps.Unspawned.create(
+                    (VWorld) this, type, loc, nbt.isEmpty() ? java.util.Map.of() : Snbt.compound(nbt));
+            Layer.server.scheduler.onWorld(((VWorld) this).id, () -> VWorldGaps.Unspawned.spawn(deferred, loc, this));
+            return deferred;
+        }
         if (spawned.status != SoulCore.status.OK && WorldEvents.spawnCancelled()) {
             // Paper: a spawn a listener cancelled still returns the entity, never added (isValid false).
             return VWorldGaps.Unspawned.create(
@@ -71,16 +77,16 @@ public abstract class VWorldActions extends VWorldRules {
 
     record DropSource(VPlayer player, int slot, String expected, int count) {}
 
-    boolean addDraft(Location loc, Entity entity, String nbt, DropSource source, long prepared) {
+    int addDraft(Location loc, Entity entity, String nbt, DropSource source, long prepared) {
         Spawned spawned = spawnNow(loc, entity.getType(), nbt, source, prepared);
-        if (spawned.status != SoulCore.status.OK) return false;
+        if (spawned.status != SoulCore.status.OK) return spawned.status;
         if (!entity.getUniqueId().equals(spawned.uuid)) {
             Ctx.check(
                     SoulEntities.remove(Ctx.current(), Native.scratch().uuid(spawned.uuid)),
                     "Discard mismatched spawn");
             throw new IllegalStateException("Spawn returned a different UUID");
         }
-        return true;
+        return SoulCore.status.OK;
     }
 
     private Spawned spawnNow(
@@ -114,11 +120,13 @@ public abstract class VWorldActions extends VWorldRules {
             if (data.isEmpty() && source == null) state.prepare(entity, target);
             init.accept(entity);
             if (state.removed) return source == null ? entity : null;
-            if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) return entity;
+            if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) {
+                return entity;
+            }
             if (WorldEvents.spawnCancelled()) return source == null ? entity : null;
             throw new IllegalStateException("Could not spawn " + type);
         } finally {
-            if (source != null || state.prepared != 0) state.discard();
+            if (!state.deferredSpawn && (source != null || state.prepared != 0)) state.discard();
             state.busy = false;
         }
     }

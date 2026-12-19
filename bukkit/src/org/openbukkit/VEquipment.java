@@ -56,7 +56,12 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
 
     private int read(EquipmentSlot slot, String[] snbt) {
         var state = entity.draft;
-        if (state == null || state.handle() == 0) return EntityApi.slot(entity.getUniqueId(), names(slot)[0], snbt);
+        if (state == null) return EntityApi.slot(entity.getUniqueId(), names(slot)[0], snbt);
+        if (state.handle() == 0) {
+            ItemStack item = state.deferredEquipment.get(slot);
+            snbt[0] = item == null || item.isEmpty() ? "{}" : VItemStack.snbt(item);
+            return SoulCore.status.OK;
+        }
         var out = Native.scratch().alloc(Long.BYTES);
         int status = SoulEntities.prepared_slot(Native.plugin, state.prepared, index(slot), out);
         if (status == SoulCore.status.OK) {
@@ -68,8 +73,12 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
 
     private int write(EquipmentSlot slot, ItemStack item) {
         var state = entity.draft;
+        if (state != null && state.handle() == 0) {
+            state.deferredEquipment.put(slot, item == null || item.isEmpty() ? null : item.clone());
+            return SoulCore.status.OK;
+        }
         String snbt = VItemStack.snbt(item);
-        if (state == null || state.handle() == 0) return EntityApi.setSlot(entity.getUniqueId(), names(slot)[0], snbt);
+        if (state == null) return EntityApi.setSlot(entity.getUniqueId(), names(slot)[0], snbt);
         long stack = Api.inventoryStack(snbt);
         try {
             return SoulEntities.set_prepared_slot(Native.plugin, state.prepared, index(slot), stack);

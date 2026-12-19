@@ -125,6 +125,13 @@ final class VEntityProps {
         VEntityBase.checkLiveHandle(target);
         VEntityBase.checkLiveHandle(causing);
         VEntityBase.checkLiveHandle(direct);
+        if (Ctx.asyncTask() && target.getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorldAndWait(w.id, () -> {
+                damage(target, amount, type, causing, direct, pos);
+                return null;
+            });
+            return;
+        }
         UUID uuid = target.getUniqueId();
         UUID cause = causing != null ? causing.getUniqueId() : null;
         UUID hit = direct != null ? direct.getUniqueId() : null;
@@ -135,6 +142,14 @@ final class VEntityProps {
         int status = hurt(uuid, (float) amount, type, cause, hit, at);
         if (before != null && status == SoulCore.status.OK) {
             ((VEntity) target).keepIfGone(before);
+        }
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && target.getWorld() instanceof VWorld w) {
+            Layer.server.scheduler.onWorld(w.id, () -> {
+                if (target.isValid()) {
+                    hurt(uuid, (float) amount, type, cause, hit, at);
+                }
+            });
+            return;
         }
         if (status == SoulCore.status.INVALID_ARGUMENT) {
             throw new IllegalArgumentException("Damageable.damage: the amount or the location is not finite");

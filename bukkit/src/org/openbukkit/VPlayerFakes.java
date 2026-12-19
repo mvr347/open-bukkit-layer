@@ -338,6 +338,18 @@ public interface VPlayerFakes extends Player {
                 "Player.openBook");
     }
 
+    @Override
+    default void openBook(net.kyori.adventure.inventory.Book book) {
+        Objects.requireNonNull(book, "book");
+        ItemStack stack = ItemStack.of(Material.WRITTEN_BOOK);
+        org.bukkit.inventory.meta.BookMeta meta = (org.bukkit.inventory.meta.BookMeta) stack.getItemMeta();
+        meta.title(book.title());
+        meta.author(book.author());
+        meta.pages(book.pages());
+        stack.setItemMeta(meta);
+        openBook(stack);
+    }
+
     private void openSign(int x, int y, int z, Side side) {
         UUID uuid = getUniqueId();
         boolean front = Objects.requireNonNull(side, "side") == Side.FRONT;

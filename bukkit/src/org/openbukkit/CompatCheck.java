@@ -112,6 +112,7 @@ final class CompatCheck {
         checkLoveCore(server, out);
         checkLoveAuth(server, out);
         checkLoveEssential(server, out);
+        checkSpawn(server, out);
 
         return out;
     }
@@ -306,6 +307,158 @@ final class CompatCheck {
         out.add(new Entry(st, "Probe:LoveEssential",
                 "enabled=" + le.isEnabled() + ", worlds=[" + String.join(",", worlds) + "]"
                         + (spawnUid == null ? "" : ", spawnUid=" + spawnUid) + ", errors=" + errs));
+    }
+
+    private static void checkSpawn(VServer server, List<Entry> out) {
+        World spawn = server.getWorld("spawn");
+        if (spawn == null) {
+            out.add(new Entry(Status.FAIL, "Probe:Spawn", "world=null"));
+            return;
+        }
+        World byUid = server.getWorld(java.util.UUID.fromString("fd876f5c-362e-4fa8-ab04-a7ff425a620d"));
+        boolean uidMatch = byUid == spawn;
+        boolean loaded = spawn.isChunkLoaded(0, -2);
+        String detail = "byUidMatch=" + uidMatch + ", uid=" + spawn.getUID() + ", chunk(0,-2)=" + loaded;
+        out.add(new Entry(uidMatch ? Status.OK : Status.FAIL, "Probe:Spawn", detail));
+        spawn.getChunkAtAsync(0, -2, false).whenComplete((chunk, err) -> {
+            if (err != null || chunk == null) {
+                Native.log(SoulCore.log_level.WARN,
+                        "[CompatCheck] [FAIL] Probe:SpawnAsync - chunk(0,-2)=" + (chunk != null)
+                                + ", err=" + (err == null ? "null" : err.toString()));
+                return;
+            }
+            String ground = spawn.getBlockAt(5, 10, -29).getType().name();
+            String feet = spawn.getBlockAt(5, 11, -29).getType().name();
+            String head = spawn.getBlockAt(5, 12, -29).getType().name();
+            Native.log(SoulCore.log_level.INFO,
+                    "[CompatCheck] [OK] Probe:SpawnAsync - chunk(0,-2)=true, blocks(5,10..12,-29)="
+                            + ground + "/" + feet + "/" + head);
+            probeSpawnEntities(spawn);
+        });
+    }
+
+    private static void probeSpawnEntities(World spawn) {
+        org.bukkit.Location at = new org.bukkit.Location(spawn, 5.5, 11.0, -29.5);
+        org.bukkit.NamespacedKey testKey = new org.bukkit.NamespacedKey("compat", "probe");
+        boolean interactSub = Events.subscribed.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_INTERACT_ENTITY);
+        String mannequinResult;
+        try {
+            org.bukkit.entity.Mannequin m = spawn.spawn(at, org.bukkit.entity.Mannequin.class, e -> {
+                e.setPersistent(false);
+                e.setRemoveWhenFarAway(false);
+                e.getPersistentDataContainer().set(testKey, org.bukkit.persistence.PersistentDataType.STRING, "npc");
+                e.setAI(false);
+                e.setInvulnerable(true);
+                e.setCollidable(false);
+                e.setGravity(true);
+                e.setGlowing(false);
+                e.setSilent(true);
+                e.customName(net.kyori.adventure.text.Component.text("ProbeNpc"));
+                e.setCustomNameVisible(true);
+                e.setVisibleByDefault(false);
+                e.setImmovable(false);
+                e.setDescription(null);
+                var scale = e.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+                if (scale != null) {
+                    scale.setBaseValue(1.25);
+                }
+                e.setPose(org.bukkit.entity.Pose.STANDING, true);
+                if (e.getEquipment() != null) {
+                    e.getEquipment().setItem(
+                            org.bukkit.inventory.EquipmentSlot.HAND,
+                            new ItemStack(org.bukkit.Material.AIR));
+                }
+            });
+            String pdc = m.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
+            var scaleAfter = m.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+            double scaleVal = scaleAfter != null ? scaleAfter.getBaseValue() : -1.0;
+            boolean vis = m.isVisibleByDefault();
+            boolean pers = m.isPersistent();
+            m.remove();
+            mannequinResult = (!pers ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ")";
+        } catch (Throwable t) {
+            mannequinResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        String interactionResult;
+        try {
+            org.bukkit.entity.Interaction inter = spawn.spawn(at, org.bukkit.entity.Interaction.class, e -> {
+                e.setPersistent(false);
+                e.getPersistentDataContainer().set(testKey, org.bukkit.persistence.PersistentDataType.STRING, "14");
+                e.setInteractionWidth(3.0f);
+                e.setInteractionHeight(4.0f);
+                e.setResponsive(true);
+            });
+            String pdc = inter.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
+            float w = inter.getInteractionWidth();
+            float h = inter.getInteractionHeight();
+            boolean r = inter.isResponsive();
+            boolean pers = inter.isPersistent();
+            inter.remove();
+            interactionResult = (!pers ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",w=" + w + ",h=" + h + ",resp=" + r + ",pers=" + pers + ")";
+        } catch (Throwable t) {
+            interactionResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        String displayResult;
+        try {
+            org.bukkit.entity.ItemDisplay itemDisp = spawn.spawn(at, org.bukkit.entity.ItemDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setItemStack(new ItemStack(org.bukkit.Material.DIAMOND));
+                d.setItemDisplayTransform(org.bukkit.entity.ItemDisplay.ItemDisplayTransform.GROUND);
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                d.setInterpolationDuration(5);
+                d.setTeleportDuration(3);
+                d.setTransformation(new org.bukkit.util.Transformation(
+                        new org.joml.Vector3f(0f, 0.5f, 0f),
+                        new org.joml.Quaternionf(),
+                        new org.joml.Vector3f(1.5f, 1.5f, 1.5f),
+                        new org.joml.Quaternionf()));
+            });
+            org.bukkit.entity.TextDisplay textDisp = spawn.spawn(at, org.bukkit.entity.TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.text(net.kyori.adventure.text.Component.text("ProbeHolo"));
+                d.setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.CENTER);
+                d.setLineWidth(120);
+                d.setSeeThrough(true);
+                d.setShadowed(true);
+                d.setBackgroundColor(org.bukkit.Color.fromARGB(0x40000000));
+            });
+            boolean itemOk = itemDisp.getItemStack().getType() == org.bukkit.Material.DIAMOND
+                    && itemDisp.getBillboard() == org.bukkit.entity.Display.Billboard.CENTER
+                    && Math.abs(itemDisp.getTransformation().getScale().x() - 1.5f) < 0.01f;
+            boolean textOk = !textDisp.getText().isEmpty()
+                    && textDisp.isSeeThrough()
+                    && textDisp.isShadowed();
+            itemDisp.remove();
+            textDisp.remove();
+            displayResult = (itemOk && textOk ? "ok" : "FAIL")
+                    + "(item=" + itemOk + ",text=" + textOk + ")";
+        } catch (Throwable t) {
+            displayResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        boolean openBookAdvOk = false;
+        try {
+            VPlayerFakes.class.getDeclaredMethod("openBook", net.kyori.adventure.inventory.Book.class);
+            openBookAdvOk = true;
+        } catch (NoSuchMethodException ignored) {
+        }
+        int playersMinor = org.openbukkit.abi.SoulPlayers.hostMinor();
+        int entitiesMinor = org.openbukkit.abi.SoulEntities.hostMinor();
+        boolean respawnOk = playersMinor >= 17;
+        boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(")
+                && displayResult.startsWith("ok(") && openBookAdvOk;
+        Native.log(
+                ok ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                "[CompatCheck] [" + (ok ? "OK" : "FAIL") + "] Probe:Entities - interactEventSub="
+                        + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult
+                        + ", displays=" + displayResult + ", openBookAdv=" + openBookAdvOk);
+        Native.log(
+                respawnOk ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                "[CompatCheck] [" + (respawnOk ? "OK" : "WARN") + "] Probe:HostCaps - playersMinor="
+                        + playersMinor + ", entitiesMinor=" + entitiesMinor
+                        + ", respawnApi=" + respawnOk);
     }
 
     private static int errorCount(String plugin) {

@@ -16,6 +16,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
     }
 
     volatile String name;
+    volatile int heldSlot = -1;
 
     /** Re-declared with Player's return type: {@link VPlayer} implements it. */
     @Override
@@ -183,6 +184,15 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
         change(() -> {
             Native.scratch();
             int status = Api.setProp(uuid, prop, value);
+            if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+                int id = worldId();
+                Layer.server.scheduler.onWorld(id, () -> {
+                    if (!leaving && isOnline() && worldId() == id) {
+                        set(prop, value, refusable);
+                    }
+                });
+                return;
+            }
             if (!refusable || status != SoulCore.status.ERROR) {
                 Ctx.check(status, "Player property " + prop);
             }
