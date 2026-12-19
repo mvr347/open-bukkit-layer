@@ -565,10 +565,28 @@ public abstract class VEntityCommon extends VEntityBase {
         }
         getLocation();
         Object[] before = dataNow();
+        int[] status = new int[1];
         ApiEvents.removing(
                 this,
-                () -> Ctx.check(
-                        SoulEntities.remove(Ctx.current(), Native.scratch().uuid(uuid)), "Entity.remove"));
+                () -> {
+                    status[0] = SoulEntities.remove(Ctx.current(), Native.scratch().uuid(uuid));
+                    if (status[0] == SoulCore.status.WRONG_OWNER
+                            && this instanceof VEntity v
+                            && v.world != null
+                            && (Ctx.mine() || Events.depth > 0)) {
+                        return;
+                    }
+                    Ctx.check(status[0], "Entity.remove");
+                });
+        if (status[0] == SoulCore.status.WRONG_OWNER && this instanceof VEntity v && v.world != null) {
+            ApiEvents.removedNow(this);
+            deferredRemove = true;
+            Layer.server.scheduler.onWorld(v.world.id, () -> {
+                deferredRemove = false;
+                if (isValid()) remove();
+            });
+            return;
+        }
         if (before != null) keepData(before);
         NmsMode.removed(uuid);
         ApiEvents.removed(this);
