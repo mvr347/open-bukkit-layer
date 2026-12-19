@@ -115,14 +115,6 @@ public abstract class VWorldActions extends VWorldRules {
             init.accept(entity);
             if (state.removed) return source == null ? entity : null;
             if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) {
-                if (!state.deferredProps.isEmpty() && entity instanceof VEntityBase base) {
-                    for (var entry : state.deferredProps.entrySet()) {
-                        try {
-                            base.setProp(entry.getKey(), entry.getValue(), "Deferred entity property " + entry.getKey());
-                        } catch (RuntimeException ignored) {
-                        }
-                    }
-                }
                 return entity;
             }
             if (WorldEvents.spawnCancelled()) return source == null ? entity : null;

@@ -485,7 +485,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         checkSession();
         var state = draft;
         if (state != null && state.handle() == 0) {
-            return null;
+            return this instanceof org.bukkit.entity.LivingEntity ? VAttribute.create(this, attribute) : null;
         }
         int status = readAttribute(key, out);
         if (status == SoulCore.status.INVALID_ARGUMENT) return null;
@@ -539,6 +539,12 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (Ctx.asyncTask()) {
             return onOwner(() -> attribute(attribute));
         }
+        var state = draft;
+        if (state != null && state.handle() == 0) {
+            Double deferred = state.deferredAttributes.get(attribute);
+            double base = deferred != null ? deferred : VEntityCore.attributeDefault(attribute);
+            return new double[] {base, base};
+        }
         int key = EntityApi.key(attribute.getKey().toString(), "AttributeInstance.getValue");
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulEntities.AttributeValue.SIZE);
@@ -552,10 +558,14 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     void setAttributeBase(org.bukkit.attribute.Attribute attribute, double value) {
         int key = EntityApi.key(attribute.getKey().toString(), "AttributeInstance.setBaseValue");
         var state = draft;
-        if (state != null && state.handle() != 0) {
-            Ctx.check(
-                    SoulEntities.set_prepared_base(Native.plugin, state.prepared, key, value),
-                    "AttributeInstance.setBaseValue");
+        if (state != null) {
+            if (state.handle() != 0) {
+                Ctx.check(
+                        SoulEntities.set_prepared_base(Native.plugin, state.prepared, key, value),
+                        "AttributeInstance.setBaseValue");
+            } else {
+                state.deferredAttributes.put(attribute, value);
+            }
             return;
         }
         write(

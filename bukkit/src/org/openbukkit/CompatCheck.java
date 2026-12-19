@@ -333,7 +333,74 @@ final class CompatCheck {
             Native.log(SoulCore.log_level.INFO,
                     "[CompatCheck] [OK] Probe:SpawnAsync - chunk(0,-2)=true, blocks(5,10..12,-29)="
                             + ground + "/" + feet + "/" + head);
+            probeSpawnEntities(spawn);
         });
+    }
+
+    private static void probeSpawnEntities(World spawn) {
+        org.bukkit.Location at = new org.bukkit.Location(spawn, 5.5, 11.0, -29.5);
+        org.bukkit.NamespacedKey testKey = new org.bukkit.NamespacedKey("compat", "probe");
+        boolean interactSub = Events.subscribed.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_INTERACT_ENTITY);
+        String mannequinResult;
+        try {
+            org.bukkit.entity.Mannequin m = spawn.spawn(at, org.bukkit.entity.Mannequin.class, e -> {
+                e.setPersistent(false);
+                e.setRemoveWhenFarAway(false);
+                e.getPersistentDataContainer().set(testKey, org.bukkit.persistence.PersistentDataType.STRING, "npc");
+                e.setAI(false);
+                e.setInvulnerable(true);
+                e.setCollidable(false);
+                e.setGravity(true);
+                e.setGlowing(false);
+                e.setSilent(true);
+                e.customName(net.kyori.adventure.text.Component.text("ProbeNpc"));
+                e.setCustomNameVisible(true);
+                e.setVisibleByDefault(false);
+                e.setImmovable(false);
+                e.setDescription(null);
+                var scale = e.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+                if (scale != null) {
+                    scale.setBaseValue(1.25);
+                }
+                e.setPose(org.bukkit.entity.Pose.STANDING, true);
+                if (e.getEquipment() != null) {
+                    e.getEquipment().setItem(
+                            org.bukkit.inventory.EquipmentSlot.HAND,
+                            new ItemStack(org.bukkit.Material.AIR));
+                }
+            });
+            String pdc = m.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
+            var scaleAfter = m.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+            double scaleVal = scaleAfter != null ? scaleAfter.getBaseValue() : -1.0;
+            boolean vis = m.isVisibleByDefault();
+            m.remove();
+            mannequinResult = "ok(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ")";
+        } catch (Throwable t) {
+            mannequinResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        String interactionResult;
+        try {
+            org.bukkit.entity.Interaction inter = spawn.spawn(at, org.bukkit.entity.Interaction.class, e -> {
+                e.setPersistent(false);
+                e.getPersistentDataContainer().set(testKey, org.bukkit.persistence.PersistentDataType.STRING, "14");
+                e.setInteractionWidth(3.0f);
+                e.setInteractionHeight(4.0f);
+                e.setResponsive(true);
+            });
+            String pdc = inter.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
+            float w = inter.getInteractionWidth();
+            float h = inter.getInteractionHeight();
+            boolean r = inter.isResponsive();
+            inter.remove();
+            interactionResult = "ok(pdc=" + pdc + ",w=" + w + ",h=" + h + ",resp=" + r + ")";
+        } catch (Throwable t) {
+            interactionResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
+        }
+        boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(");
+        Native.log(
+                ok ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                "[CompatCheck] [" + (ok ? "OK" : "FAIL") + "] Probe:Entities - interactEventSub="
+                        + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult);
     }
 
     private static int errorCount(String plugin) {

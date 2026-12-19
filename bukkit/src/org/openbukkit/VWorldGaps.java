@@ -189,6 +189,9 @@ interface VWorldGaps extends World {
             }
 
             final Map<Integer, Double> deferredProps = new LinkedHashMap<>();
+            final Map<org.bukkit.attribute.Attribute, Double> deferredAttributes = new LinkedHashMap<>();
+            final Map<org.bukkit.inventory.EquipmentSlot, org.bukkit.inventory.ItemStack> deferredEquipment =
+                    new java.util.EnumMap<>(org.bukkit.inventory.EquipmentSlot.class);
 
             double property(int property, double fallback) {
                 if (nativeProperty(property)) {
@@ -322,7 +325,46 @@ interface VWorldGaps extends World {
                 if (!state.data.isEmpty()) {
                     try {
                         state.data.copyTo(e.getPersistentDataContainer(), true);
-                    } catch (RuntimeException ignored) {
+                    } catch (RuntimeException ex) {
+                        Native.log(
+                                SoulCore.log_level.WARN,
+                                "Unspawned PDC copy failed for " + e.getType() + ": " + ex);
+                    }
+                }
+                if (!state.deferredProps.isEmpty()) {
+                    for (var entry : state.deferredProps.entrySet()) {
+                        try {
+                            v.setProp(entry.getKey(), entry.getValue(), "Deferred entity property " + entry.getKey());
+                        } catch (RuntimeException ex) {
+                            Native.log(
+                                    SoulCore.log_level.WARN,
+                                    "Unspawned prop " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                        }
+                    }
+                }
+                if (!state.deferredAttributes.isEmpty()) {
+                    for (var entry : state.deferredAttributes.entrySet()) {
+                        try {
+                            v.setAttributeBase(entry.getKey(), entry.getValue());
+                        } catch (RuntimeException ex) {
+                            Native.log(
+                                    SoulCore.log_level.WARN,
+                                    "Unspawned attribute " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                        }
+                    }
+                }
+                if (!state.deferredEquipment.isEmpty() && e instanceof org.bukkit.entity.LivingEntity living) {
+                    var eq = living.getEquipment();
+                    if (eq != null) {
+                        for (var entry : state.deferredEquipment.entrySet()) {
+                            try {
+                                eq.setItem(entry.getKey(), entry.getValue());
+                            } catch (RuntimeException ex) {
+                                Native.log(
+                                        SoulCore.log_level.WARN,
+                                        "Unspawned equipment " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
+                            }
+                        }
                     }
                 }
                 return e;
