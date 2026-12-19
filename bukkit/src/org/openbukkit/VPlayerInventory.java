@@ -27,6 +27,7 @@ public abstract class VPlayerInventory extends VHumanInventory {
     }
 
     private final VPlayer player;
+    private volatile String cachedMainHandSnbt;
 
     protected VPlayerInventory(VPlayer player) {
         this.player = player;
@@ -44,6 +45,10 @@ public abstract class VPlayerInventory extends VHumanInventory {
         return index == MAIN_HAND ? "weapon.mainhand" : SLOTS[index];
     }
 
+    private static boolean packetOrEventThread() {
+        return Events.depth > 0 || Thread.currentThread().getName().startsWith("soulshale-net");
+    }
+
     /** The stack in a slot as a mirror of it ({@link #MAIN_HAND}: the selected one), null when empty. */
     private VItemStack read(int index) {
         if (Ctx.asyncTask()) return player.live(() -> read(index));
@@ -51,10 +56,17 @@ public abstract class VPlayerInventory extends VHumanInventory {
         String slot = name(index);
         String[] snbt = new String[1];
         int status = EntityApi.slot(player.getUniqueId(), slot, snbt);
-        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && packetOrEventThread()) {
+            if (index == MAIN_HAND && cachedMainHandSnbt != null) {
+                VItemStack cached = VItemStack.fromSnbt(cachedMainHandSnbt);
+                return cached.isEmpty() ? null : cached;
+            }
             return null;
         }
         MenuStates.checkInventory(status, "PlayerInventory.getItem");
+        if (index == MAIN_HAND) {
+            cachedMainHandSnbt = snbt[0];
+        }
         VItemStack v = VItemStack.fromSnbt(snbt[0]);
         return v.isEmpty() ? null : v.mirror(this, index);
     }
@@ -79,8 +91,11 @@ public abstract class VPlayerInventory extends VHumanInventory {
         player.requireSession();
         String slot = name(index);
         String snbt = VItemStack.snbt(stack);
+        if (index == MAIN_HAND) {
+            cachedMainHandSnbt = snbt;
+        }
         int status = EntityApi.setSlot(player.getUniqueId(), slot, snbt);
-        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && packetOrEventThread()) {
             int worldId = player.worldId();
             Layer.server.scheduler.onWorld(worldId, () -> {
                 if (player.isOnline()) {
@@ -137,6 +152,10 @@ public abstract class VPlayerInventory extends VHumanInventory {
             }
             if (cached >= 0 && cached <= 8) return cached;
             return 0;
+        }
+        if (status[0] == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && packetOrEventThread()) {
+            int cached = player.heldSlot;
+            return cached >= 0 && cached <= 8 ? cached : 0;
         }
         MenuStates.checkInventory(status[0], "PlayerInventory.getHeldItemSlot");
         return (int) slot;
