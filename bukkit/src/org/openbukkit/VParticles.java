@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
 import java.util.LinkedHashMap;
@@ -34,6 +37,24 @@ final class VParticles {
     private static final double RANGE = 32;
 
     private static final double FORCED_RANGE = 512;
+
+    /** The UTF-8 keys of the particles without data, as {@link #text} gives them, once checked. */
+    private static final java.util.concurrent.atomic.AtomicReferenceArray<byte[]> KEYS =
+            new java.util.concurrent.atomic.AtomicReferenceArray<>(Particle.values().length);
+
+    /** {@link #text} as UTF-8; a particle without data reuses its key. */
+    private static byte[] textBytes(Particle particle, Object data) {
+        byte[] key = data == null ? KEYS.get(particle.ordinal()) : null;
+        if (key != null) {
+            return key;
+        }
+        byte[] bytes = text(particle, data).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (data == null) {
+            // text accepted no data: the particle takes none, its text is its key
+            KEYS.set(particle.ordinal(), bytes);
+        }
+        return bytes;
+    }
 
     /** A particle with its options as {@code /particle} takes it, e.g. {@code minecraft:dust{color:16711680,scale:1.0f}}. */
     static String text(Particle particle, Object data) {
@@ -132,6 +153,32 @@ final class VParticles {
             double dz,
             double speed,
             boolean force) {
+        send(
+                player,
+                particle.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                x,
+                y,
+                z,
+                count,
+                dx,
+                dy,
+                dz,
+                speed,
+                force);
+    }
+
+    private static void send(
+            UUID player,
+            byte[] particle,
+            double x,
+            double y,
+            double z,
+            int count,
+            double dx,
+            double dy,
+            double dz,
+            double speed,
+            boolean force) {
         var s = Native.scratch();
         MemorySegment spec = spec(s, particle, x, y, z, count, dx, dy, dz, speed, force);
         SoulPlayers.spawn_particle(Native.plugin, s.uuid(player), spec);
@@ -139,7 +186,7 @@ final class VParticles {
 
     private static MemorySegment spec(
             Native.Scratch s,
-            String particle,
+            byte[] particle,
             double x,
             double y,
             double z,
@@ -151,7 +198,10 @@ final class VParticles {
             boolean force) {
         MemorySegment spec = s.alloc(SoulPlayers.ParticleSpec.SIZE);
         spec.set(JAVA_INT, SoulPlayers.ParticleSpec.size, (int) SoulPlayers.ParticleSpec.SIZE);
-        spec.asSlice(SoulPlayers.ParticleSpec.particle, SoulCore.Str.SIZE).copyFrom(s.str(particle));
+        MemorySegment text = s.alloc(Math.max(particle.length, 1));
+        MemorySegment.copy(particle, 0, text, JAVA_BYTE, 0, particle.length);
+        spec.set(ADDRESS, SoulPlayers.ParticleSpec.particle + SoulCore.Str.ptr, text);
+        spec.set(JAVA_LONG, SoulPlayers.ParticleSpec.particle + SoulCore.Str.len, particle.length);
         spec.set(JAVA_DOUBLE, SoulPlayers.ParticleSpec.pos + SoulCore.Vec3.x, x);
         spec.set(JAVA_DOUBLE, SoulPlayers.ParticleSpec.pos + SoulCore.Vec3.y, y);
         spec.set(JAVA_DOUBLE, SoulPlayers.ParticleSpec.pos + SoulCore.Vec3.z, z);
@@ -191,7 +241,7 @@ final class VParticles {
             double speed,
             Object data,
             boolean force) {
-        String text = text(particle, data);
+        byte[] text = textBytes(particle, data);
         if (receivers == null
                 && source == null
                 && NativeBatch.particles(
