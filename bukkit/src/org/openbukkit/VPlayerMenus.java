@@ -352,6 +352,7 @@ public abstract class VPlayerMenus extends VPlayerProps {
         };
         var context = WorldEvents.contextWorld();
         if (Events.inMenuEvent
+                || Events.depth > 0
                 || context != null
                         && (context.id != worldId()
                                 || differentWorld(view)

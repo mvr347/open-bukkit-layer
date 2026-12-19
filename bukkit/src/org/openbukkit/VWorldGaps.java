@@ -188,12 +188,17 @@ interface VWorldGaps extends World {
                 };
             }
 
+            final Map<Integer, Double> deferredProps = new LinkedHashMap<>();
+
             double property(int property, double fallback) {
                 if (nativeProperty(property)) {
                     var out = Native.scratch().alloc(Double.BYTES);
                     Ctx.check(
                             SoulEntities.prepared_property(Native.plugin, prepared, property, out), "Entity property");
                     return out.get(JAVA_DOUBLE, 0);
+                }
+                if (deferredProps.containsKey(property)) {
+                    return deferredProps.get(property);
                 }
                 String name = key(property);
                 if (name != null && nbt.get(name) instanceof Number n) return n.doubleValue();
@@ -211,8 +216,10 @@ interface VWorldGaps extends World {
                     return;
                 }
                 String name = key(property);
-                if (name == null)
-                    throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
+                if (name == null) {
+                    deferredProps.put(property, value);
+                    return;
+                }
                 Object field = switch (property) {
                     case SoulEntities.prop.FIRE_TICKS, SoulEntities.prop.AIR -> (short) value;
                     case SoulEntities.prop.AGE, SoulEntities.prop.FREEZE_TICKS, SoulEntities.prop.PORTAL_COOLDOWN ->
