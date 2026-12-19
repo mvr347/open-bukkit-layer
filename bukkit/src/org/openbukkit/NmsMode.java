@@ -541,8 +541,10 @@ public final class NmsMode {
     }
 
     /**
-     * A PacketEvents (also shaded into a plugin) without this Minecraft version in its version
-     * table ({@code ServerVersion}) takes the server for 1.8.8 and fails to start with a
+     * PacketEvents (also shaded into a plugin) takes the newest release of its version table
+     * ({@code ServerVersion}) whose name is part of {@code getBukkitVersion()} (26.4 for
+     * 26.4.1-R0.1-SNAPSHOT: it starts, as on Paper, and says itself that it does not know the
+     * exact version). Without any it takes the server for 1.8.8 and fails to start with a
      * NullPointerException (on Paper as well): packet ids and block states change between
      * releases, so it cannot be told an older one either. Says so before the plugin loads.
      */
@@ -558,12 +560,17 @@ public final class NmsMode {
         try (InputStream in = file.getInputStream(table)) {
             bytes = in.readAllBytes();
         }
-        String constant = "V_" + VServer.MINECRAFT.replace('.', '_');
-        if (!new String(bytes, StandardCharsets.ISO_8859_1).contains(constant)) {
+        String bukkitVersion = VServer.MINECRAFT + "-R0.1-SNAPSHOT";
+        boolean known = java.util.regex.Pattern.compile("V_\\d+(?:_\\d+)+")
+                .matcher(new String(bytes, StandardCharsets.ISO_8859_1))
+                .results()
+                .anyMatch(m -> bukkitVersion.contains(m.group().substring(2).replace('_', '.')));
+        if (!known) {
             Native.log(
                     SoulCore.log_level.WARN,
                     jar.getName() + " contains a PacketEvents that does not know Minecraft " + VServer.MINECRAFT
-                            + " (no " + constant + "): it cannot start, as on Paper " + VServer.MINECRAFT
+                            + " (no release of its version table is part of " + bukkitVersion
+                            + "): it cannot start, as on Paper " + VServer.MINECRAFT
                             + ". Update the plugin to a version for Minecraft " + VServer.MINECRAFT);
         }
     }
