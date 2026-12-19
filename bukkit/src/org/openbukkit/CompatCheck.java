@@ -112,6 +112,7 @@ final class CompatCheck {
         checkLoveCore(server, out);
         checkLoveAuth(server, out);
         checkLoveEssential(server, out);
+        checkSpawn(server, out);
 
         return out;
     }
@@ -306,6 +307,33 @@ final class CompatCheck {
         out.add(new Entry(st, "Probe:LoveEssential",
                 "enabled=" + le.isEnabled() + ", worlds=[" + String.join(",", worlds) + "]"
                         + (spawnUid == null ? "" : ", spawnUid=" + spawnUid) + ", errors=" + errs));
+    }
+
+    private static void checkSpawn(VServer server, List<Entry> out) {
+        World spawn = server.getWorld("spawn");
+        if (spawn == null) {
+            out.add(new Entry(Status.FAIL, "Probe:Spawn", "world=null"));
+            return;
+        }
+        World byUid = server.getWorld(java.util.UUID.fromString("fd876f5c-362e-4fa8-ab04-a7ff425a620d"));
+        boolean uidMatch = byUid == spawn;
+        boolean loaded = spawn.isChunkLoaded(0, -2);
+        String detail = "byUidMatch=" + uidMatch + ", uid=" + spawn.getUID() + ", chunk(0,-2)=" + loaded;
+        out.add(new Entry(uidMatch ? Status.OK : Status.FAIL, "Probe:Spawn", detail));
+        spawn.getChunkAtAsync(0, -2, false).whenComplete((chunk, err) -> {
+            if (err != null || chunk == null) {
+                Native.log(SoulCore.log_level.WARN,
+                        "[CompatCheck] [FAIL] Probe:SpawnAsync - chunk(0,-2)=" + (chunk != null)
+                                + ", err=" + (err == null ? "null" : err.toString()));
+                return;
+            }
+            String ground = spawn.getBlockAt(5, 10, -29).getType().name();
+            String feet = spawn.getBlockAt(5, 11, -29).getType().name();
+            String head = spawn.getBlockAt(5, 12, -29).getType().name();
+            Native.log(SoulCore.log_level.INFO,
+                    "[CompatCheck] [OK] Probe:SpawnAsync - chunk(0,-2)=true, blocks(5,10..12,-29)="
+                            + ground + "/" + feet + "/" + head);
+        });
     }
 
     private static int errorCount(String plugin) {
