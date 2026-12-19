@@ -234,6 +234,8 @@ public abstract class VPlayerMenus extends VPlayerProps {
     private void openView(VInventoryView view) {
         VInventoryView requestedFrom = openView;
         long expected = requestedFrom == null ? 0 : requestedFrom.session;
+        boolean[] retried = new boolean[1];
+        Runnable[] openRef = new Runnable[1];
         Runnable open = () -> {
             if (openView != requestedFrom || requestedFrom != null && expected != requestedFrom.session) return;
             view.scheduled = false;
@@ -340,6 +342,13 @@ public abstract class VPlayerMenus extends VPlayerProps {
                 if (view instanceof VMenuViews.Typed typed) typed.syncMachine(true);
                 if (view.top instanceof VMenuInventory m && m.merchant != null) m.merchant.trader = (VPlayer) this;
             } else {
+                if (status == SoulCore.status.WRONG_OWNER && !retried[0]) {
+                    retried[0] = true;
+                    view.scheduled = true;
+                    pendingView = null;
+                    Layer.server.scheduler.onMain(openRef[0]);
+                    return;
+                }
                 if (status != SoulCore.status.OK) {
                     Native.log(
                             SoulCore.log_level.WARN, "Could not open a menu for " + name + " (status " + status + ")");
@@ -350,8 +359,10 @@ public abstract class VPlayerMenus extends VPlayerProps {
             }
             pendingView = null;
         };
+        openRef[0] = open;
         var context = WorldEvents.contextWorld();
-        if (Events.inMenuEvent
+        if (!Ctx.mine()
+                || Events.inMenuEvent
                 || Events.depth > 0
                 || context != null
                         && (context.id != worldId()

@@ -37,7 +37,8 @@ public final class NativeAccess {
     }
 
     /** Writes of events fired while a world ticks, per world, in the order they were made. */
-    private static final Map<Integer, List<Runnable>> DEFERRED = new HashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, java.util.concurrent.ConcurrentLinkedQueue<Runnable>> DEFERRED =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Whether a write that the running callback may not make (an event fired while its world
@@ -49,12 +50,20 @@ public final class NativeAccess {
             return false;
         }
         int id = ((VWorld) world).id;
-        List<Runnable> queue = DEFERRED.get(id);
-        if (queue == null) {
-            queue = new ArrayList<>();
-            DEFERRED.put(id, queue);
+        boolean[] schedule = new boolean[1];
+        var queue = DEFERRED.computeIfAbsent(id, k -> {
+            schedule[0] = true;
+            return new java.util.concurrent.ConcurrentLinkedQueue<>();
+        });
+        queue.add(write);
+        if (schedule[0]) {
             Layer.server.scheduler.onWorld(id, () -> {
-                for (Runnable r : DEFERRED.remove(id)) {
+                var drained = DEFERRED.remove(id);
+                if (drained == null) {
+                    return;
+                }
+                Runnable r;
+                while ((r = drained.poll()) != null) {
                     try {
                         r.run();
                     } catch (RuntimeException e) {
@@ -63,7 +72,6 @@ public final class NativeAccess {
                 }
             });
         }
-        queue.add(write);
         return true;
     }
 
