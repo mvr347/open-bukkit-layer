@@ -46,7 +46,7 @@ public final class SelfTest {
         Nms.bootstrap(new FakeHost());
         long t1 = System.nanoTime();
         Path packs = Files.createTempDirectory("nms-selftest");
-        List<String> diff = Nms.start(packs.resolve("datapacks"), List.of("vanilla"));
+        List<String> diff = startWithEarlyHandshake(packs.resolve("datapacks"));
         check(diff.isEmpty(), "registries consistent: " + diff);
         long t2 = System.nanoTime();
         System.gc();
@@ -678,6 +678,43 @@ public final class SelfTest {
         Object connection = Fields.get(
                 player.connection, net.minecraft.server.network.ServerCommonPacketListenerImpl.class, "connection");
         return (io.netty.channel.Channel) Fields.get(connection, net.minecraft.network.Connection.class, "channel");
+    }
+
+    /**
+     * A plugin taps the listening channel while the plugins load (PacketEvents) and a client
+     * connects before the shadow server's registries exist: its handshake waits for the start and
+     * passes the plugin's handlers, the packet is kept.
+     */
+    private static List<String> startWithEarlyHandshake(Path datapacks) throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        net.kyori.adventure.key.Key key = net.kyori.adventure.key.Key.key("selftest", "early");
+        Nms.allocate();
+        io.papermc.paper.network.ChannelInitializeListenerHolder.addListener(
+                key, channel -> seen.add(String.valueOf(channel.remoteAddress())));
+        Taps.check();
+        // id 0, protocol 128, address "", port 25565, intent status
+        byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 1};
+        java.util.concurrent.CompletableFuture<byte[]> early = new java.util.concurrent.CompletableFuture<>();
+        Thread client = new Thread(() -> {
+            try {
+                early.complete(
+                        Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 6, null, "127.0.0.1:4999", handshake, null));
+            } catch (Throwable t) {
+                early.completeExceptionally(t);
+            }
+        });
+        client.start();
+        for (int i = 0; i < 500 && client.getState() != Thread.State.TIMED_WAITING && !early.isDone(); i++) {
+            Thread.sleep(10);
+        }
+        boolean waited = client.getState() == Thread.State.TIMED_WAITING;
+        List<String> diff = Nms.start(datapacks, List.of("vanilla"));
+        byte[] out = early.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        check(
+                waited && out == null && seen.equals(List.of("/127.0.0.1:4999")),
+                "a handshake before the shadow server's start waits for it and passes the plugin's handlers " + seen);
+        io.papermc.paper.network.ChannelInitializeListenerHolder.removeListener(key);
+        return diff;
     }
 
     /**

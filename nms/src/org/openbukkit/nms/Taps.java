@@ -60,6 +60,9 @@ public final class Taps {
      */
     private static volatile java.util.Set<UUID> late = java.util.Set.of();
 
+    /** How long a connection's handshake waits at most for the shadow server's start. */
+    private static final long START_WAIT_MILLIS = 60_000;
+
     private static boolean lateLogged;
     private static final Map<Long, TapChannel> BY_CONNECTION = new ConcurrentHashMap<>();
     private static final Map<UUID, TapChannel> BY_PLAYER = new ConcurrentHashMap<>();
@@ -194,7 +197,13 @@ public final class Taps {
         if (c == null) {
             if (state == PLAY && player != null && late.contains(player)) {
                 c = late(connection, address, player);
-            } else if (state == HANDSHAKE && direction == SERVERBOUND) {
+            } else if (state == HANDSHAKE
+                    && direction == SERVERBOUND
+                    && Nms.awaitClientbound(START_WAIT_MILLIS) != null) {
+                // A client that connects while the plugins load (a plugin tapped the listening
+                // channel, the shadow server has no registries yet) waits for them: on Paper the
+                // server listens only once they are loaded, and the plugins see every connection.
+                // Without a shadow server it stays untapped.
                 c = open(connection, address);
             }
             // Other connections that started before the tap stay untapped.
