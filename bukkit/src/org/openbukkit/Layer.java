@@ -743,12 +743,8 @@ public final class Layer implements JvmPlugin {
             }
             // Jars the plugin added to its own class loader (Iris unpacks its packed classes into
             // one): the events they name count as the plugin's.
-            for (java.net.URL url : loader.getURLs()) {
-                if (!own.contains(url)
-                        && url.getProtocol().equals("file")
-                        && url.getPath().endsWith(".jar")) {
-                    scan(new File(url.toURI()));
-                }
+            for (File jar : addedJars(loader.getURLs(), own)) {
+                scan(jar);
             }
             if (bootstrap != null) {
                 bootstrap.handOver(plugin);
@@ -951,6 +947,25 @@ public final class Layer implements JvmPlugin {
             }
             command.setAliases(list);
             out.add(command);
+        }
+        return out;
+    }
+
+    /**
+     * The jar files of {@code urls} not in {@code own} that still exist: AxAPI adds a downloaded
+     * library to the plugin's class loader and deletes the file once it has relocated it.
+     */
+    static List<File> addedJars(java.net.URL[] urls, Set<java.net.URL> own) throws java.net.URISyntaxException {
+        List<File> out = new ArrayList<>();
+        for (java.net.URL url : urls) {
+            if (!own.contains(url)
+                    && url.getProtocol().equals("file")
+                    && url.getPath().endsWith(".jar")) {
+                File jar = new File(url.toURI());
+                if (jar.isFile()) {
+                    out.add(jar);
+                }
+            }
         }
         return out;
     }

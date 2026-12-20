@@ -556,6 +556,18 @@ final class SelfTestKinds {
 
     /** NMS mode starts for plugins that reach Minecraft's internals in ways the class scan does not see (#521). */
     static void nmsDetection() throws Exception {
+        File kept = File.createTempFile("selftest", ".jar");
+        kept.deleteOnExit();
+        File deleted = new File(kept.getParentFile(), "selftest-deleted-" + UUID.randomUUID() + ".jar");
+        java.net.URL own = new File(kept.getParentFile(), "plugin.jar").toURI().toURL();
+        check(
+                Layer.addedJars(
+                                new java.net.URL[] {
+                                    own, kept.toURI().toURL(), deleted.toURI().toURL()
+                                },
+                                java.util.Set.of(own))
+                        .equals(java.util.List.of(kept)),
+                "a library jar a plugin added to its class loader and deleted (AxAPI) is not scanned");
         java.util.function.Function<java.util.Map<String, String>, String> scan = entries -> {
             try {
                 File jar = File.createTempFile("selftest", ".jar");
