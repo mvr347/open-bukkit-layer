@@ -89,6 +89,14 @@ final class Events {
     /** How many native events are being dispatched right now (nested events count each). */
     static volatile int depth;
 
+    /** Kind of the event being dispatched (SoulEvents.event.*), or -1. */
+    static volatile int kind = -1;
+
+    /** Chunk load/unload events read the chunk's own blocks: an air fallback would corrupt them. */
+    static boolean inChunkEvent() {
+        return kind == SoulEvents.event.CHUNK_LOAD || kind == SoulEvents.event.CHUNK_UNLOAD;
+    }
+
     /** Kinds subscribed (at load, and later for listeners registered at run time). */
     static final Set<Integer> subscribed = ConcurrentHashMap.newKeySet();
 
@@ -331,6 +339,8 @@ final class Events {
         Native.epoch++;
         EventPriority priority = PRIORITIES[(int) user.address()];
         long key = header.address();
+        int previousKind = kind;
+        kind = header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind);
         depth++;
         try {
             State state = STATES.get(key);
@@ -366,6 +376,7 @@ final class Events {
             STATES.remove(key);
             Native.log(SoulCore.log_level.ERROR, "Event dispatch failed: " + Native.trace(t));
         } finally {
+            kind = previousKind;
             depth--;
             if (depth == 0) {
                 // the queued writes of this event were checked within its stages

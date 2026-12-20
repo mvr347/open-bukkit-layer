@@ -196,7 +196,8 @@ public final class NativeAccess {
                 status = SoulBlocks.get(Ctx.current(), world(s, world), s.pos(x, y, z), out);
             } else if (status == SoulCore.status.NOT_LOADED
                     && loadStatus == SoulCore.status.WRONG_OWNER
-                    && Events.depth > 0) {
+                    && Events.depth > 0
+                    && !Events.inChunkEvent()) {
                 PerfMonitor.recordWrongOwnerDefer("NativeAccess.state");
                 // Read-only event hooks (LevelView) forbid synchronous chunk loads mid-tick;
                 // match Level::block() for inaccessible edge chunks so chunk-border checks don't crash.
