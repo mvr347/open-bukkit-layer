@@ -204,6 +204,10 @@ public final class NativeAccess {
                 return Materials.state(org.bukkit.Material.AIR);
             }
         }
+        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && !Events.inChunkEvent()) {
+            PerfMonitor.recordWrongOwnerDefer("NativeAccess.state");
+            return Materials.state(org.bukkit.Material.AIR);
+        }
         if (notLoaded(status)) {
             throw new IllegalStateException("Chunk unavailable for block read at " + x + ", " + y + ", " + z);
         }

@@ -202,17 +202,25 @@ final class NmsBridge implements NmsHost {
         v.handleSeen = Items.snapshot(c.handle);
     }
 
+    /** Mojang's items by {@code Material} ordinal, looked up once each (the registry is frozen). */
+    private static final net.minecraft.world.item.Item[] ITEMS =
+            new net.minecraft.world.item.Item[org.bukkit.Material.values().length];
+
     /** Mojang's stack for a server stack's state (a plain one without SNBT). */
     private static ItemStack mojang(VItemStack v) {
         if (v.isEmpty()) {
             return ItemStack.EMPTY;
         }
         if (v.plain()) {
-            org.bukkit.NamespacedKey key = v.getType().getKey();
-            return new ItemStack(
-                    net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
-                            Nms.id(key.getNamespace(), key.getKey())),
-                    v.getAmount());
+            org.bukkit.Material type = v.getType();
+            net.minecraft.world.item.Item item = ITEMS[type.ordinal()];
+            if (item == null) {
+                org.bukkit.NamespacedKey key = type.getKey();
+                item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
+                        Nms.id(key.getNamespace(), key.getKey()));
+                ITEMS[type.ordinal()] = item;
+            }
+            return new ItemStack(item, v.getAmount());
         }
         return org.openbukkit.nms.Values.item(v.rawSnbt());
     }
