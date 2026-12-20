@@ -543,7 +543,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                 && (prop == VEntityTraits.JUMPING
                         || prop == VEntityTraits.NO_ACTION_TICKS
                         || prop == SoulEntities.prop.BODY_YAW
-                        || prop == SoulEntities.prop.AIR);
+                        || prop == SoulEntities.prop.AIR
+                        || prop == SoulEntities.prop.FIRE_TICKS);
     }
 
     /** The kept value of a property ({@link #keep}), null when none. */

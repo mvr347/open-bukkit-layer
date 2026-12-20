@@ -482,8 +482,13 @@ public abstract class VPlayerMenus extends VPlayerProps {
         }
         var s = Native.scratch();
         MemorySegment out = s.alloc(8);
-        MenuStates.checkInventory(
-                SoulInventories.menu_cursor(Ctx.current(), s.uuid(uuid), out), "InventoryView.getCursor");
+        int cursorStatus = SoulInventories.menu_cursor(Ctx.current(), s.uuid(uuid), out);
+        if (cursorStatus == org.openbukkit.abi.SoulCore.status.NOT_FOUND
+                || cursorStatus == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && !Ctx.mine()) {
+            // no menu state (item pickup, packet thread): an empty cursor, as Paper's
+            return VItemStack.empty();
+        }
+        MenuStates.checkInventory(cursorStatus, "InventoryView.getCursor");
         String snbt = Api.takeInventory(out.get(JAVA_LONG, 0));
         return snbt.isEmpty() ? VItemStack.empty() : VItemStack.fromSnbt(snbt);
     }
