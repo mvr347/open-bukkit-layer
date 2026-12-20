@@ -232,7 +232,8 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             var s = Native.scratch();
             MemorySegment out = s.alloc(4);
             int status = SoulPlayers.statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), out);
-            if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
+            if ((status == SoulCore.status.WRONG_OWNER && Events.depth > 0)
+                    || status == SoulCore.status.NOT_FOUND) {
                 return cachedStatistics.getOrDefault(criteria, 0);
             }
             Ctx.check(status, "Player statistic " + criteria);

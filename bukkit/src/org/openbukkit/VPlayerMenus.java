@@ -45,8 +45,13 @@ public abstract class VPlayerMenus extends VPlayerProps {
         requireSession();
         var s = Native.scratch();
         MemorySegment out = s.alloc(8);
-        MenuStates.checkInventory(
-                SoulInventories.menu_slot(Ctx.current(), s.uuid(uuid), slot, out), "InventoryView.getItem");
+        int status = SoulInventories.menu_slot(Ctx.current(), s.uuid(uuid), slot, out);
+        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER
+                || status == org.openbukkit.abi.SoulCore.status.INVALID_ARGUMENT) {
+            PerfMonitor.recordWrongOwnerDefer("VPlayerMenus.menuSlot");
+            return VItemStack.empty();
+        }
+        MenuStates.checkInventory(status, "InventoryView.getItem");
         String snbt = Api.takeInventory(out.get(JAVA_LONG, 0));
         return VItemStack.fromSnbt(snbt.isEmpty() ? "{}" : snbt);
     }
