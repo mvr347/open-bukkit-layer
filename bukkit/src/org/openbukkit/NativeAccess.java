@@ -176,6 +176,26 @@ public final class NativeAccess {
         }
     }
 
+    static volatile boolean blockStateEpochCache;
+    private static final int BLOCK_EPOCH_MASK = 0xFF;
+    private static final long[] BLOCK_EPOCH = new long[BLOCK_EPOCH_MASK + 1];
+    private static final int[] BLOCK_EPOCH_WORLD = new int[BLOCK_EPOCH_MASK + 1];
+    private static final int[] BLOCK_EPOCH_X = new int[BLOCK_EPOCH_MASK + 1];
+    private static final int[] BLOCK_EPOCH_Y = new int[BLOCK_EPOCH_MASK + 1];
+    private static final int[] BLOCK_EPOCH_Z = new int[BLOCK_EPOCH_MASK + 1];
+    private static final int[] BLOCK_EPOCH_STATE = new int[BLOCK_EPOCH_MASK + 1];
+
+    static void setBlockStateEpochCache(boolean enabled) {
+        blockStateEpochCache = enabled;
+        if (!enabled) {
+            java.util.Arrays.fill(BLOCK_EPOCH, -1L);
+        }
+    }
+
+    private static int blockEpochSlot(int worldId, int x, int y, int z) {
+        return (worldId * 31 + x * 73856093 ^ y * 19349663 ^ z * 83492791) & BLOCK_EPOCH_MASK;
+    }
+
     /** The block state id, or -1 outside the world. */
     public static int state(World world, int x, int y, int z) {
         if (x < -30000000 || x >= 30000000 || z < -30000000 || z >= 30000000) return -1;
@@ -187,6 +207,21 @@ public final class NativeAccess {
             return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> state(world, x, y, z));
         }
         if (y < world.getMinHeight() || y >= world.getMaxHeight()) return -1;
+        int worldId = ((VWorld) world).id;
+        boolean useEpochCache = blockStateEpochCache && Ctx.mine();
+        int epochSlot = 0;
+        long curEpoch = 0L;
+        if (useEpochCache) {
+            curEpoch = Native.epoch;
+            epochSlot = blockEpochSlot(worldId, x, y, z);
+            if (BLOCK_EPOCH[epochSlot] == curEpoch
+                    && BLOCK_EPOCH_WORLD[epochSlot] == worldId
+                    && BLOCK_EPOCH_X[epochSlot] == x
+                    && BLOCK_EPOCH_Y[epochSlot] == y
+                    && BLOCK_EPOCH_Z[epochSlot] == z) {
+                return BLOCK_EPOCH_STATE[epochSlot];
+            }
+        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         PerfMonitor.countBlockState();
@@ -213,7 +248,16 @@ public final class NativeAccess {
             throw new IllegalStateException("Chunk unavailable for block read at " + x + ", " + y + ", " + z);
         }
         Ctx.check(status, "block read");
-        return out.get(JAVA_INT, 0);
+        int result = out.get(JAVA_INT, 0);
+        if (useEpochCache && curEpoch == Native.epoch) {
+            BLOCK_EPOCH[epochSlot] = curEpoch;
+            BLOCK_EPOCH_WORLD[epochSlot] = worldId;
+            BLOCK_EPOCH_X[epochSlot] = x;
+            BLOCK_EPOCH_Y[epochSlot] = y;
+            BLOCK_EPOCH_Z[epochSlot] = z;
+            BLOCK_EPOCH_STATE[epochSlot] = result;
+        }
+        return result;
     }
 
     /** Sets a block state by id, with Vanilla's updates or without physics; false outside loaded chunks. */

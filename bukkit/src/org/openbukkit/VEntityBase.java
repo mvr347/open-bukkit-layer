@@ -517,6 +517,15 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         return null;
     }
 
+    static volatile boolean propEpochCache;
+    private long propCacheEpoch = -1L;
+    private int[] propCacheKeys;
+    private double[] propCacheVals;
+
+    static void setPropEpochCache(boolean enabled) {
+        propEpochCache = enabled;
+    }
+
     protected double prop(int prop, double fallback) {
         if (this instanceof VEntity v && v.removedData != null) return kept(prop, fallback);
         var state = VWorldGaps.Unspawned.state(this);
@@ -527,11 +536,32 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
         if (Ctx.asyncTask()) return onOwner(() -> prop(prop, fallback));
         checkSession();
+        boolean useEpochCache = propEpochCache && Ctx.mine();
+        int slot = prop & 15;
+        long curEpoch = 0L;
+        if (useEpochCache) {
+            curEpoch = Native.epoch;
+            if (propCacheEpoch == curEpoch && propCacheKeys != null && propCacheKeys[slot] == prop) {
+                return propCacheVals[slot];
+            }
+        }
         Native.scratch();
         int[] status = new int[1];
         double value = Api.prop(uuid, prop, status);
         if (status[0] == SoulCore.status.INVALID_ARGUMENT && localPlayerProperty(prop)) return kept(prop, fallback);
         Ctx.check(status[0], "Entity property " + prop);
+        if (useEpochCache && curEpoch == Native.epoch) {
+            if (propCacheKeys == null) {
+                propCacheKeys = new int[16];
+                propCacheVals = new double[16];
+                java.util.Arrays.fill(propCacheKeys, -1);
+            } else if (propCacheEpoch != curEpoch) {
+                java.util.Arrays.fill(propCacheKeys, -1);
+            }
+            propCacheEpoch = curEpoch;
+            propCacheKeys[slot] = prop;
+            propCacheVals[slot] = value;
+        }
         if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
             cachedInvulnerable = value != 0;
         }

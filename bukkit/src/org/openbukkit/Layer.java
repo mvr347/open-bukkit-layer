@@ -1130,7 +1130,9 @@ public final class Layer implements JvmPlugin {
             server.pluginManager.dirtyPermissibles();
             WarmUp.start();
             CompatCheck.scheduleStartupReport(server);
-            PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
+            NativeAccess.setBlockStateEpochCache(settingBool("cache.block-state-epoch", false));
+        VEntityBase.setPropEpochCache(settingBool("cache.entity-prop-epoch", false));
+        PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
         PerfMonitor.start();
             NmsMode.collectBootstrapGarbage();
             if (!bare) {
