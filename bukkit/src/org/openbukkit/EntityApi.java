@@ -48,6 +48,7 @@ final class EntityApi {
      * {@code snbt[0]} ({@code {}} for an empty slot); the call's status.
      */
     static int slot(UUID holder, String slot, String[] snbt) {
+        PerfMonitor.countSlot();
         var s = Native.scratch();
         MemorySegment out = s.alloc(8);
         int status = SoulInventories.slot(Ctx.current(), s.uuid(holder), s.str(slot), out);

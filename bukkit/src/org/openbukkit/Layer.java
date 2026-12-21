@@ -136,6 +136,16 @@ public final class Layer implements JvmPlugin {
         return out.get(java.lang.foreign.ValueLayout.JAVA_LONG, 0);
     }
 
+    /** A boolean of {@code plugins/openbukkit/config.toml}; {@code fallback} when missing or not a boolean. */
+    private static boolean settingBool(String key, boolean fallback) {
+        var s = Native.scratch();
+        java.lang.foreign.MemorySegment out = s.alloc(1);
+        if (org.openbukkit.abi.SoulData.config_bool(Native.plugin, s.str(key), out) != SoulCore.status.OK) {
+            return fallback;
+        }
+        return out.get(java.lang.foreign.ValueLayout.JAVA_BYTE, 0) != 0;
+    }
+
     /** A plugin jar and its description; a Paper plugin's {@code bootstrapper} and {@code loader} classes (null when none). */
     record Candidate(File file, PluginDescriptionFile description, boolean paper, String bootstrapper, String loader) {
         Candidate(File file, PluginDescriptionFile description, boolean paper) {
@@ -1120,7 +1130,8 @@ public final class Layer implements JvmPlugin {
             server.pluginManager.dirtyPermissibles();
             WarmUp.start();
             CompatCheck.scheduleStartupReport(server);
-            PerfMonitor.start();
+            PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
+        PerfMonitor.start();
             NmsMode.collectBootstrapGarbage();
             if (!bare) {
                 server.scheduler.sync(null, this::trimIdle, 400, 400, VScheduler.GLOBAL);

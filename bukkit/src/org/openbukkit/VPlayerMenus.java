@@ -42,6 +42,7 @@ public abstract class VPlayerMenus extends VPlayerProps {
 
     /** The item in a slot of the open menu. */
     VItemStack menuSlot(int slot) {
+        PerfMonitor.countMenuSlot();
         requireSession();
         var s = Native.scratch();
         MemorySegment out = s.alloc(8);

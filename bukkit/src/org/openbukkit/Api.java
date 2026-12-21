@@ -260,6 +260,7 @@ public final class Api {
 
     /** An entity property as a number; {@code status[0]} gets the call's status. */
     public static double prop(UUID entity, int prop, int[] status) {
+        PerfMonitor.countProp();
         var s = Native.scratchKept();
         MemorySegment out = s.alloc(SoulCore.Value.SIZE);
         int st = SoulEntities.get(Ctx.current(), s.uuid(entity), prop, out);

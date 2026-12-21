@@ -698,6 +698,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             matches.forEach(sink);
             return;
         }
+        PerfMonitor.countNearby();
         if (!(x0 <= x1 && y0 <= y1 && z0 <= z1)) {
             return;
         }

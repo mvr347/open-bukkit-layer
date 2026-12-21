@@ -189,6 +189,7 @@ public final class NativeAccess {
         if (y < world.getMinHeight() || y >= world.getMaxHeight()) return -1;
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
+        PerfMonitor.countBlockState();
         int status = SoulBlocks.get(Ctx.current(), world(s, world), s.pos(x, y, z), out);
         if (notLoaded(status)) {
             int loadStatus = loadChunkStatus(((VWorld) world).id, x >> 4, z >> 4);

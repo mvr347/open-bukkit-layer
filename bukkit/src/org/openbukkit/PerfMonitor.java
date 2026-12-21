@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import org.openbukkit.abi.SoulServer;
 
 /**
@@ -43,6 +44,7 @@ final class PerfMonitor {
     static final long SLOW_EVENT_MS = 30L;
     private static final long SAMPLE_INTERVAL_MS = 15_000L;
     private static final long HEARTBEAT_INTERVAL_MS = 300_000L;
+    private static final long FFI_LOG_INTERVAL_MS = 60_000L;
     private static final long THROTTLE_WINDOW_MS = 10_000L;
     private static final long MAX_LOG_BYTES = 10L * 1024L * 1024L;
     private static final double LAG_TPS_THRESHOLD = 18.5;
@@ -60,6 +62,14 @@ final class PerfMonitor {
     private static final Map<String, Throttle> THROTTLES = new ConcurrentHashMap<>();
     private static final Map<String, PluginStats> SESSION_PLUGINS = new ConcurrentHashMap<>();
     private static final Map<String, AtomicInteger> WRONG_OWNER_DEFERS = new ConcurrentHashMap<>();
+    static volatile boolean ffiCounters;
+    private static volatile long ffiStartAtMs;
+    private static final LongAdder FFI_SLOT = new LongAdder();
+    private static final LongAdder FFI_PROP = new LongAdder();
+    private static final LongAdder FFI_PDC_LOAD = new LongAdder();
+    private static final LongAdder FFI_BLOCK_STATE = new LongAdder();
+    private static final LongAdder FFI_NEARBY = new LongAdder();
+    private static final LongAdder FFI_MENU_SLOT = new LongAdder();
 
     private static volatile boolean running;
     private static Thread worker;
@@ -113,6 +123,13 @@ final class PerfMonitor {
         QUEUE.clear();
         THROTTLES.clear();
         SESSION_PLUGINS.clear();
+        FFI_SLOT.reset();
+        FFI_PROP.reset();
+        FFI_PDC_LOAD.reset();
+        FFI_BLOCK_STATE.reset();
+        FFI_NEARBY.reset();
+        FFI_MENU_SLOT.reset();
+        ffiStartAtMs = System.currentTimeMillis();
         running = true;
 
         Snapshot initial = sample(0L, 0L);
@@ -195,6 +212,59 @@ final class PerfMonitor {
         SESSION_PLUGINS.computeIfAbsent(safePlugin, k -> new PluginStats()).recordExclusive(taskName, tookNs);
     }
 
+    /** Enables or disables hot-path FFI counters from {@code metrics.ffi-counters} in {@code config.toml}. */
+    static void setFfiCounters(boolean enabled) {
+        ffiCounters = enabled;
+    }
+
+    static void countSlot() {
+        if (ffiCounters) FFI_SLOT.increment();
+    }
+
+    static void countProp() {
+        if (ffiCounters) FFI_PROP.increment();
+    }
+
+    static void countPdcLoad() {
+        if (ffiCounters) FFI_PDC_LOAD.increment();
+    }
+
+    static void countBlockState() {
+        if (ffiCounters) FFI_BLOCK_STATE.increment();
+    }
+
+    static void countNearby() {
+        if (ffiCounters) FFI_NEARBY.increment();
+    }
+
+    static void countMenuSlot() {
+        if (ffiCounters) FFI_MENU_SLOT.increment();
+    }
+
+    /** Returns totals, per-second rates, and per-tick estimates (20 TPS) for hot-path FFI calls. */
+    static List<String> ffiReport() {
+        List<String> lines = new ArrayList<>();
+        if (!ffiCounters) {
+            lines.add("ffi counters: disabled (set [metrics] ffi-counters = true in plugins/openbukkit/config.toml)");
+            return lines;
+        }
+        long elapsedMs = Math.max(1L, System.currentTimeMillis() - ffiStartAtMs);
+        double sec = elapsedMs / 1000.0;
+        lines.add(String.format("ffi counters (elapsed %.1fs, est 20 TPS):", sec));
+        lines.add(formatFfiLine("EntityApi.slot", FFI_SLOT.sum(), sec));
+        lines.add(formatFfiLine("Api.prop", FFI_PROP.sum(), sec));
+        lines.add(formatFfiLine("VStoredData.load", FFI_PDC_LOAD.sum(), sec));
+        lines.add(formatFfiLine("NativeAccess.state", FFI_BLOCK_STATE.sum(), sec));
+        lines.add(formatFfiLine("VWorld.inBox", FFI_NEARBY.sum(), sec));
+        lines.add(formatFfiLine("VPlayerMenus.menuSlot", FFI_MENU_SLOT.sum(), sec));
+        return lines;
+    }
+
+    private static String formatFfiLine(String name, long count, double sec) {
+        double perSec = count / sec;
+        return String.format("  %-24s total=%d  %.1f/s  %.2f/tick", name, count, perSec, perSec / 20.0);
+    }
+
     /** Records a WRONG_OWNER fallback or deferral so hidden contention stays observable. */
     static void recordWrongOwnerDefer(String source) {
         if (!running) return;
@@ -271,6 +341,8 @@ final class PerfMonitor {
     private static void runLoop() {
         long lastSampleAt = System.currentTimeMillis();
         long lastHeartbeatAt = lastSampleAt;
+        long lastFfiLogAt = lastSampleAt;
+        long prevFfiSlot = 0L, prevFfiProp = 0L, prevFfiPdc = 0L, prevFfiBlock = 0L, prevFfiNearby = 0L, prevFfiMenu = 0L;
         long prevGcCount = gcCount();
         long prevGcTimeMs = gcTimeMs();
         long prevPostGcOld = -1L;
@@ -302,6 +374,27 @@ final class PerfMonitor {
 
             if (snap.tps < LAG_TPS_THRESHOLD || snap.mspt >= LAG_MSPT_THRESHOLD) {
                 enqueue("LAG_SPIKE", formatSnapshot(snap));
+            }
+            if (ffiCounters && now - lastFfiLogAt >= FFI_LOG_INTERVAL_MS) {
+                double winSec = Math.max(1.0, (now - lastFfiLogAt) / 1000.0);
+                lastFfiLogAt = now;
+                long s1 = FFI_SLOT.sum(), s2 = FFI_PROP.sum(), s3 = FFI_PDC_LOAD.sum();
+                long s4 = FFI_BLOCK_STATE.sum(), s5 = FFI_NEARBY.sum(), s6 = FFI_MENU_SLOT.sum();
+                enqueue("FFI", String.format(
+                        "window=%.0fs slot=%.1f/s prop=%.1f/s pdc=%.1f/s block=%.1f/s nearby=%.1f/s menu=%.1f/s",
+                        winSec,
+                        (s1 - prevFfiSlot) / winSec,
+                        (s2 - prevFfiProp) / winSec,
+                        (s3 - prevFfiPdc) / winSec,
+                        (s4 - prevFfiBlock) / winSec,
+                        (s5 - prevFfiNearby) / winSec,
+                        (s6 - prevFfiMenu) / winSec));
+                prevFfiSlot = s1;
+                prevFfiProp = s2;
+                prevFfiPdc = s3;
+                prevFfiBlock = s4;
+                prevFfiNearby = s5;
+                prevFfiMenu = s6;
             }
             if (dGcTimeMs >= GC_PAUSE_WARN_MS) {
                 enqueue("GC_PAUSE", "gcCount+" + dGcCount + " gcTime+" + dGcTimeMs + "ms | " + formatSnapshot(snap));

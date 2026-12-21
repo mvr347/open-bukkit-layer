@@ -58,6 +58,7 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
         if (Ctx.asyncTask()) {
             return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, this::load);
         }
+        PerfMonitor.countPdcLoad();
         var s = Native.scratch();
         MemorySegment sink = Native.sink(s);
         Ctx.check(
