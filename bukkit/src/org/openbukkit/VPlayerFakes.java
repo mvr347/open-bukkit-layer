@@ -242,9 +242,11 @@ public interface VPlayerFakes extends Player {
         return ((VPlayer) this).live(() -> {
             var s = Native.scratch();
             MemorySegment out = s.alloc(4);
-            Ctx.check(
-                    SoulPlayers.cooldown(Ctx.current(), s.uuid(getUniqueId()), s.str(group), out),
-                    "Player.getCooldown");
+            int status = SoulPlayers.cooldown(Ctx.current(), s.uuid(getUniqueId()), s.str(group), out);
+            if (status == SoulCore.status.NOT_FOUND) {
+                return 0;
+            }
+            Ctx.check(status, "Player.getCooldown");
             return out.get(JAVA_INT, 0);
         });
     }
