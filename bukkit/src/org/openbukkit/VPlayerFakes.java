@@ -263,9 +263,18 @@ public interface VPlayerFakes extends Player {
             }
             player.requireSession();
             var s = Native.scratch();
-            Ctx.check(
-                    SoulPlayers.set_cooldown(Ctx.current(), s.uuid(getUniqueId()), s.str(group), set),
-                    "Player.setCooldown");
+            int status = SoulPlayers.set_cooldown(Ctx.current(), s.uuid(getUniqueId()), s.str(group), set);
+            if (status == SoulCore.status.WRONG_OWNER) {
+                PerfMonitor.recordWrongOwnerDefer("VPlayerFakes.setCooldown");
+                int worldId = player.worldId();
+                Layer.server.scheduler.onWorld(worldId, () -> {
+                    if (player.isOnline()) {
+                        cooldown(material, group, set);
+                    }
+                });
+                return;
+            }
+            Ctx.check(status, "Player.setCooldown");
         });
     }
 
