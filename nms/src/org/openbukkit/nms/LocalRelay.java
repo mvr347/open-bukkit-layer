@@ -36,6 +36,8 @@ final class LocalRelay extends ChannelInitializer<Channel> {
     protected void initChannel(Channel ch) {
         if (ch instanceof TapChannel tapped) {
             tapped.configure();
+        } else if (ch instanceof HttpChannel http) {
+            http.configure();
         } else {
             // The relay reads everything; plugins that add their handlers before packet_handler
             // (Floodgate) find one, and act on the relayed connection at Soulshale's end.

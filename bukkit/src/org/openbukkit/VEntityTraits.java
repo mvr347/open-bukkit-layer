@@ -147,31 +147,28 @@ final class VEntityTraits {
 
     // ----- Reading and setting
 
-    /** The world to read an entity on from a plugin's async task (Paper answers there); -1 elsewhere. */
-    static int asyncWorld(Entity e) {
-        if (!Ctx.asyncTask()) {
-            return -1;
-        }
-        return e instanceof VEntity v ? v.worldId() : e instanceof VPlayer p ? p.worldId() : -1;
-    }
-
     static double number(Entity e, int prop, String what) {
         need(what);
-        int world = asyncWorld(e);
-        if (world >= 0) {
-            return Layer.server.scheduler.onWorldAndWait(world, () -> number(e, prop, what));
-        }
         if (!(e instanceof VEntity v)) {
             return Api.number(VEntityGameActs.value(e, prop, what));
+        }
+        Double kept = VEntityBase.removedKept(e, prop);
+        if (kept != null) {
+            return kept;
         }
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Value.SIZE);
         VEntityBase.checkLiveHandle(v);
         int status = SoulEntities.get(Ctx.current(), s.uuid(e.getUniqueId()), prop, out);
-        if (status == SoulCore.status.INVALID_ARGUMENT
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT
                 && v instanceof VPlayer
                 && (prop == JUMPING || prop == NO_ACTION_TICKS)) {
             return v.kept(prop, 0);
+        }
+        if (status == SoulCore.STATUS_NOT_FOUND
+                && v.leftDuringRead()
+                && VEntityBase.removedKept(e, prop) instanceof Double last) {
+            return last;
         }
         Ctx.check(status, what);
         return Api.number(out);
@@ -190,14 +187,38 @@ final class VEntityTraits {
         set(e, prop, value ? 1 : 0, what);
     }
 
+    /** {@code Sittable.isSitting}: the server's answer, or {@code saved} where it has none (see {@link #inWorld}). */
+    static boolean sitting(Entity e, java.util.function.BooleanSupplier saved) {
+        return inWorld(e) ? flag(e, SoulEntities.PROP_SITTING, "Sittable.isSitting") : saved.getAsBoolean();
+    }
+
+    /**
+     * {@code Sittable.setSitting}: the game's setter with its {@code EntityToggleSitEvent} and sound; {@code save}
+     * writes the entity's data where there is no such setter.
+     */
+    static void setSitting(Entity e, boolean on, Runnable save) {
+        if (inWorld(e)) {
+            set(e, SoulEntities.PROP_SITTING, on, "Sittable.setSitting");
+        } else {
+            save.run();
+        }
+    }
+
+    /** Whether the server sits the mob: not before entities 1.27, before its spawn or after its removal. */
+    private static boolean inWorld(Entity e) {
+        return NativeProps.hasEntities27() && placed(e);
+    }
+
+    /** Whether the entity is in its world: not before its spawn or after its removal. */
+    static boolean placed(Entity e) {
+        return VEntityKinds.detached(e) == null && e instanceof VEntity v && v.removedData == null && v.shadow == null;
+    }
+
     /** A UUID property, null for none (the nil UUID). */
     static UUID uuid(Entity e, int prop, String what) {
         need(what);
-        if (e instanceof VEntity ve && Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(ve.worldId(), () -> uuid(e, prop, what));
-        }
         MemorySegment v = VEntityGameActs.value(e, prop, what);
-        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.value_tag.UUID) {
+        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.VALUE_TAG_UUID) {
             return null;
         }
         UUID id = Native.uuid(v.asSlice(SoulCore.Value.uuid, SoulCore.Uuid.SIZE));
@@ -208,7 +229,7 @@ final class VEntityTraits {
     static Location location(Entity e, int prop, String what) {
         need(what);
         MemorySegment v = VEntityGameActs.value(e, prop, what);
-        return v.get(JAVA_INT, SoulCore.Value.tag) == SoulCore.value_tag.VEC3
+        return v.get(JAVA_INT, SoulCore.Value.tag) == SoulCore.VALUE_TAG_VEC3
                 ? VEntityGameActs.location(e.getWorld(), v)
                 : null;
     }
@@ -216,7 +237,7 @@ final class VEntityTraits {
     /** Sets a vector property, or none for null. */
     static void setLocation(Entity e, int prop, Location at, String what) {
         need(what);
-        MemorySegment rec = at == null ? VEntityGameActs.record(SoulCore.value_tag.NONE) : VEntityGameActs.vec(at);
+        MemorySegment rec = at == null ? VEntityGameActs.record(SoulCore.VALUE_TAG_NONE) : VEntityGameActs.vec(at);
         VEntityGameActs.set(e, prop, rec, what);
     }
 
@@ -227,19 +248,13 @@ final class VEntityTraits {
     }
 
     static boolean actFlag(Entity e, int action, long arg, UUID target, Location pos, String what) {
-        if (e instanceof VEntity v && Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(v.worldId(), () -> actFlag(e, action, arg, target, pos, what));
-        }
         return act(e, action, arg, target, pos, what).get(JAVA_LONG, SoulCore.Value.i) != 0;
     }
 
     /** The UUID an action wrote, null for none. */
     static UUID actUuid(Entity e, int action, long arg, UUID target, Location pos, String what) {
-        if (e instanceof VEntity v && Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(v.worldId(), () -> actUuid(e, action, arg, target, pos, what));
-        }
         MemorySegment v = act(e, action, arg, target, pos, what);
-        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.value_tag.UUID) {
+        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.VALUE_TAG_UUID) {
             return null;
         }
         UUID id = Native.uuid(v.asSlice(SoulCore.Value.uuid, SoulCore.Uuid.SIZE));
@@ -309,6 +324,27 @@ final class VEntityTraits {
         @Override
         default void setEating(boolean eating) {
             set(this, PANDA_EATING, eating, "Panda.setEating");
+        }
+
+        @Override
+        default boolean isSitting() {
+            // No save has it: a panda in no world only knows what was set there.
+            return sitting(this, () -> {
+                var state = VWorldGaps.Unspawned.state(this);
+                Double kept = state != null
+                        ? Double.valueOf(state.property(SoulEntities.PROP_SITTING, 0))
+                        : VEntityBase.removedKept(this, SoulEntities.PROP_SITTING);
+                return kept != null && kept != 0;
+            });
+        }
+
+        @Override
+        default void setSitting(boolean sitting) {
+            if (!NativeProps.hasEntities27()) {
+                throw new UnsupportedOperationException(
+                        "Open Bukkit Layer: Panda.setSitting needs a newer server (entities 1.27)");
+            }
+            set(this, SoulEntities.PROP_SITTING, sitting, "Sittable.setSitting");
         }
 
         @Override
@@ -706,6 +742,10 @@ final class VEntityTraits {
      * anew; without {@code force} only where it survives, else its old data comes back.
      */
     static boolean refresh(Hanging h, java.util.Map<String, Object> old, boolean force, String what) {
+        if (h instanceof VEntity v && v.draft != null) {
+            // Not spawned yet (a spawn consumer): the data goes in with the spawn.
+            return true;
+        }
         if (actFlag(h, HANGING_REFRESH, force ? 0 : 1, null, null, what)) {
             return true;
         }

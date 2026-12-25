@@ -20,16 +20,6 @@ public abstract class EnumWrappers {
         REMOVE_PLAYER
     }
 
-    public enum PlayerDigType {
-        START_DESTROY_BLOCK,
-        ABORT_DESTROY_BLOCK,
-        STOP_DESTROY_BLOCK,
-        DROP_ALL_ITEMS,
-        DROP_ITEM,
-        RELEASE_USE_ITEM,
-        SWAP_ITEM_WITH_OFFHAND
-    }
-
     public enum SoundCategory {
         MASTER("master"),
         MUSIC("music"),
@@ -174,5 +164,92 @@ public abstract class EnumWrappers {
         TIMES,
         CLEAR,
         RESET
+    }
+
+    public enum Difficulty {
+        PEACEFUL,
+        EASY,
+        NORMAL,
+        HARD
+    }
+
+    public enum ClientCommand {
+        PERFORM_RESPAWN,
+        REQUEST_STATS,
+        REQUEST_GAMERULE_VALUES,
+        OPEN_INVENTORY_ACHIEVEMENT
+    }
+
+    public enum PlayerDigType {
+        START_DESTROY_BLOCK,
+        ABORT_DESTROY_BLOCK,
+        STOP_DESTROY_BLOCK,
+        DROP_ALL_ITEMS,
+        DROP_ITEM,
+        RELEASE_USE_ITEM,
+        SWAP_HELD_ITEMS,
+        STAB,
+        CHANGE_DESTROY_DIRECTION
+    }
+
+    public enum PlayerAction {
+        START_SNEAKING,
+        STOP_SNEAKING,
+        STOP_SLEEPING,
+        START_SPRINTING,
+        STOP_SPRINTING,
+        START_RIDING_JUMP,
+        STOP_RIDING_JUMP,
+        OPEN_INVENTORY,
+        START_FALL_FLYING
+    }
+
+    public enum ResourcePackStatus {
+        SUCCESSFULLY_LOADED,
+        DECLINED,
+        FAILED_DOWNLOAD,
+        ACCEPTED,
+        DOWNLOADED,
+        INVALID_URL,
+        FAILED_RELOAD,
+        DISCARDED
+    }
+
+    public enum RenderType {
+        INTEGER,
+        HEARTS
+    }
+
+    public enum DisplaySlot {
+        LIST,
+        SIDEBAR,
+        BELOW_NAME,
+        TEAM_BLACK,
+        TEAM_DARK_BLUE,
+        TEAM_DARK_GREEN,
+        TEAM_DARK_AQUA,
+        TEAM_DARK_RED,
+        TEAM_DARK_PURPLE,
+        TEAM_GOLD,
+        TEAM_GRAY,
+        TEAM_DARK_GRAY,
+        TEAM_BLUE,
+        TEAM_GREEN,
+        TEAM_AQUA,
+        TEAM_RED,
+        TEAM_LIGHT_PURPLE,
+        TEAM_YELLOW,
+        TEAM_WHITE
+    }
+
+    public enum ItemSlot {
+        MAINHAND,
+        OFFHAND,
+        FEET,
+        LEGS,
+        CHEST,
+        HEAD,
+        BODY,
+        SADDLE
     }
 }

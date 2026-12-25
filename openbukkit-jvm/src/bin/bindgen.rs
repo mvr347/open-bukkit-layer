@@ -3,7 +3,7 @@
 //!
 //! `cargo run -p openbukkit-jvm --bin openbukkit-jvm-bindgen -- <java source dir>` writes one class
 //! per unit into `org/openbukkit/abi/`: `SoulCore` (the shared records, constants and callback
-//! descriptors) and `Ss<Interface>` (the unit's constants, record layouts with field offsets,
+//! descriptors) and `Soul<Interface>` (the unit's constants, record layouts with field offsets,
 //! callback descriptors and one Foreign Function & Memory downcall per function of its table).
 //! A unit whose class would be longer than [`MAX_LINES`] keeps its functions in its class and puts
 //! its constants and records into `<class>Part1`, `<class>Part2`, ...: the class extends the first
@@ -26,18 +26,54 @@ use std::path::PathBuf;
 
 use soulshale_abi::layout::{self, Abi, Change, StructLayout};
 
-/// Functions that only read and never call back into a plugin: linked as "critical" (no thread
+/// Functions that never wait and never call back into a plugin: linked as "critical" (no thread
 /// state transition). Each also gets a `<name>_transition` variant with a normal linkage, for
-/// measurements.
-const CRITICAL: &[&str] = &[
+/// measurements. Only functions without a world qualify: a call on a world may wait for the
+/// world's owner (the handover), and a thread waiting inside a critical call holds up every
+/// safepoint of the JVM while the owner may need one (a plugin's chunk generator).
+/// Each needs a line with its reason in `scripts/critical-downcalls.txt` (checked by
+/// `scripts/critical_downcalls.py`).
+const CRITICAL: &[&str] = &["blocks.state_type"];
+
+/// Functions that only read and never call back into a plugin: linked normally (they may wait
+/// for a world's owner), but without a new epoch, as they change nothing the layer caches.
+const READS: &[&str] = &[
     "blocks.get",
+    "blocks.heights",
     "blocks.read_key",
-    "blocks.state_type",
+    "chunks.light",
     "entities.location",
     "entities.kind",
     "entities.get",
     "entities.velocity",
+    "entities.in_box_into",
+    "entities.all_into",
+    "players.info",
     "players.state",
+];
+
+/// `[host]` functions that wait for a world's owner or for other plugins' handlers (as the
+/// `[read]` and `[write]` ones may): test runs check the Java locks a thread holds while it
+/// calls them (`WaitGuard`).
+const HOST_WAITS: &[&str] = &[
+    "worlds.open",
+    "worlds.save_now",
+    "worlds.unload_now",
+    "server.save_players_now",
+    "players.move_now",
+    "entities.move_now",
+    "chunks.read_queued",
+    "chunks.write_queued",
+    "chunks.capture_queued",
+    "events.fire",
+    "events.fire_voice",
+    "events.publish",
+    "fakeplayers.place",
+    "fakeplayers.remove",
+    "hosting.close_identity",
+    "interop.call",
+    "interop.offer",
+    "interop.withdraw",
 ];
 
 /// The longest generated Java file (the Java sources' file length limit).
@@ -277,7 +313,10 @@ impl Gen {
         }
     }
 
-    /// Constants, records and callback descriptors of a unit, one block (a nested class) each.
+    /// Constants, records and callback descriptors of a unit, one block each: a constant group's
+    /// fields (`group::NAME` as `GROUP_NAME`, the C header's `SOUL_GROUP_NAME` without its prefix:
+    /// a nested class per group would share its class file with a record of the same name on a
+    /// file system that ignores case), a record's or the callback descriptors' nested class.
     fn declaration_blocks(&self, unit: &Abi) -> Vec<String> {
         let mut blocks = Vec::new();
         let mut groups: Vec<(&str, Vec<&layout::ConstLayout>)> = Vec::new();
@@ -290,12 +329,10 @@ impl Gen {
         }
         for (group, consts) in groups {
             let mut out = String::new();
-            let _ = writeln!(
-                out,
-                "    /** Constants {group}. */\n    public static final class {group} {{\n        private {group}() {{}}"
-            );
+            let _ = writeln!(out, "    // Constants {group}.");
             for c in consts {
                 let (_, name) = c.name.split_once("::").expect("group::NAME");
+                let name = format!("{}_{name}", group.to_uppercase());
                 let carrier = Self::carrier(&self.ty(c.ty));
                 let suffix = if carrier == "long" { "L" } else { "" };
                 let value = match carrier {
@@ -308,10 +345,10 @@ impl Gen {
                 };
                 let _ = writeln!(
                     out,
-                    "        public static final {carrier} {name} = {value}{suffix};"
+                    "    public static final {carrier} {name} = {value}{suffix};"
                 );
             }
-            out.push_str("    }\n\n");
+            out.push('\n');
             blocks.push(out);
         }
         for s in unit.structs {
@@ -363,6 +400,13 @@ impl Gen {
             let ret = Ty::Value("JAVA_INT", "int", 4);
             let desc = Self::descriptor(&params, Some(&ret));
             let critical = CRITICAL.contains(&format!("{area}.{}", f.name).as_str());
+            // A function on a world may wait for its owner: never critical.
+            assert!(
+                !critical || f.owner == "global",
+                "{area}.{} is [{}]: only [global] functions may be critical",
+                f.name,
+                f.owner
+            );
             let mut variants = vec![(f.name.to_owned(), critical)];
             if critical {
                 variants.push((format!("{}_transition", f.name), false));
@@ -386,13 +430,37 @@ impl Gen {
                 let pass = names.join(", ");
                 // A call that may change the world or call back into plugins starts and ends a
                 // new epoch: values read from the host before it are stale afterwards.
-                let (enter, leave) = if crit {
-                    ("", "")
+                let read = READS.contains(&format!("{area}.{}", f.name).as_str());
+                let (enter, leave) = if crit || read {
+                    (String::new(), String::new())
                 } else {
                     (
-                        "Native.bump();\n        ",
-                        " finally {\n            Native.bump();\n        }",
+                        "Native.bump();\n        ".to_owned(),
+                        " finally {\n            Native.bump();\n        }".to_owned(),
                     )
+                };
+                // A call that may wait for a world's owner: test runs check the Java locks its
+                // thread holds meanwhile (`WaitGuard`).
+                let waits = f.owner != "global"
+                    && (f.owner != "host"
+                        || HOST_WAITS.contains(&format!("{area}.{}", f.name).as_str()));
+                let (enter, leave) = if waits {
+                    (
+                        format!(
+                            "if (Native.CHECKS) WaitGuard.enter(\"{area}.{}\");\n        {enter}",
+                            f.name
+                        ),
+                        format!(
+                            " finally {{\n            if (Native.CHECKS) WaitGuard.leave();{}\n        }}",
+                            if leave.is_empty() {
+                                ""
+                            } else {
+                                "\n            Native.bump();"
+                            }
+                        ),
+                    )
+                } else {
+                    (enter, leave)
                 };
                 let result = f
                     .result
@@ -417,6 +485,7 @@ fn header(out: &mut String, class: &str, extends: &str, doc: &str, unit: &Abi) {
          // SPDX-License-Identifier: Apache-2.0\n\
          package org.openbukkit.abi;\n\n\
          import org.openbukkit.jvm.Native;\n\
+         import org.openbukkit.jvm.WaitGuard;\n\
          import java.lang.foreign.*;\n\
          import java.lang.invoke.MethodHandle;\n\
          import static java.lang.foreign.ValueLayout.*;\n\n\
@@ -549,6 +618,38 @@ fn parts(class: &str, unit: &Abi, blocks: &[String]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Refuses two names that differ only in case among those a unit's class and its parts declare:
+/// two nested classes would share one class file on a file system that ignores case (Windows,
+/// macOS), and a part's constant would hide another part's of the same name.
+fn unique_names(unit: &[(String, String)]) {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for (class, text) in unit {
+        for line in text.lines() {
+            let Some(decl) = line.strip_prefix("    ") else {
+                continue;
+            };
+            if decl.starts_with([' ', '/', '*']) {
+                continue;
+            }
+            let words: Vec<&str> = decl.split_whitespace().collect();
+            let at = match words.iter().position(|w| *w == "class") {
+                Some(k) => k + 1,
+                None => match words.iter().position(|w| *w == "=") {
+                    Some(k) if k > 0 => k - 1,
+                    _ => continue,
+                },
+            };
+            let Some(name) = words.get(at) else {
+                continue;
+            };
+            let name = format!("{class}.{name}");
+            if let Some(other) = seen.insert(name.to_lowercase(), name.clone()) {
+                panic!("{other} and {name} differ only in case: name them apart in the ABI");
+            }
+        }
+    }
+}
+
 /// The major version of a unit's layout text (`abi <major>.<minor>`).
 fn major(text: &str) -> Option<&str> {
     text.lines().next()?.strip_prefix("abi ")?.split('.').next()
@@ -641,7 +742,9 @@ fn main() {
         if unit.interfaces.is_empty() {
             files.push(("SoulCore".to_owned(), core_java(&g, unit)));
         } else {
-            files.extend(unit_java(&g, area, unit));
+            let unit = unit_java(&g, area, unit);
+            unique_names(&unit);
+            files.extend(unit);
         }
     }
     let mut stale = false;

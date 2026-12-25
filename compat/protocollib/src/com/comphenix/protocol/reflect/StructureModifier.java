@@ -27,6 +27,9 @@ public class StructureModifier<T> {
 
         /** The kind of a slot. */
         org.openbukkit.compat.protocollib.Kind kind(int slot);
+
+        /** The Vanilla type of a slot (its class's simple name with type arguments). */
+        String type(int slot);
     }
 
     private final Fields fields;
@@ -66,6 +69,9 @@ public class StructureModifier<T> {
         Object value = fields.get(slot(index));
         if (converter != null) {
             return converter.getSpecific(value);
+        }
+        if (value instanceof org.openbukkit.compat.protocollib.Constant c) {
+            return (T) (type == Object.class ? c.wrapped() : c.as(type));
         }
         if (type == Object.class && value instanceof com.comphenix.protocol.wrappers.WrappedChatComponent text) {
             // the generic modifier reads text as Paper's (Adventure) component

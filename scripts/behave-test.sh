@@ -2,15 +2,25 @@
 # Behaviour comparison with real Paper: the same scenarios, API calls and seeded random calls on
 # Paper and on Soulshale with this layer, every event, return value and state compared
 # (scripts/behave_test.py, scenarios in scripts/behave_scenarios.py, measurement plugin in
-# examples/behave). Report in build/behave-test/report.md and report.json.
+# examples/behave), then seeded connected stories (scripts/behave_scenarios.py, stories) and a save,
+# stop and start of both servers. Report in build/behave-test/report.md and report.json; the API
+# methods the run invoked on Soulshale in covered.txt (scripts/api-coverage.sh --audit).
+# Inside every synchronous event, the measurement plugin's probe reads the event's objects and
+# writes them back without effect (examples/behave Probe.java), and the log guard
+# (scripts/thread_guard.py) takes the calls rejected for their owner and the listeners that threw
+# from Soulshale's log; the report lists the event classes the run fired.
+# A difference that scripts/behave-known.txt does not register fails the run (exit 1).
 # Needs a Soulshale server binary, its load bot (tools/loadbot) and SOULSHALE_EULA=true (you agree
 # to the Minecraft EULA for the test servers):
 #   SOULSHALE_EULA=true SOULSHALE_BIN=<soulshale> LOADBOT_BIN=<loadbot> scripts/behave-test.sh [options]
-# Options: --only <scenario,...> (only these scenarios), --only-fuzz <seed> (only this random seed),
+# Options: --only <scenario,...> (only these, * for any part: hand-* is every case of scripts/hand_items.py), --only-fuzz <seed> (only this random seed),
 # --no-scenarios (only the API battery and the random calls),
 # --seed <first seed> (default 1), --seeds <count> (default 6), --calls <per seed> (default 400),
+# --stories <count> (default 6, seeded by --seed), --story-length <links> (default 6),
+# --no-restart, --known <registry file>,
 # --port <first port> (default 30880, uses two), --no-build.
-# Exits 1 when a server of either side does not start or its bots do not join.
+# Exits 1 when a server of either side does not start or its bots do not join, or when a
+# difference is not registered.
 # Paper is the build of nms/paper.txt (the Minecraft version the load bot speaks; its API may be
 # newer than the layer's), downloaded at test time into the cache. SOULSHALE_TEST_PRELOAD, if set,
 # becomes LD_PRELOAD of the test servers and bots only (for example a library that blocks
@@ -19,6 +29,7 @@
 source "$(dirname "$0")/env.sh"
 : "${SOULSHALE_BIN:?set SOULSHALE_BIN to the soulshale server binary}"
 : "${LOADBOT_BIN:?set LOADBOT_BIN to the loadbot binary of the Soulshale repository}"
+for bin in "$SOULSHALE_BIN" "$LOADBOT_BIN"; do [[ -x "$bin" ]] || { echo "binary not found or not executable: $bin" >&2; exit 1; }; done
 [[ "${SOULSHALE_EULA:-}" == true ]] || { echo "set SOULSHALE_EULA=true to agree to the Minecraft EULA for the test servers" >&2; exit 1; }
 export SOULSHALE_EULA
 # The layer's ABI checks (org.openbukkit.jvm.Native.CHECKS) on the test server.

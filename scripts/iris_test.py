@@ -26,6 +26,8 @@ import threading
 import time
 import urllib.request
 
+import plugin_test as pt
+
 UA = "openbukkit-iris-test"
 WORLD = "it763"
 PROPERTIES = """server-port={port}
@@ -268,6 +270,7 @@ def main():
     ap.add_argument("--speed", type=float, default=1.0, help="divides the waits (faster machines)")
     ap.add_argument("--extra", action="append", default=[], help="another plugin jar for both servers")
     args = ap.parse_args()
+    pt.run_gate()
     args.bukkit_world = f"world_iris_{WORLD}"
     args.failures = []
     targets = ["soulshale"] + ([] if args.no_paper else ["paper"])

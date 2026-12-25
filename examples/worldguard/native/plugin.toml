@@ -1,0 +1,6 @@
+# The native side of scripts/worldguard-test.sh.
+id = "protection-asker"
+name = "Protection Asker"
+version = "1.0.0"
+api = "1.0"
+library = "protection_asker"

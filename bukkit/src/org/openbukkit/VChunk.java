@@ -35,17 +35,13 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
 
     /** The load state ({@code SoulChunks.chunk_state}) of a chunk of a world. */
     static int state(VWorld world, int x, int z) {
-        if (Ctx.asyncTask()) {
-            // An async task (Homestead's border particles): Paper answers there; the world does.
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> state(world, x, z));
-        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulChunks.state(Ctx.current(), Api.world(world.id), x, z, out), "Chunk state");
         int state = out.get(JAVA_INT, 0);
         // In its load event the chunk is in memory and readable even if no ticket holds it any more.
-        return state == SoulChunks.chunk_state.UNLOADED && world.loadEventChunk == VWorld.packChunk(x, z)
-                ? SoulChunks.chunk_state.FULL
+        return state == SoulChunks.CHUNK_STATE_UNLOADED && world.loadEventChunk == VWorld.packChunk(x, z)
+                ? SoulChunks.CHUNK_STATE_FULL
                 : state;
     }
 
@@ -74,7 +70,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
 
     @Override
     public boolean isLoaded() {
-        return state(world, x, z) != SoulChunks.chunk_state.UNLOADED;
+        return state(world, x, z) != SoulChunks.CHUNK_STATE_UNLOADED;
     }
 
     /** A plugin ticket keeps the chunk loaded and ticking; false when the plugin holds one already or the server refuses it. */
@@ -101,7 +97,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
 
     @Override
     public boolean isEntitiesLoaded() {
-        return state(world, x, z) == SoulChunks.chunk_state.ENTITY_TICKING;
+        return state(world, x, z) == SoulChunks.CHUNK_STATE_ENTITY_TICKING;
     }
 
     @Override
@@ -123,14 +119,14 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
     /** Loads the chunk now, generating it when it never was. */
     @Override
     public boolean load() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> load());
+        PaperRefusals.CHUNK_LOAD.check();
         return isLoaded() || (NativeAccess.loadChunk(world.id, x, z) && isLoaded());
     }
 
     /** Loads the chunk now; without {@code generate} only a chunk that was generated in full. */
     @Override
     public boolean load(boolean generate) {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> load(generate));
+        PaperRefusals.CHUNK_LOAD.check();
         return (generate || isGenerated()) && load();
     }
 
@@ -179,7 +175,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
     public void setForceLoaded(boolean forced) {
         Native.scratch();
         int status = SoulChunks.set_force_loaded(Ctx.current(), Api.world(world.id), x, z, forced ? 1 : 0);
-        if (status == SoulCore.status.INVALID_ARGUMENT && !forced) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT && !forced) {
             // a chunk outside the world is not force-loaded: nothing to end, as on Paper
             return;
         }
@@ -206,9 +202,9 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
     @Override
     public LoadLevel getLoadLevel() {
         return switch (state(world, x, z)) {
-            case SoulChunks.chunk_state.FULL -> LoadLevel.BORDER;
-            case SoulChunks.chunk_state.BLOCK_TICKING -> LoadLevel.TICKING;
-            case SoulChunks.chunk_state.ENTITY_TICKING -> LoadLevel.ENTITY_TICKING;
+            case SoulChunks.CHUNK_STATE_FULL -> LoadLevel.BORDER;
+            case SoulChunks.CHUNK_STATE_BLOCK_TICKING -> LoadLevel.TICKING;
+            case SoulChunks.CHUNK_STATE_ENTITY_TICKING -> LoadLevel.ENTITY_TICKING;
             default -> LoadLevel.UNLOADED;
         };
     }
@@ -219,7 +215,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
         org.bukkit.util.BoundingBox box = new org.bukkit.util.BoundingBox(
                 x << 4, world.getMinHeight(), z << 4, (x << 4) + 16, world.getMaxHeight(), (z << 4) + 16);
         java.util.List<org.bukkit.entity.Entity> out = new java.util.ArrayList<>();
-        for (org.bukkit.entity.Entity e : world.getNearbyEntities(box)) {
+        for (org.bukkit.entity.Entity e : world.entitiesIn(box, null)) {
             org.bukkit.Location at = e.getLocation();
             if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z) {
                 out.add(e);
@@ -237,13 +233,9 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
     @Override
     public java.util.Collection<org.bukkit.block.BlockState> getTileEntities(
             java.util.function.Predicate<? super Block> filter, boolean useSnapshot) {
-        if (Ctx.asyncTask()) {
-            // as Paper's async catcher: block states are read on the main thread only
-            throw new IllegalStateException("Asynchronous Chunk.getTileEntities!");
-        }
         var s = Native.scratch();
         MemorySegment req = s.alloc(SoulChunks.ChunkData.SIZE);
-        WorldApi.chunkData(req, x, z, SoulChunks.batch_flag.LOAD);
+        WorldApi.chunkData(req, x, z, SoulChunks.BATCH_FLAG_LOAD);
         req.set(java.lang.foreign.ValueLayout.ADDRESS, SoulChunks.ChunkData.block_entities_out, Native.sink(s));
         Ctx.check(WorldApi.read(world.id, req), "Chunk.getTileEntities");
         java.util.List<org.bukkit.block.BlockState> out = new java.util.ArrayList<>();
@@ -256,18 +248,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
                     && m.get("y") instanceof Number by
                     && m.get("z") instanceof Number bz)) throw new IllegalStateException("Invalid block entity");
             int px = bx.intValue(), py = by.intValue(), pz = bz.intValue();
-            if ((px >> 4) != x || (pz >> 4) != z) {
-                continue;
-            }
-            int state;
-            try {
-                state = NativeAccess.state(world, px, py, pz);
-            } catch (IllegalStateException ex) {
-                continue;
-            }
-            if (state < 0) {
-                continue;
-            }
+            int state = NativeAccess.state(world, px, py, pz);
             @SuppressWarnings("unchecked")
             VTileState tile = VTileKinds.of(world, px, py, pz, state, (java.util.Map<String, Object>) m);
             if (!useSnapshot) tile.bind();

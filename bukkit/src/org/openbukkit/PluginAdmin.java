@@ -81,9 +81,9 @@ final class PluginAdmin {
                 ADDRESS, TABLE_RUN, Native.upcall(PluginAdmin.class, "run", FunctionDescriptor.of(JAVA_INT, ADDRESS)));
         int status =
                 SoulLifecycle.provide_service(Native.plugin, Native.scratch().str(SERVICE), 1, table);
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "The server took no plugin manager (" + status
                             + "): /soulshale plugins cannot act on Java plugins");
         }
@@ -94,19 +94,19 @@ final class PluginAdmin {
         try {
             MemorySegment r = request.reinterpret(REQUEST.byteSize());
             if (Integer.toUnsignedLong(r.get(JAVA_INT, REQUEST_SIZE)) < REQUEST.byteSize()) {
-                return SoulCore.status.INVALID_ARGUMENT;
+                return SoulCore.STATUS_INVALID_ARGUMENT;
             }
             int op = r.get(JAVA_INT, OP);
             String name = Native.string(r.asSlice(NAME, SoulCore.Str.SIZE)).strip();
             CommandSender who = Commands.sender(r.get(ADDRESS, SENDER));
             if (who == null) {
-                return SoulCore.status.NOT_FOUND;
+                return SoulCore.STATUS_NOT_FOUND;
             }
             Layer.server.scheduler.onMain(() -> handle(op, name, who));
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Plugin manager: " + Native.trace(t));
-            return SoulCore.status.ERROR;
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Plugin manager: " + Native.trace(t));
+            return SoulCore.STATUS_ERROR;
         }
     }
 
@@ -120,7 +120,7 @@ final class PluginAdmin {
                 default -> tell(who, NamedTextColor.RED, "Unknown plugin operation " + op);
             }
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Plugin manager: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Plugin manager: " + Native.trace(t));
             tell(who, NamedTextColor.RED, "That failed: " + t + " (see the server log)");
         } finally {
             Layer.server.pluginManager.reportHosted();
@@ -135,7 +135,7 @@ final class PluginAdmin {
         who.sendMessage(Component.text(text, color));
         if (who instanceof org.bukkit.entity.Player) {
             Native.log(
-                    color == NamedTextColor.RED ? SoulCore.log_level.WARN : SoulCore.log_level.INFO,
+                    color == NamedTextColor.RED ? SoulCore.LOG_LEVEL_WARN : SoulCore.LOG_LEVEL_INFO,
                     "[" + who.getName() + "] " + text);
         }
     }
@@ -292,7 +292,7 @@ final class PluginAdmin {
                 }
             } else {
                 layer().plugins.remove(p);
-                manager().instances.forget(p);
+                manager().forget(p);
             }
             jars.put(p.getName(), jar);
         }
@@ -357,7 +357,7 @@ final class PluginAdmin {
                 NamedTextColor.YELLOW,
                 "Loading " + c.description().getName() + " " + c.description().getVersion()
                         + ": the Java plugin layer started without plugins and loads anew with it");
-        if (!Layer.server.dispatchCommand(who, "soulshale plugins reload")) {
+        if (!Layer.server.dispatchCommand(who, "soulshale:soulshale plugins reload")) {
             tell(
                     who,
                     NamedTextColor.RED,
@@ -403,7 +403,7 @@ final class PluginAdmin {
                 }
             } catch (Throwable t) {
                 Native.log(
-                        SoulCore.log_level.ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));
+                        SoulCore.LOG_LEVEL_ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));
                 tell(who, NamedTextColor.RED, name + " failed to load (see the server log)");
             }
         }
@@ -460,7 +460,7 @@ final class PluginAdmin {
         try {
             return layer().describe(jar);
         } catch (Exception e) {
-            Native.log(SoulCore.log_level.ERROR, "Could not read " + jar.getName() + ": " + Native.trace(e));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Could not read " + jar.getName() + ": " + Native.trace(e));
             return null;
         }
     }
@@ -508,7 +508,7 @@ final class PluginAdmin {
         } catch (java.nio.file.NoSuchFileException e) {
             return out;
         } catch (IOException e) {
-            Native.log(SoulCore.log_level.WARN, "Could not read " + parkedFile() + ": " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not read " + parkedFile() + ": " + e);
         }
         return out;
     }
@@ -529,7 +529,7 @@ final class PluginAdmin {
                 Files.write(parkedFile(), lines, StandardCharsets.UTF_8);
             }
         } catch (IOException e) {
-            Native.log(SoulCore.log_level.WARN, "Could not write " + parkedFile() + ": " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not write " + parkedFile() + ": " + e);
         }
     }
 }

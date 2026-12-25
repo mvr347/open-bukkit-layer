@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--start-timeout", type=int, default=300)
     ap.add_argument("--cache-timeout", type=int, default=900)
     args = ap.parse_args()
+    pt.run_gate()
 
     lock = plugin_lock.load(args.lock)
     jars = []

@@ -175,9 +175,16 @@ public final class VEntityKinds {
         if (data.get("Passengers") instanceof List<?> riders && !riders.isEmpty()) {
             throw new UnsupportedOperationException("Cannot atomically spawn an entity with passengers");
         }
+        if (data.get("Bukkit.persist") instanceof Number n && n.intValue() == 0 && SoulEntities.hostMinor() < 20) {
+            throw new UnsupportedOperationException("Spawning non-persistent entities requires entities 1.20");
+        }
+        if (data.containsKey("BukkitValues") && SoulEntities.hostMinor() < 19) {
+            throw new UnsupportedOperationException("Spawning persistent data requires entities 1.19");
+        }
     }
 
     static Map<String, Object> nbt(Entity e) {
+        if (e instanceof VEntity v && v.shadow != null) return compound(NmsMode.shadowData(v.shadow));
         Map<String, Object> detached = detached(e);
         if (detached != null) {
             var state = VWorldGaps.Unspawned.state(e);
@@ -192,56 +199,91 @@ public final class VEntityKinds {
         if (VEntity.editRemoved(e, d -> mergeInto(d, compound(Snbt.write(values))))) {
             return;
         }
+        if (e instanceof VEntity v && v.shadow != null) {
+            Map<String, Object> data = nbt(e);
+            mergeInto(data, compound(Snbt.write(values)));
+            NmsMode.setShadowData(v.shadow, Snbt.write(data));
+            return;
+        }
         Map<String, Object> detached = detached(e);
         if (detached != null) {
             mergeInto(detached, compound(Snbt.write(values)));
             return;
         }
-        if (Ctx.asyncTask() && e instanceof VEntity v) {
-            v.onOwner(() -> {
-                merge(e, values);
-                return null;
-            });
+        if (e instanceof VEntity v) v.checkSession();
+        var s = Native.scratch();
+        Ctx.check(
+                SoulEntities.merge_nbt(Ctx.current(), s.uuid(e.getUniqueId()), s.str(Snbt.write(values))),
+                "Entity data");
+        if (e instanceof VEntity v && v.queuedSpawn() instanceof Map<String, Object> data) {
+            mergeInto(data, compound(Snbt.write(values)));
+        }
+    }
+
+    /** Changes the data of an entity the server does not have (removed, detached or in a shadow); false for one it has. */
+    private static boolean changedHere(Entity e, java.util.function.Consumer<Map<String, Object>> change) {
+        if (VEntity.editRemoved(e, change)) {
+            return true;
+        }
+        if (e instanceof VEntity v && v.shadow != null) {
+            Map<String, Object> data = nbt(e);
+            change.accept(data);
+            NmsMode.setShadowData(v.shadow, Snbt.write(data));
+            return true;
+        }
+        Map<String, Object> detached = detached(e);
+        if (detached == null) {
+            return false;
+        }
+        change.accept(detached);
+        return true;
+    }
+
+    /**
+     * Sets the item saved under {@code key} (null or empty: none). The old item goes whole: a merge
+     * would leave its components in the new one, and an empty item would change nothing.
+     */
+    static void setItem(Entity e, String key, ItemStack item) {
+        Map<String, Object> value = compound(Snbt.write(itemNbt(item)));
+        if (changedHere(e, d -> putItem(d, key, value))) {
+            return;
+        }
+        if (SoulEntities.hostMinor() < 25) {
+            merge(e, key, value);
             return;
         }
         if (e instanceof VEntity v) v.checkSession();
-        String snbt = Snbt.write(values);
-        var s = Native.scratch();
-        int status = SoulEntities.merge_nbt(Ctx.current(), s.uuid(e.getUniqueId()), s.str(snbt));
-        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && e.getWorld() instanceof VWorld w) {
-            Layer.server.scheduler.onWorld(w.id, () -> {
-                if (e.isValid()) {
-                    var s2 = Native.scratch();
-                    Ctx.check(
-                            SoulEntities.merge_nbt(Ctx.current(), s2.uuid(e.getUniqueId()), s2.str(snbt)),
-                            "Entity data");
-                }
-            });
-            return;
+        if (EntityApi.edit(e.getUniqueId(), data -> putItem(data, key, value))) return;
+        Map<String, Object> spawn = e instanceof VEntity v ? v.queuedSpawn() : null;
+        if (spawn == null) Ctx.check(SoulCore.STATUS_NOT_FOUND, "Entity data");
+        // The server adds it after this callback: the old item goes first, with its components
+        if (spawn.get(key) instanceof Map<?, ?> old && old.containsKey("components")) {
+            merge(e, key, e instanceof org.bukkit.entity.Item ? Map.of() : "");
         }
-        Ctx.check(status, "Entity data");
+        spawn.remove(key);
+        merge(e, key, value);
+    }
+
+    private static void putItem(Map<String, Object> data, String key, Map<String, Object> item) {
+        if (item.isEmpty()) data.remove(key);
+        else data.put(key, item);
     }
 
     static void removeField(Entity entity, String... path) {
-        if (VEntity.editRemoved(entity, data -> removeFrom(data, path, 0))) return;
-        Map<String, Object> detached = detached(entity);
-        if (detached != null) {
-            removeFrom(detached, path, 0);
-            return;
-        }
+        if (changedHere(entity, data -> removeFrom(data, path, 0))) return;
         if (!fieldOperations()) {
             throw new UnsupportedOperationException("Removing entity fields requires entities 1.18");
         }
         String field = path[path.length - 1];
         int prop = switch (field) {
-            case "potion" -> SoulEntities.prop.CLEAR_BASE_POTION;
-            case "custom_color" -> SoulEntities.prop.CLEAR_POTION_COLOR;
-            default -> SoulEntities.prop.FORGET_MEMORY;
+            case "potion" -> SoulEntities.PROP_CLEAR_BASE_POTION;
+            case "custom_color" -> SoulEntities.PROP_CLEAR_POTION_COLOR;
+            default -> SoulEntities.PROP_FORGET_MEMORY;
         };
         MemorySegment value;
-        if (prop == SoulEntities.prop.FORGET_MEMORY) {
+        if (prop == SoulEntities.PROP_FORGET_MEMORY) {
             int key = Api.key(field);
-            value = VEntityGameActs.record(SoulCore.value_tag.KEY);
+            value = VEntityGameActs.record(SoulCore.VALUE_TAG_KEY);
             value.set(java.lang.foreign.ValueLayout.JAVA_INT, SoulCore.Value.key, key);
         } else {
             Native.scratch();
@@ -249,6 +291,20 @@ public final class VEntityKinds {
         }
         int status = SoulEntities.set(Ctx.current(), Native.scratchKept().uuid(entity.getUniqueId()), prop, value);
         Ctx.check(status, "Remove " + field);
+    }
+
+    /**
+     * Whether {@code e} is in the world of a server with entities 1.{@code minor}: its properties
+     * are asked and set there. One that is not (yet or any more) has only its data.
+     */
+    static boolean live(Entity e, int minor) {
+        return SoulEntities.hostMinor() >= minor
+                && e instanceof VEntity v
+                && v.shadow == null
+                && v.queuedSpawn() == null
+                && !v.awaitsSpawn()
+                && detached(e) == null
+                && v.present();
     }
 
     static boolean fieldOperations() {
@@ -289,10 +345,17 @@ public final class VEntityKinds {
         merge(e, m);
     }
 
-    /** A value that a merge cannot remove: the key is only absent while the API's "none" is set. */
-    static void noRemove(Entity e, String key, String what) {
-        if (nbt(e).containsKey(key)) {
-            throw new UnsupportedOperationException("Open Bukkit Layer: " + what + " cannot be cleared yet");
+    /**
+     * Removes a value from an entity's data. A merge cannot take a key away, so it writes an empty
+     * text instead, which the server reads as no value of the kinds this is for (an UUID, a number,
+     * a position, a block state or a compound) and does not save.
+     */
+    static void clear(Entity e, String key) {
+        if (!changedHere(e, d -> d.remove(key))) {
+            merge(e, key, "");
+            if (e instanceof VEntity v && v.queuedSpawn() instanceof Map<String, Object> data) {
+                data.remove(key);
+            }
         }
     }
 
@@ -386,13 +449,21 @@ public final class VEntityKinds {
         return VTileState.textNbt(c);
     }
 
-    /** A block state as Vanilla saves it ({@code {Name, Properties}}), null for none. */
+    /**
+     * A saved block state: the block's id for its default state, else {@code id} and
+     * {@code properties} ({@code Name} and {@code Properties} in older data); null for none.
+     */
     static BlockData blockData(Object v) {
-        if (!(v instanceof Map<?, ?> m) || !(m.get("Name") instanceof String name)) {
+        if (v instanceof String id) {
+            return id.isEmpty() ? null : Bukkit.createBlockData(id);
+        }
+        if (!(v instanceof Map<?, ?> m)
+                || !((m.containsKey("id") ? m.get("id") : m.get("Name")) instanceof String name)) {
             return null;
         }
         StringBuilder b = new StringBuilder(name);
-        if (m.get("Properties") instanceof Map<?, ?> p && !p.isEmpty()) {
+        if ((m.containsKey("properties") ? m.get("properties") : m.get("Properties")) instanceof Map<?, ?> p
+                && !p.isEmpty()) {
             b.append('[');
             boolean first = true;
             for (var en : p.entrySet()) {
@@ -404,19 +475,21 @@ public final class VEntityKinds {
         return Bukkit.createBlockData(b.toString());
     }
 
-    static Map<String, Object> blockDataNbt(BlockData data) {
+    /** A block state as Vanilla saves it: the id alone without properties, else with all of them. */
+    static Object blockDataNbt(BlockData data) {
         String s = data.getAsString();
         int open = s.indexOf('[');
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("Name", open < 0 ? s : s.substring(0, open));
-        if (open >= 0 && s.endsWith("]") && open + 1 < s.length() - 1) {
-            Map<String, Object> props = new LinkedHashMap<>();
-            for (String kv : s.substring(open + 1, s.length() - 1).split(",")) {
-                int eq = kv.indexOf('=');
-                props.put(kv.substring(0, eq), kv.substring(eq + 1));
-            }
-            out.put("Properties", props);
+        if (open < 0) {
+            return s;
         }
+        Map<String, Object> props = new LinkedHashMap<>();
+        for (String kv : s.substring(open + 1, s.length() - 1).split(",")) {
+            int eq = kv.indexOf('=');
+            props.put(kv.substring(0, eq), kv.substring(eq + 1));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", s.substring(0, open));
+        out.put("properties", props);
         return out;
     }
 

@@ -15,8 +15,10 @@ import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import io.papermc.paper.event.block.CompostItemEvent;
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.block.TargetHitEvent;
+import io.papermc.paper.event.entity.EntityCompostItemEvent;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -31,13 +33,13 @@ final class BlockSystemEventsMore {
 
     static Events.State create(int kind, MemorySegment h) {
         return switch (kind) {
-            case SoulEvents.event.BLOCK_BREAK_BLOCK -> breakBlock(h.reinterpret(SoulEvents.BlockBreakBlockEvent.SIZE));
-            case SoulEvents.event.BLOCK_BREAK_PROGRESS -> progress(h.reinterpret(SoulEvents.BreakProgressEvent.SIZE));
-            case SoulEvents.event.BLOCK_PRE_DISPENSE -> preDispense(h.reinterpret(SoulEvents.PreDispenseEvent.SIZE));
-            case SoulEvents.event.PLAYER_SHEAR_BLOCK -> shear(h.reinterpret(SoulEvents.ShearBlockEvent.SIZE));
-            case SoulEvents.event.TARGET_HIT -> target(h.reinterpret(SoulEvents.TargetHitEvent.SIZE));
-            case SoulEvents.event.BLOCK_DESTROY -> destroy(h.reinterpret(SoulEvents.BlockDestroyEvent.SIZE));
-            case SoulEvents.event.COMPOST_ITEM -> compost(h.reinterpret(SoulEvents.CompostEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_BREAK_BLOCK -> breakBlock(h.reinterpret(SoulEvents.BlockBreakBlockEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_BREAK_PROGRESS -> progress(h.reinterpret(SoulEvents.BreakProgressEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_PRE_DISPENSE -> preDispense(h.reinterpret(SoulEvents.PreDispenseEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_SHEAR_BLOCK -> shear(h.reinterpret(SoulEvents.ShearBlockEvent.SIZE));
+            case SoulEvents.EVENT_TARGET_HIT -> target(h.reinterpret(SoulEvents.TargetHitEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_DESTROY -> destroy(h.reinterpret(SoulEvents.BlockDestroyEvent.SIZE));
+            case SoulEvents.EVENT_COMPOST_ITEM -> compost(h.reinterpret(SoulEvents.CompostEvent.SIZE));
             default -> WorldSystemEvents.create(kind, h);
         };
     }
@@ -127,7 +129,8 @@ final class BlockSystemEventsMore {
                 WorldEvents.face(e.get(JAVA_INT, SoulEvents.TargetHitEvent.face)),
                 e.get(JAVA_INT, SoulEvents.TargetHitEvent.signal));
         return EventStates.Fire.of(
-                e, event, () -> e.set(JAVA_INT, SoulEvents.TargetHitEvent.signal, event.getSignalStrength()));
+                        e, event, () -> e.set(JAVA_INT, SoulEvents.TargetHitEvent.signal, event.getSignalStrength()))
+                .follows(JAVA_INT, SoulEvents.TargetHitEvent.signal, v -> event.setSignalStrength((int) v));
     }
 
     private static Events.State destroy(MemorySegment e) {
@@ -144,21 +147,46 @@ final class BlockSystemEventsMore {
                 e.get(JAVA_INT, SoulEvents.BlockDestroyEvent.drops) != 0);
         event.setPlayEffect(e.get(JAVA_INT, SoulEvents.BlockDestroyEvent.effect) != 0);
         return EventStates.Fire.of(e, event, () -> {
-            e.set(JAVA_INT, SoulEvents.BlockDestroyEvent.drops, event.willDrop() ? 1 : 0);
-            e.set(JAVA_INT, SoulEvents.BlockDestroyEvent.effect, event.playEffect() ? 1 : 0);
-        });
+                    e.set(JAVA_INT, SoulEvents.BlockDestroyEvent.drops, event.willDrop() ? 1 : 0);
+                    e.set(JAVA_INT, SoulEvents.BlockDestroyEvent.effect, event.playEffect() ? 1 : 0);
+                })
+                .followsFlag(SoulEvents.BlockDestroyEvent.effect, event::setPlayEffect)
+                .followsFlag(SoulEvents.BlockDestroyEvent.drops, event::setWillDrop);
     }
 
+    /** A hopper's is a {@code CompostItemEvent}, a player's and villager's names the entity and can be cancelled. */
     private static Events.State compost(MemorySegment e) {
         VWorld w = BlockSystemEvents.w(e, SoulEvents.CompostEvent.world);
         if (w == null || !Events.listens(CompostItemEvent.class)) {
             return null;
         }
-        var event = new CompostItemEvent(
-                block(w, pos(e, SoulEvents.CompostEvent.pos)),
-                WorldEvents.stack(e, SoulEvents.CompostEvent.item),
-                e.get(JAVA_INT, SoulEvents.CompostEvent.raise) != 0 ? 1 : 0);
-        return EventStates.Fire.of(
-                e, event, () -> e.set(JAVA_INT, SoulEvents.CompostEvent.raise, event.getLevelsToRaise() > 0 ? 1 : 0));
+        Block composter = block(w, pos(e, SoulEvents.CompostEvent.pos));
+        ItemStack item = WorldEvents.stack(e, SoulEvents.CompostEvent.item);
+        boolean counts = NativeProps.hasEvents52();
+        int levels = counts
+                ? e.get(JAVA_INT, SoulEvents.CompostEvent.levels)
+                : e.get(JAVA_INT, SoulEvents.CompostEvent.raise) != 0 ? 1 : 0;
+        UUID id = uuid(e, SoulEvents.CompostEvent.entity);
+        Entity by = Layer.server.players.get(id);
+        if (by == null && !id.equals(WorldEvents.NIL)) {
+            by = WorldEvents.entity(w, id, null);
+        }
+        CompostItemEvent event = by == null
+                ? new CompostItemEvent(composter, item, levels)
+                : new EntityCompostItemEvent(by, composter, item, levels);
+        var fire = EventStates.Fire.of(e, event, () -> {
+                    e.set(JAVA_INT, SoulEvents.CompostEvent.raise, event.getLevelsToRaise() > 0 ? 1 : 0);
+                    if (counts) {
+                        e.set(JAVA_INT, SoulEvents.CompostEvent.levels, event.getLevelsToRaise());
+                    }
+                })
+                .follows(
+                        JAVA_INT,
+                        SoulEvents.CompostEvent.raise,
+                        v -> event.setLevelsToRaise(v == 0 ? 0 : Math.max(1, event.getLevelsToRaise())));
+        if (counts) {
+            fire.follows(JAVA_INT, SoulEvents.CompostEvent.levels, v -> event.setLevelsToRaise((int) v));
+        }
+        return fire;
     }
 }

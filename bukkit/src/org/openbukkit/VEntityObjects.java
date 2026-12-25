@@ -89,6 +89,7 @@ final class VEntityObjects {
                 org.bukkit.entity.minecart.SpawnerMinecart.class, VEntityMinecarts.KSpawnerMinecart.class);
         VEntityKinds.register(HopperMinecart.class, VEntityMinecarts.KHopperMinecart.class);
         VEntityKinds.register(ExplosiveMinecart.class, VEntityMinecarts.KExplosiveMinecart.class);
+        VEntityKinds.register(org.bukkit.entity.Cushion.class, KCushion.class);
         VEntityKinds.register(Painting.class, KPainting.class);
         VEntityKinds.register(EvokerFangs.class, KEvokerFangs.class);
         VEntityKinds.register(OminousItemSpawner.class, KOminousItemSpawner.class);
@@ -674,7 +675,7 @@ final class VEntityObjects {
         @Override
         default void setBrightness(Display.Brightness brightness) {
             if (brightness == null) {
-                VEntityKinds.noRemove(this, "brightness", "a display's brightness");
+                VEntityKinds.clear(this, "brightness");
                 return;
             }
             Map<String, Object> m = new LinkedHashMap<>();
@@ -787,7 +788,7 @@ final class VEntityObjects {
 
         @Override
         default void setItemStack(ItemStack item) {
-            merge(this, "item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "item", item);
         }
 
         @Override
@@ -896,10 +897,14 @@ final class VEntityObjects {
         @Override
         default void setItemStack(ItemStack item) {
             if (item == null || item.isEmpty()) {
-                remove();
+                // Paper empties the item entity; it goes with its next tick.
+                merge(this, "Item", new java.util.LinkedHashMap<String, Object>());
+                if (this instanceof VEntity v && v.queuedSpawn() instanceof Map<String, Object> spawn) {
+                    spawn.put("Item", Map.of());
+                }
                 return;
             }
-            merge(this, "Item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "Item", item);
         }
 
         @Override
@@ -909,6 +914,7 @@ final class VEntityObjects {
 
         @Override
         default void setPickupDelay(int delay) {
+            EntityEvents.PICKUP_DELAYS.incrementAndGet();
             merge(this, "PickupDelay", (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, delay)));
         }
 
@@ -934,7 +940,7 @@ final class VEntityObjects {
         @Override
         default void setOwner(UUID owner) {
             if (owner == null) {
-                VEntityKinds.noRemove(this, "Owner", "an item's owner");
+                VEntityKinds.clear(this, "Owner");
                 return;
             }
             merge(this, "Owner", VEntityKinds.uuidNbt(owner));
@@ -948,7 +954,7 @@ final class VEntityObjects {
         @Override
         default void setThrower(UUID thrower) {
             if (thrower == null) {
-                VEntityKinds.noRemove(this, "Thrower", "an item's thrower");
+                VEntityKinds.clear(this, "Thrower");
                 return;
             }
             merge(this, "Thrower", VEntityKinds.uuidNbt(thrower));
@@ -977,10 +983,10 @@ final class VEntityObjects {
 
         @Override
         default void setItem(ItemStack item) {
-            merge(this, "Item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "Item", item);
         }
 
-        /** Sets the item; the data merge plays no sound either way. */
+        /** Sets the item; the data change plays no sound either way. */
         @Override
         default void setItem(ItemStack item, boolean playSound) {
             setItem(item);
@@ -1133,7 +1139,7 @@ final class VEntityObjects {
         @Override
         default void setSource(Entity source) {
             if (source == null) {
-                VEntityKinds.noRemove(this, "owner", "the source of primed TNT");
+                VEntityKinds.clear(this, "owner");
                 return;
             }
             if (!(source instanceof LivingEntity)) {
@@ -1198,7 +1204,7 @@ final class VEntityObjects {
         @Override
         default void setBeamTarget(Location at) {
             if (at == null) {
-                VEntityKinds.noRemove(this, "beam_target", "an end crystal's beam target");
+                VEntityKinds.clear(this, "beam_target");
                 return;
             }
             VEntityKinds.sameWorld(this, at);
@@ -1207,6 +1213,19 @@ final class VEntityObjects {
     }
 
     // ----- Paintings, evoker fangs, ominous item spawners, eyes of ender, mannequins, copper golems
+
+    public interface KCushion extends org.bukkit.entity.Cushion {
+        @Override
+        default org.bukkit.DyeColor getColor() {
+            var color = VEntityKinds.named(org.bukkit.DyeColor.class, nbt(this).get("color"));
+            return color == null ? org.bukkit.DyeColor.WHITE : color;
+        }
+
+        @Override
+        default void setColor(org.bukkit.DyeColor color) {
+            merge(this, "color", color.name().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
 
     public interface KPainting extends Painting {
         @Override
@@ -1226,7 +1245,7 @@ final class VEntityObjects {
         @Override
         default void setOwner(LivingEntity owner) {
             if (owner == null) {
-                VEntityKinds.noRemove(this, "Owner", "the owner of evoker fangs");
+                VEntityKinds.clear(this, "Owner");
                 return;
             }
             merge(this, "Owner", VEntityKinds.uuidNbt(owner.getUniqueId()));
@@ -1251,7 +1270,7 @@ final class VEntityObjects {
 
         @Override
         default void setItem(ItemStack item) {
-            merge(this, "item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "item", item);
         }
 
         @Override
@@ -1274,10 +1293,8 @@ final class VEntityObjects {
 
         @Override
         default void setItem(ItemStack item) {
-            merge(
-                    this,
-                    "Item",
-                    VEntityKinds.itemNbt(item == null || item.isEmpty() ? ItemStack.of(Material.ENDER_EYE) : item));
+            VEntityKinds.setItem(
+                    this, "Item", item == null || item.isEmpty() ? ItemStack.of(Material.ENDER_EYE) : item);
         }
     }
 

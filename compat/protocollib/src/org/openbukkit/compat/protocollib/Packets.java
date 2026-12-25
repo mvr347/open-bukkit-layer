@@ -22,11 +22,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
-import org.openbukkit.Ctx;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
@@ -44,14 +44,14 @@ public final class Packets {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         int status = SoulNetwork.packet_id(Native.plugin, protocol.state(), sender.direction(), s.str(vanilla), out);
-        return status == SoulCore.status.OK ? out.get(JAVA_INT, 0) : -1;
+        return status == SoulCore.STATUS_OK ? out.get(JAVA_INT, 0) : -1;
     }
 
     public static String nameOf(PacketType.Protocol protocol, PacketType.Sender sender, int id) {
         var s = Native.scratch();
         MemorySegment buf = s.strBuf(128);
         if (SoulNetwork.packet_name(Native.plugin, protocol.state(), sender.direction(), id, buf)
-                != SoulCore.status.OK) {
+                != SoulCore.STATUS_OK) {
             return null;
         }
         String name = Native.string(buf, true);
@@ -60,30 +60,25 @@ public final class Packets {
 
     // ----- Entities
 
-    /** The entity with a network id in a world; null when there is none. */
+    /** The entity with a network id in a world; null when there is none. From any thread, as ProtocolLib's. */
     public static Entity entity(World world, int id) {
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.getEntityId() == id) {
                 return p;
             }
         }
-        if (world == null) {
-            return null;
-        }
-        for (Entity e : world.getEntities()) {
-            if (e.getEntityId() == id) {
-                return e;
-            }
-        }
-        return null;
+        return world == null ? null : org.openbukkit.NativeAccess.entity(world, id);
     }
 
     // ----- Listeners
 
-    /** The Java listeners of one packet type and direction, and its native listener. */
+    /**
+     * The Java listeners of one packet type and direction, and its native listener. The listeners
+     * run on network threads while plugins add and remove some: a change replaces the whole list.
+     */
     private static final class Subscription {
         final PacketType type;
-        final List<Entry> listeners = new CopyOnWriteArrayList<>();
+        volatile List<Entry> listeners = List.of();
         long handle;
 
         Subscription(PacketType type) {
@@ -117,14 +112,17 @@ public final class Packets {
         if (ListeningWhitelist.isEmpty(whitelist)) {
             return;
         }
-        for (PacketType type : whitelist.getTypes()) {
-            if (!type.isSupported()) {
+        for (PacketType listened : whitelist.getTypes()) {
+            if (!listened.isSupported()) {
                 warn(
                         listener,
-                        "listens to " + type.name() + " (" + type.getProtocol() + "), which Minecraft "
+                        "listens to " + listened.name() + " (" + listened.getProtocol() + "), which Minecraft "
                                 + Bukkit.getMinecraftVersion() + " does not have; ignored");
                 continue;
             }
+            // An old name (BLOCK_PLACE) listens to its packet's type (USE_ITEM_ON), as ProtocolLib.
+            PacketType type =
+                    PacketType.byVanillaName(listened.getProtocol(), listened.getSender(), listened.vanillaName());
             if (type.getProtocol() == PacketType.Protocol.PLAY
                     && Codecs.of(type.isServer(), type.vanillaName()) == null) {
                 warn(
@@ -133,11 +131,10 @@ public final class Packets {
                                 + "none of its fields");
             }
             Subscription sub = SUBSCRIPTIONS.computeIfAbsent(type, Subscription::new);
-            sub.listeners.add(new Entry(listener, whitelist.getPriority()));
             List<Entry> sorted = new ArrayList<>(sub.listeners);
+            sorted.add(new Entry(listener, whitelist.getPriority()));
             sorted.sort(Comparator.comparingInt(e -> e.priority().getSlot()));
-            sub.listeners.clear();
-            sub.listeners.addAll(sorted);
+            sub.listeners = List.copyOf(sorted);
             if (sub.handle == 0) {
                 subscribe(sub);
             }
@@ -161,16 +158,18 @@ public final class Packets {
                 JAVA_INT, SoulNetwork.PacketSpec.direction, sub.type.getSender().direction());
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, sub.type.getProtocol().state());
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, sub.type.getCurrentId());
-        spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.priority.NORMAL);
-        spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, 0);
+        spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.PRIORITY_NORMAL);
+        // As ProtocolLib's listeners run in Netty's pipeline on Paper: on the network threads,
+        // outside the layer's lock, so a busy server thread holds no client's packets back.
+        spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, SoulNetwork.PACKET_LISTEN_CONCURRENT);
         spec.set(ADDRESS, SoulNetwork.PacketSpec.run, run);
         spec.set(ADDRESS, SoulNetwork.PacketSpec.drop, MemorySegment.NULL);
         spec.set(ADDRESS, SoulNetwork.PacketSpec.user, MemorySegment.ofAddress(index + 1L));
         MemorySegment out = s.alloc(8);
         int status = SoulNetwork.subscribe(Native.plugin, spec, out);
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "[ProtocolLib] Could not listen to " + sub.type + " (status " + status + ")");
             return;
         }
@@ -182,7 +181,8 @@ public final class Packets {
             return;
         }
         for (Subscription sub : SUBSCRIPTIONS.values()) {
-            sub.listeners.removeIf(e -> e.listener() == listener);
+            sub.listeners =
+                    sub.listeners.stream().filter(e -> e.listener() != listener).toList();
             if (sub.listeners.isEmpty() && sub.handle != 0) {
                 SoulNetwork.unsubscribe(Native.plugin, sub.handle);
                 sub.handle = 0;
@@ -217,21 +217,49 @@ public final class Packets {
                         ? "A plugin"
                         : listener.getPlugin().getName()) + " " + what;
         if (WARNED.add(text)) {
-            Native.log(SoulCore.log_level.WARN, text);
+            Native.log(SoulCore.LOG_LEVEL_WARN, text);
         }
     }
 
-    /** The native packet listener: runs the Java listeners of one packet type. */
+    /** Errors per plugin, as ProtocolLib counts them. */
+    private static final Map<String, AtomicInteger> ERRORS = new ConcurrentHashMap<>();
+
+    /** ProtocolLib's limit of errors reported one by one for a plugin. */
+    private static final int MAX_ERRORS = 20;
+
+    /**
+     * Reports a listener's error as ProtocolLib does: the first ones of a plugin each, then only
+     * those whose number is a power of two. The packet goes on with what the listeners left.
+     */
+    private static void failed(String plugin, String where, PacketType type, Throwable t) {
+        int n = ERRORS.computeIfAbsent(plugin, k -> new AtomicInteger()).incrementAndGet();
+        if (!reported(n)) {
+            return;
+        }
+        Native.log(
+                SoulCore.LOG_LEVEL_ERROR,
+                "[ProtocolLib] Unhandled exception " + (n < MAX_ERRORS ? "" : "number " + n + " ") + "occurred in "
+                        + where + " for " + plugin + (type == null ? "" : " on " + type.name()) + ": "
+                        + Native.trace(t));
+    }
+
+    /** Whether a plugin's error number {@code n} is reported. */
+    private static boolean reported(int n) {
+        return n < MAX_ERRORS && n > 0 || Integer.bitCount(n) == 1;
+    }
+
+    /**
+     * The native packet listener: runs the Java listeners of one packet type. On a network thread
+     * (or the thread that encodes a packet) without the layer's lock and without a callback
+     * context, as a Netty thread on Paper; the packets of one connection come in order.
+     */
     @SuppressWarnings("unused")
     private static int run(MemorySegment user, MemorySegment ctx, MemorySegment event) {
-        MemorySegment previous = Ctx.current();
-        Ctx.set(ctx);
-        Native.epoch++;
         try {
             int index = (int) user.address() - 1;
             Subscription sub = index >= 0 && index < BY_INDEX.size() ? BY_INDEX.get(index) : null;
             if (sub == null || sub.listeners.isEmpty()) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             MemorySegment ev = event.reinterpret(SoulNetwork.PacketEvent.SIZE);
             long len = ev.get(JAVA_LONG, SoulNetwork.PacketEvent.body + SoulCore.Bytes.len);
@@ -259,12 +287,13 @@ public final class Packets {
                         e.listener().onPacketReceiving(pe);
                     }
                 } catch (Throwable t) {
-                    String name = e.listener().getPlugin() == null
-                            ? "?"
-                            : e.listener().getPlugin().getName();
-                    Native.log(
-                            SoulCore.log_level.ERROR,
-                            "[ProtocolLib] " + name + " failed on " + sub.type.name() + ": " + Native.trace(t));
+                    failed(
+                            e.listener().getPlugin() == null
+                                    ? "?"
+                                    : e.listener().getPlugin().getName(),
+                            sending ? "onPacketSending(PacketEvent)" : "onPacketReceiving(PacketEvent)",
+                            sub.type,
+                            t);
                 }
             }
             ev.set(JAVA_INT, SoulNetwork.PacketEvent.cancelled, pe.isCancelled() ? 1 : 0);
@@ -273,12 +302,9 @@ public final class Packets {
                 replace(ev, result.encode());
             }
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "[ProtocolLib] Packet listener failed: " + Native.trace(t));
-        } finally {
-            Ctx.set(previous);
-            Native.epoch++;
+            failed("ProtocolLib", "the packet listener", null, t);
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     private static void replace(MemorySegment ev, byte[] body) throws Throwable {
@@ -297,9 +323,9 @@ public final class Packets {
         bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
         bytes.set(JAVA_LONG, SoulCore.Bytes.len, body.length);
         int status = (int) set.invokeExact(out.get(ADDRESS, SoulNetwork.PacketOut.state), bytes);
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "[ProtocolLib] The server refused a changed packet (status " + status + ")");
         }
     }
@@ -337,14 +363,14 @@ public final class Packets {
         MemorySegment bytes = s.alloc(SoulCore.Bytes.SIZE);
         bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
         bytes.set(JAVA_LONG, SoulCore.Bytes.len, body.length);
-        int flags = filters ? 0 : SoulNetwork.packet_send.SKIP_LISTENERS;
+        int flags = filters ? 0 : SoulNetwork.PACKET_SEND_SKIP_LISTENERS;
         int status = send
                 ? SoulNetwork.send(Native.plugin, uuid, bytes, flags)
                 : SoulNetwork.receive(Native.plugin, uuid, bytes, flags);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return;
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             throw new IllegalStateException("Open Bukkit Layer: the server refused the packet (status " + status + ")");
         }
     }
@@ -353,6 +379,6 @@ public final class Packets {
     public static int protocolVersion() {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
-        return SoulNetwork.protocol_version(Native.plugin, out) == SoulCore.status.OK ? out.get(JAVA_INT, 0) : -1;
+        return SoulNetwork.protocol_version(Native.plugin, out) == SoulCore.STATUS_OK ? out.get(JAVA_INT, 0) : -1;
     }
 }

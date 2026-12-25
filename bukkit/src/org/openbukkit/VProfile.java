@@ -93,6 +93,53 @@ public abstract class VProfile implements PlayerProfile {
         properties.clear();
     }
 
+    /** Properties as the session server's JSON array, the format of the server's profile calls. */
+    static String propertiesJson(java.util.Collection<ProfileProperty> properties) {
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        for (ProfileProperty p : properties) {
+            com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+            o.addProperty("name", p.getName());
+            o.addProperty("value", p.getValue());
+            if (p.getSignature() != null) {
+                o.addProperty("signature", p.getSignature());
+            }
+            list.add(o);
+        }
+        return list.toString();
+    }
+
+    /** The profile as the session server's JSON object; no id or name where it has none. */
+    static String json(PlayerProfile profile) {
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        if (profile.getId() != null) {
+            o.addProperty("id", profile.getId().toString());
+        }
+        if (profile.getName() != null) {
+            o.addProperty("name", profile.getName());
+        }
+        o.add("properties", com.google.gson.JsonParser.parseString(propertiesJson(profile.getProperties())));
+        return o.toString();
+    }
+
+    /** Adds the properties of a session server JSON array (empty or malformed: none). */
+    static void readProperties(PlayerProfile profile, String json) {
+        if (json == null || json.isEmpty()) {
+            return;
+        }
+        try {
+            for (var e : com.google.gson.JsonParser.parseString(json).getAsJsonArray()) {
+                com.google.gson.JsonObject o = e.getAsJsonObject();
+                var signature = o.get("signature");
+                profile.setProperty(new ProfileProperty(
+                        o.get("name").getAsString(),
+                        o.get("value").getAsString(),
+                        signature == null || signature.isJsonNull() ? null : signature.getAsString()));
+            }
+        } catch (RuntimeException e) {
+            Native.log(org.openbukkit.abi.SoulCore.LOG_LEVEL_WARN, "Unreadable profile properties: " + e);
+        }
+    }
+
     @Override
     public boolean isComplete() {
         return id != null && name != null;

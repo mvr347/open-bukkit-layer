@@ -1,9 +1,15 @@
 {
-  "BlockLocker": {
-    "source": "hangar:BlockLocker",
-    "url": "https://hangarcdn.papermc.io/plugins/Rutger/BlockLocker/versions/1.15/PAPER/blocklocker-1.15.jar",
-    "version": "1.15",
-    "sha256": "8e21655ce029c2fe17b62568b2fefbe24e90b98543dfe54990777529edc0b962"
+  "armor-stand-arms": {
+    "source": "modrinth:GWFnD2zx",
+    "url": "https://cdn.modrinth.com/data/GWFnD2zx/versions/GxJP05Cp/armor-stand-arms-v2.7.3-paper.jar",
+    "version": "v2.7.3+plugin",
+    "sha256": "4f1a3c77ee0855dbce15badbb15e2eb2cae93d2650686e5dd4acb2c0f1a2a964"
+  },
+  "Axiom Paper Plugin": {
+    "source": "modrinth:evkiwA7V",
+    "url": "https://cdn.modrinth.com/data/evkiwA7V/versions/dnXlEWzF/AxiomPaper-6.0.1-for-MC26.4.jar",
+    "version": "6.0.1+26.4",
+    "sha256": "cc06a129299b3e2691636c89ea0dd17f2ebb42a60aba244fe8cc05099d850f0d"
   },
   "Backuper": {
     "source": "hangar:Backuper",
@@ -11,11 +17,29 @@
     "version": "4.1.3",
     "sha256": "2f71fa9a8557cc3b5deb26cbfa95cc57969b29f1d796e826313a7dfa7502425f"
   },
+  "BlockLocker": {
+    "source": "hangar:BlockLocker",
+    "url": "https://hangarcdn.papermc.io/plugins/Rutger/BlockLocker/versions/1.15/PAPER/blocklocker-1.15.jar",
+    "version": "1.15",
+    "sha256": "8e21655ce029c2fe17b62568b2fefbe24e90b98543dfe54990777529edc0b962"
+  },
   "Citizens": {
     "source": "url",
     "version": "2.0.44-b4278",
     "url": "https://ci.citizensnpcs.co/job/Citizens2/4278/artifact/dist/target/Citizens-2.0.44-b4278.jar",
     "sha256": "158af2ce8b8a41c2a5d46a6703762e33a3190ea663c6139ef73e0997446c8715"
+  },
+  "ClickMobs": {
+    "source": "modrinth:tRdRT5jS",
+    "url": "https://cdn.modrinth.com/data/tRdRT5jS/versions/tte1UNeO/ClickMobs-paper-1.3.1.jar",
+    "version": "paper-1.3.1",
+    "sha256": "16ddec27a61dcf0aab2bd7b7f686f682a0f4964e655051f2d315842fa6e3b511"
+  },
+  "CommandAPI": {
+    "source": "hangar:CommandAPI",
+    "url": "https://hangarcdn.papermc.io/plugins/CommandAPI/CommandAPI/versions/12.1.0/PAPER/CommandAPI-12.1.0-Paper.jar",
+    "version": "12.1.0",
+    "sha256": "ab48e55fd06264dd239cf015b501936cb50eb6c38d967fbffca6c91a48064049"
   },
   "CommandPanels": {
     "source": "hangar:CommandPanels",
@@ -29,11 +53,23 @@
     "sha256": "830ae2ed497dd9859444bc7ac675b1c23f064bfdb5edeae19a5d319279c06fed",
     "version": "25.0"
   },
+  "Craftorithm": {
+    "source": "url",
+    "url": "https://cdn.spiget.org/file/spiget-resources/108429.jar",
+    "version": "1.16.8.2",
+    "sha256": "ab4d608efd6bd7c5c11251c84025f6cee2778312a8b107d9ddf300c6dffc553a"
+  },
   "CrazyEnvoys": {
     "source": "modrinth:mqwRS0rH",
     "url": "https://cdn.modrinth.com/data/mqwRS0rH/versions/1KifVd5L/CrazyEnvoys-1.15.0.jar",
     "version": "1.15.0",
     "sha256": "968e7f16d6d9ddbe7f49293f20b02ea82c39b4663df19bfadd91764acd45456d"
+  },
+  "CustomDiscs SVC": {
+    "source": "modrinth:1yowwDpk",
+    "url": "https://cdn.modrinth.com/data/1yowwDpk/versions/1WYwQZts/CustomDiscs-2.7.1.jar",
+    "version": "2.7.1",
+    "sha256": "b9d7ade8f7c9213d1ae762424a6a16facd8ada1708ec50ce970fc3e2541f237a"
   },
   "DecentHolograms": {
     "source": "modrinth:w02MKsTg",
@@ -47,23 +83,19 @@
     "version": "2026.50",
     "sha256": "eba0b94c784b4ed9bfe35df7fb83b51942b794fb75594b68597456642d225a7c"
   },
-  "Craftorithm": {
-    "source": "url",
-    "url": "https://cdn.spiget.org/file/spiget-resources/108429.jar",
-    "version": "1.16.8.2",
-    "sha256": "ab4d608efd6bd7c5c11251c84025f6cee2778312a8b107d9ddf300c6dffc553a"
-  },
-  "VeinMiner": {
-    "source": "modrinth:OhduvhIc",
-    "url": "https://cdn.modrinth.com/data/OhduvhIc/versions/SFHXVWPw/veinminer-paper-2.14.1.jar",
-    "version": "2.14.1",
-    "sha256": "303b1b3af3e4d19d13c0155f59ed07e8606eee0fada371e880c35eb5dcf57cb2"
-  },
   "EcoItems": {
-    "source": "url",
-    "url": "https://api.spiget.org/v2/resources/117785/download",
-    "version": "2026.49",
-    "sha256": "4871f4d14136465b6233c3362dae7b02f7a400270d88e3b425716f34bc9d40d6"
+    "source": "build",
+    "version": "2026.50",
+    "url": "https://codeload.github.com/Auxilor/EcoItems/tar.gz/refs/tags/2026.50",
+    "sha256": "331fbd3da05ec1530b7f809d449c99c4d3fe422f3b48326e0d72da6a2f877ca2",
+    "command": "./gradlew --no-daemon -Pfree -Pkotlin.jvm.target.validation.mode=ignore libreforgeJar",
+    "artifact": "bin/*.jar"
+  },
+  "Emotecraft": {
+    "source": "modrinth:pZ2wrerK",
+    "url": "https://cdn.modrinth.com/data/pZ2wrerK/versions/gummoss8/emotecraft-paper-for-MC26.1-26.4-3.6.0-b.build.182.jar",
+    "version": "3.6.0-b.build.182-paper",
+    "sha256": "b10054e55f6d33d349cf3140e10675b1363b82ed09b9af4a73b089bd6c492586"
   },
   "EssentialsX": {
     "source": "modrinth:essentialsx",
@@ -86,6 +118,24 @@
     "version": "6.6.1",
     "sha256": "7ce3377f9f214c629fb4bf15fb2d5a617a4c4fa6d4988c209324a9867e2965fb"
   },
+  "FakePlayerPlugin": {
+    "source": "modrinth:oioBwOz4",
+    "url": "https://cdn.modrinth.com/data/oioBwOz4/versions/AdDwAl3l/fake-player-plugin-2.1.9.jar",
+    "version": "2.1.9",
+    "sha256": "1629940ae03dc3381206e25e966446a54c1f705797c9b220456e649f5c9d5ed7"
+  },
+  "FancyNpcs": {
+    "source": "hangar:FancyNpcs",
+    "url": "https://hangarcdn.papermc.io/plugins/Oliver/FancyNpcs/versions/2.13.0/PAPER/FancyNpcs-2.13.0.jar",
+    "version": "2.13.0",
+    "sha256": "37625a6415a111ad2e1025054cfa7e2cd0888fa27d3e09c1ec5b5a5e3297c18e"
+  },
+  "FastAsyncWorldEdit": {
+    "source": "modrinth:z4HZZnLr",
+    "url": "https://cdn.modrinth.com/data/z4HZZnLr/versions/lmHhJ4ZF/FastAsyncWorldEdit-Paper-2.16.3.jar",
+    "version": "2.16.3",
+    "sha256": "ee8c30a18bfc0909cb708f45a6d33c64c3e47b48b5b10d98673987b2cbdc3bce"
+  },
   "floodgate": {
     "source": "url",
     "url": "https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/141/downloads/spigot",
@@ -98,11 +148,25 @@
     "version": "2.3.75-62963a7",
     "sha256": "6ceb9745aa74bdbe687fc86798aecf436c565d0aacd830fcdd926cf6a35495cc"
   },
+  "HuskSync": {
+    "source": "build",
+    "version": "4.2.0",
+    "url": "https://codeload.github.com/WiIIiam278/HuskSync/tar.gz/refs/tags/4.2.0",
+    "sha256": "84186071a3402af0a557856e127c45ddff317bdc55df9458eea6e86ff42aefee",
+    "command": "sed -i '/^\\/\\/ Fabric/,$d' settings.gradle && rm -rf fabric && git init -q && git -c user.name=build -c user.email=build@localhost commit -q --allow-empty -m source && ./gradlew --no-daemon :bukkit:26.4.1:shadowJar -x test",
+    "artifact": "target/HuskSync-Bukkit-*+mc.26.4.1.jar"
+  },
   "InteractiveChat": {
     "source": "modrinth:VOenPQ01",
     "url": "https://cdn.modrinth.com/data/VOenPQ01/versions/XMxzktgX/InteractiveChat-2026.1.3.0.jar",
     "version": "2026.1.3",
     "sha256": "8a159a6546016b8415f4f4d5693b8f97d1355a8c7e4212dcb78cf0bbd635ecb0"
+  },
+  "InvSee++": {
+    "source": "url",
+    "url": "https://github.com/Jannyboy11/InvSee-plus-plus/releases/download/v0.31.24/InvSee%2B%2B.jar",
+    "version": "0.31.24",
+    "sha256": "e3d737388f55d35bcc5c162a85646db652729b77e5bd7384341f83cb275e8c7d"
   },
   "LagFixer": {
     "source": "modrinth:lagfixer",
@@ -128,23 +192,41 @@
     "version": "5.7.0",
     "sha256": "1efa6a66a790b928b376d9addf8b90cb9ec6dd11e35558db6acd472f0c7c9ece"
   },
+  "Multiverse-NetherPortals": {
+    "source": "hangar:Multiverse-NetherPortals",
+    "url": "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-NetherPortals/versions/5.1.0/PAPER/multiverse-netherportals-5.1.0.jar",
+    "version": "5.1.0",
+    "sha256": "a4b3750970b5b710aa942baaff07a8fcef56802cf286b9dcda7e69dd904492cc"
+  },
+  "NBT-API": {
+    "source": "modrinth:nfGCP9fk",
+    "url": "https://cdn.modrinth.com/data/nfGCP9fk/versions/YbFHnngu/item-nbt-api-plugin-2.16.2.jar",
+    "version": "2.16.2",
+    "sha256": "5808e514107bc6c0b62a71f1bfa0a605e5467c7983c70bae2f41ff31b17e4ef4"
+  },
   "nightcore": {
     "source": "modrinth:Y4NRwMW5",
     "url": "https://cdn.modrinth.com/data/Y4NRwMW5/versions/AIeSQerQ/nightcore-2.16.6.jar",
     "version": "2.16.6",
     "sha256": "9c82a7d2e76277c0cf490e7c85b2ce827d953ec0a7977337c25690c56b472c5a"
   },
+  "PacketEvents": {
+    "source": "modrinth:HYKaKraK",
+    "url": "https://cdn.modrinth.com/data/HYKaKraK/versions/qayhOCO2/packetevents-spigot-2.15.1.jar",
+    "version": "2.15.1+spigot",
+    "sha256": "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53"
+  },
+  "PatPat": {
+    "source": "modrinth:dw7LChq9",
+    "url": "https://cdn.modrinth.com/data/dw7LChq9/versions/5GCMlK4e/patpat-plugin-1.2.5.jar",
+    "version": "1.2.5",
+    "sha256": "f7597f5a923e31998a1504bbd90dad7188b6879189fdb26e3c906a8a644faf83"
+  },
   "PlaceholderAPI": {
     "source": "hangar:PlaceholderAPI",
     "url": "https://hangarcdn.papermc.io/plugins/HelpChat/PlaceholderAPI/versions/2.12.3/PAPER/PlaceholderAPI-2.12.3.jar",
     "version": "2.12.3",
     "sha256": "fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437"
-  },
-  "PlugManX": {
-    "source": "modrinth:yro4niHu",
-    "url": "https://cdn.modrinth.com/data/yro4niHu/versions/j22EUw2Y/PlugManX-3.2.1.jar",
-    "version": "3.2.1",
-    "sha256": "660a48c5975ab1eae67a9273e8eb0fdb607f34d7644730e51041d3f8bdfedcf2"
   },
   "PlotSquared": {
     "source": "build",
@@ -154,17 +236,67 @@
     "command": "git init -q && git -c user.name=build -c user.email=build@localhost commit -q --allow-empty -m source && ./gradlew --no-daemon :plotsquared-bukkit:shadowJar",
     "artifact": "Bukkit/build/libs/plotsquared-bukkit-*.jar"
   },
+  "PlugManX": {
+    "source": "modrinth:yro4niHu",
+    "url": "https://cdn.modrinth.com/data/yro4niHu/versions/j22EUw2Y/PlugManX-3.2.1.jar",
+    "version": "3.2.1",
+    "sha256": "660a48c5975ab1eae67a9273e8eb0fdb607f34d7644730e51041d3f8bdfedcf2"
+  },
+  "Prism": {
+    "source": "hangar:Prism",
+    "url": "https://hangarcdn.papermc.io/plugins/viveleroi/Prism/versions/4.5/PAPER/prism-paper-v4.5.jar",
+    "version": "4.5",
+    "sha256": "d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43"
+  },
   "ProtocolLib": {
     "source": "url",
     "version": "5.5.0-SNAPSHOT-b777",
     "url": "https://ci.dmulloy2.net/job/ProtocolLib/777/artifact/build/libs/ProtocolLib.jar",
     "sha256": "4074a3864697e531e5b7296d5a7a084db7fa17077aed512dfebab32dfad93bd1"
   },
+  "RandomTeleport": {
+    "source": "url",
+    "url": "https://github.com/NPUcraft/RandomTeleport/releases/download/v1.0.0/RandomTeleport-1.0.0.jar",
+    "version": "1.0.0",
+    "sha256": "c18d238b6b2ff7642fdc31daecfbca7ca1f39190be4523c70e9febe8adc73f08"
+  },
+  "SetHome": {
+    "source": "modrinth:1apsbntF",
+    "url": "https://cdn.modrinth.com/data/1apsbntF/versions/O0IwFbmQ/sethome-6.3-SNAPSHOT.jar",
+    "version": "6.3",
+    "sha256": "6c5fc74bd328d428ed653255b77ac2f1c0e6506d528ed39b8140723e9d6c7e0c"
+  },
+  "Simple Voice Chat": {
+    "source": "modrinth:9eGKb6K1",
+    "url": "https://cdn.modrinth.com/data/9eGKb6K1/versions/D1HSyonS/voicechat-bukkit-2.6.28.jar",
+    "version": "bukkit-2.6.28",
+    "sha256": "0765ea4edcd45e244fd2aa2f96d5ccaebb29494903e7186f39ea300d575718bc"
+  },
+  "SimplePets": {
+    "source": "hangar:SimplePets",
+    "url": "https://hangarcdn.papermc.io/plugins/BSDevelopment/SimplePets/versions/R5-B321/PAPER/SimplePets.jar",
+    "sha256": "726b898e4f4f417e67e9117996b259a0e3b5d0e8e51be315ba94e30fec0ca18f",
+    "version": "R5-B321"
+  },
   "SkinsRestorer": {
     "source": "hangar:SkinsRestorer",
     "url": "https://hangarcdn.papermc.io/plugins/SRTeam/SkinsRestorer/versions/15.12.7/PAPER/SkinsRestorer.jar",
     "version": "15.12.7",
     "sha256": "5f28100e4b684434f90790211487868ca715ec80df2702d33a3d11829becac28"
+  },
+  "Soulshale Voice": {
+    "source": "build",
+    "version": "1.0.0 (main f8e2eae)",
+    "url": "https://codeload.github.com/hthoene/soulshale-voice/tar.gz/f8e2eae42531f14a353b1f064a6a63751a32715b",
+    "sha256": "f488c99990036b4c672fc0fe209f90044d739138b471b67d880792efcb96065d",
+    "command": "cargo build --locked --profile release-fast && triple=$(rustc -vV | sed -n 's/^host: //p') && mkdir -p pkg/native/$triple && cp plugin.toml pkg/ && cp target/release-fast/libsoulshale_voice.so pkg/native/$triple/ && cd pkg && python3 -m zipfile -c ../soulshale-voice.soul plugin.toml native",
+    "artifact": "soulshale-voice.soul"
+  },
+  "TAB": {
+    "source": "modrinth:gG7VFbG0",
+    "url": "https://cdn.modrinth.com/data/gG7VFbG0/versions/OhuNIUO2/TAB%20v6.3.0.jar",
+    "version": "6.3.0",
+    "sha256": "cc3abae189503a34d4d70aa869a9d9e85f9b6328b55588d26c0fbb52bf2a2000"
   },
   "TPort": {
     "source": "hangar:TPort",
@@ -178,6 +310,30 @@
     "url": "https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar",
     "sha256": "a6b5ed97f43a5cf5bbaf00a7c8cd23c5afc9bd003f849875af8b36e6cf77d01d"
   },
+  "VeinMiner": {
+    "source": "modrinth:OhduvhIc",
+    "url": "https://cdn.modrinth.com/data/OhduvhIc/versions/SFHXVWPw/veinminer-paper-2.14.1.jar",
+    "version": "2.14.1",
+    "sha256": "303b1b3af3e4d19d13c0155f59ed07e8606eee0fada371e880c35eb5dcf57cb2"
+  },
+  "VillagerInABukkit": {
+    "source": "modrinth:IAvnm8Mq",
+    "url": "https://cdn.modrinth.com/data/IAvnm8Mq/versions/dxwZ7agW/VillagerInABukkit-paper-1.6.4.jar",
+    "version": "1.6.4",
+    "sha256": "0ccdb5a069b9435fc8819583c021a1cab31fac4a8575c5be5a03ec08745404c0"
+  },
+  "VillagersRemember": {
+    "source": "hangar:VillagersRemember",
+    "url": "https://hangarcdn.papermc.io/plugins/SasnycoN/VillagersRemember/versions/0.14.1-beta/PAPER/villagers-remember-paper-26.4-0.14.1-beta.jar",
+    "sha256": "fbd906f579ae07eb0eadd6fead4e1f71887d7c3945935747f36f3a96fbbcf267",
+    "version": "0.14.1-beta"
+  },
+  "Vystorm-Core": {
+    "source": "hangar:Vystorm-Core",
+    "url": "https://hangarcdn.papermc.io/plugins/Vystorm/Vystorm-Core/versions/0.89.0/PAPER/Vystorm_Core-0.89.0-Vystorm-Core-26.2.jar",
+    "version": "0.89.0",
+    "sha256": "a81cf46e04a63ccb5cbd18f530e2a81d1e925e7da60fa63a2648ba0ec768effa"
+  },
   "WorldEdit": {
     "source": "hangar:WorldEdit",
     "url": "https://hangarcdn.papermc.io/plugins/EngineHub/WorldEdit/versions/7.4.6/PAPER/worldedit-bukkit-7.4.6.jar",
@@ -186,26 +342,8 @@
   },
   "WorldGuard": {
     "source": "modrinth:DKY9btbd",
-    "url": "https://cdn.modrinth.com/data/DKY9btbd/versions/fiHLM6oY/worldguard-bukkit-7.0.21.jar",
-    "version": "7.0.21",
-    "sha256": "070223c535629f3f5d15f002388c1e3ae615a5f4ba051e7ccfb5d716540547a9"
-  },
-  "SimplePets": {
-    "source": "hangar:SimplePets",
-    "url": "https://hangarcdn.papermc.io/plugins/BSDevelopment/SimplePets/versions/R5-B321/PAPER/SimplePets.jar",
-    "sha256": "726b898e4f4f417e67e9117996b259a0e3b5d0e8e51be315ba94e30fec0ca18f",
-    "version": "R5-B321"
-  },
-  "CommandAPI": {
-    "source": "hangar:CommandAPI",
-    "url": "https://hangarcdn.papermc.io/plugins/CommandAPI/CommandAPI/versions/12.1.0/PAPER/CommandAPI-12.1.0-Paper.jar",
-    "version": "12.1.0",
-    "sha256": "ab48e55fd06264dd239cf015b501936cb50eb6c38d967fbffca6c91a48064049"
-  },
-  "VillagersRemember": {
-    "source": "hangar:VillagersRemember",
-    "url": "https://hangarcdn.papermc.io/plugins/SasnycoN/VillagersRemember/versions/0.14.1-beta/PAPER/villagers-remember-paper-26.4-0.14.1-beta.jar",
-    "sha256": "fbd906f579ae07eb0eadd6fead4e1f71887d7c3945935747f36f3a96fbbcf267",
-    "version": "0.14.1-beta"
+    "url": "https://cdn.modrinth.com/data/DKY9btbd/versions/dsmlZDF4/worldguard-bukkit-7.0.22.jar",
+    "version": "7.0.22",
+    "sha256": "63cd44720f57312dc23bdeddab8996c4a9453f977ed7fece546fedb916e42291"
   }
 }

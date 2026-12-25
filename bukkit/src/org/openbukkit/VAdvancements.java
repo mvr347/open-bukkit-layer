@@ -15,7 +15,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -95,9 +94,9 @@ final class VAdvancements {
                         text(str(rec, d + SoulAdvancements.AdvancementDisplay.description)),
                         iconSnbt,
                         key(str(rec, d + SoulAdvancements.AdvancementDisplay.background)),
-                        frame == SoulAdvancements.advancement_frame.CHALLENGE
+                        frame == SoulAdvancements.ADVANCEMENT_FRAME_CHALLENGE
                                 ? AdvancementDisplayType.CHALLENGE
-                                : frame == SoulAdvancements.advancement_frame.GOAL
+                                : frame == SoulAdvancements.ADVANCEMENT_FRAME_GOAL
                                         ? AdvancementDisplayType.GOAL
                                         : AdvancementDisplayType.TASK,
                         rec.get(JAVA_INT, d + SoulAdvancements.AdvancementDisplay.show_toast) != 0,
@@ -146,7 +145,7 @@ final class VAdvancements {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         int status = SoulAdvancements.load(Native.plugin, s.str(key.toString()), s.str(json), out);
-        if (status == SoulCore.status.INVALID_ARGUMENT) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException("The server rejects the advancement " + key + ": " + Native.lastError());
         }
         Ctx.check(status, "load advancement");
@@ -225,8 +224,9 @@ final class VAdvancements {
 
         @Override
         public Collection<Advancement> getChildren() {
+            // As on Paper the tree of now, also for an advancement read before a reload or a load.
             List<Advancement> out = new ArrayList<>();
-            for (String c : children) {
+            for (String c : get(getKey) instanceof VAdvancement now ? now.children : List.<String>of()) {
                 NamespacedKey k = NamespacedKey.fromString(c);
                 Advancement a = k == null ? null : get(k);
                 if (a != null) {
@@ -314,25 +314,41 @@ final class VAdvancements {
         }
     }
 
-    /** A player's progress of an advancement, read when asked. */
-    record VProgress(UUID player, Advancement getAdvancement) implements AdvancementProgress {
+    /** A player's progress of an advancement, read when asked; after the player left, its last one. */
+    record VProgress(VPlayer player, Advancement getAdvancement) implements AdvancementProgress {
         /** Each criterion: obtained (epoch milliseconds) or not (null). */
         private Map<String, Long> criteria() {
+            PlayerRecords.asked();
+            PlayerRecords last = player.finalRecords();
+            if (last != null) {
+                return criteria(last);
+            }
             Map<String, Long> out = new LinkedHashMap<>();
             var s = Native.scratch();
-            Ctx.check(
-                    Native.forEach(
-                            sink -> SoulAdvancements.progress(
-                                    Ctx.current(),
-                                    s.uuid(player),
-                                    s.str(getAdvancement.getKey().toString()),
-                                    sink),
-                            rec -> out.put(
-                                    str(rec, SoulAdvancements.CriterionProgress.criterion),
-                                    rec.get(JAVA_INT, SoulAdvancements.CriterionProgress.done) != 0
-                                            ? rec.get(JAVA_LONG, SoulAdvancements.CriterionProgress.obtained)
-                                            : null)),
-                    "advancement progress");
+            int status = Native.forEach(
+                    sink -> SoulAdvancements.progress(
+                            Ctx.current(),
+                            s.uuid(player.getUniqueId()),
+                            s.str(getAdvancement.getKey().toString()),
+                            sink),
+                    rec -> out.put(
+                            str(rec, SoulAdvancements.CriterionProgress.criterion),
+                            rec.get(JAVA_INT, SoulAdvancements.CriterionProgress.done) != 0
+                                    ? rec.get(JAVA_LONG, SoulAdvancements.CriterionProgress.obtained)
+                                    : null));
+            if (status == SoulCore.STATUS_NOT_FOUND && player.finalRecords() instanceof PlayerRecords left) {
+                return criteria(left); // the read waited for the world while the player quit
+            }
+            Ctx.check(status, "advancement progress");
+            return out;
+        }
+
+        private Map<String, Long> criteria(PlayerRecords records) {
+            String key = getAdvancement.getKey().toString();
+            Map<String, Long> out = new LinkedHashMap<>();
+            for (String criterion : getAdvancement.getCriteria()) {
+                out.put(criterion, records.criterion(key, criterion));
+            }
             return out;
         }
 
@@ -357,11 +373,17 @@ final class VAdvancements {
             if (!c.containsKey(criterion) || (c.get(criterion) != null) == granted) {
                 return false;
             }
+            if (player.ended() && player.finalRecords() instanceof PlayerRecords last) {
+                // Kept with the player object, as on Paper; the saved player keeps its own.
+                last.criterion(
+                        getAdvancement.getKey().toString(), criterion, granted ? System.currentTimeMillis() : null);
+                return true;
+            }
             var s = Native.scratch();
             Ctx.check(
                     SoulPlayers.set_advancement(
                             Ctx.current(),
-                            s.uuid(player),
+                            s.uuid(player.getUniqueId()),
                             s.str(getAdvancement.getKey().toString()),
                             s.str(criterion),
                             granted ? 1 : 0),

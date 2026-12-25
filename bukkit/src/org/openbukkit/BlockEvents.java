@@ -2,6 +2,7 @@
 package org.openbukkit;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static org.openbukkit.Events.uuid;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.TreeType;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -42,39 +44,42 @@ final class BlockEvents {
     private BlockEvents() {}
 
     static void kinds(Map<Class<? extends Event>, Integer> m) {
-        m.put(BlockGrowEvent.class, SoulEvents.event.BLOCK_GROW);
-        m.put(BlockFormEvent.class, SoulEvents.event.BLOCK_FORM);
-        m.put(BlockSpreadEvent.class, SoulEvents.event.BLOCK_SPREAD);
-        m.put(BlockFadeEvent.class, SoulEvents.event.BLOCK_FADE);
-        m.put(LeavesDecayEvent.class, SoulEvents.event.LEAVES_DECAY);
-        m.put(BlockFertilizeEvent.class, SoulEvents.event.BLOCK_FERTILIZE);
-        m.put(StructureGrowEvent.class, SoulEvents.event.STRUCTURE_GROW);
-        m.put(SignChangeEvent.class, SoulEvents.event.SIGN_CHANGE);
-        m.put(BlockDispenseEvent.class, SoulEvents.event.BLOCK_DISPENSE);
+        m.put(BlockGrowEvent.class, SoulEvents.EVENT_BLOCK_GROW);
+        m.put(BlockFormEvent.class, SoulEvents.EVENT_BLOCK_FORM);
+        m.put(BlockSpreadEvent.class, SoulEvents.EVENT_BLOCK_SPREAD);
+        m.put(BlockFadeEvent.class, SoulEvents.EVENT_BLOCK_FADE);
+        m.put(LeavesDecayEvent.class, SoulEvents.EVENT_LEAVES_DECAY);
+        // Servers before events 1.71 name the block that grows, not what becomes of it.
+        boolean blocks = SoulEvents.hostMinor() >= 71;
+        m.put(BlockFertilizeEvent.class, blocks ? SoulEvents.EVENT_GROWTH_BLOCKS : SoulEvents.EVENT_BLOCK_FERTILIZE);
+        m.put(StructureGrowEvent.class, blocks ? SoulEvents.EVENT_GROWTH_BLOCKS : SoulEvents.EVENT_STRUCTURE_GROW);
+        m.put(SignChangeEvent.class, SoulEvents.EVENT_SIGN_CHANGE);
+        m.put(BlockDispenseEvent.class, SoulEvents.EVENT_BLOCK_DISPENSE);
     }
 
     static Events.State create(int kind, MemorySegment h) {
         return switch (kind) {
-            case SoulEvents.event.BLOCK_GROW,
-                    SoulEvents.event.BLOCK_FORM,
-                    SoulEvents.event.BLOCK_SPREAD,
-                    SoulEvents.event.BLOCK_FADE,
-                    SoulEvents.event.LEAVES_DECAY -> change(kind, h.reinterpret(SoulEvents.BlockChangeEvent.SIZE));
-            case SoulEvents.event.BLOCK_FERTILIZE -> fertilize(h.reinterpret(SoulEvents.PlayerBlockEvent.SIZE));
-            case SoulEvents.event.STRUCTURE_GROW -> structure(h.reinterpret(SoulEvents.StructureGrowEvent.SIZE));
-            case SoulEvents.event.SIGN_CHANGE -> sign(h.reinterpret(SoulEvents.SignChangeEvent.SIZE));
-            case SoulEvents.event.BLOCK_DISPENSE -> dispense(h.reinterpret(SoulEvents.DispenseEvent.SIZE));
-            case SoulEvents.event.BLOCK_DROP -> PaperEvents.blockDrop(h.reinterpret(SoulEvents.BlockDropEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_GROW,
+                    SoulEvents.EVENT_BLOCK_FORM,
+                    SoulEvents.EVENT_BLOCK_SPREAD,
+                    SoulEvents.EVENT_BLOCK_FADE,
+                    SoulEvents.EVENT_LEAVES_DECAY -> change(kind, h.reinterpret(SoulEvents.BlockChangeEvent.SIZE));
+            case SoulEvents.EVENT_GROWTH_BLOCKS -> GrowEvents.of(h.reinterpret(SoulEvents.GrowthBlocksEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_FERTILIZE -> fertilize(h.reinterpret(SoulEvents.PlayerBlockEvent.SIZE));
+            case SoulEvents.EVENT_STRUCTURE_GROW -> structure(h.reinterpret(SoulEvents.StructureGrowEvent.SIZE));
+            case SoulEvents.EVENT_SIGN_CHANGE -> sign(h.reinterpret(SoulEvents.SignChangeEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_DISPENSE -> dispense(h.reinterpret(SoulEvents.DispenseEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_DROP -> PaperEvents.blockDrop(h.reinterpret(SoulEvents.BlockDropEvent.SIZE));
             default -> null;
         };
     }
 
     private static Events.State change(int kind, MemorySegment e) {
         Class<? extends Event> type = switch (kind) {
-            case SoulEvents.event.BLOCK_GROW -> BlockGrowEvent.class;
-            case SoulEvents.event.BLOCK_FORM -> BlockFormEvent.class;
-            case SoulEvents.event.BLOCK_SPREAD -> BlockSpreadEvent.class;
-            case SoulEvents.event.BLOCK_FADE -> BlockFadeEvent.class;
+            case SoulEvents.EVENT_BLOCK_GROW -> BlockGrowEvent.class;
+            case SoulEvents.EVENT_BLOCK_FORM -> BlockFormEvent.class;
+            case SoulEvents.EVENT_BLOCK_SPREAD -> BlockSpreadEvent.class;
+            case SoulEvents.EVENT_BLOCK_FADE -> BlockFadeEvent.class;
             default -> LeavesDecayEvent.class;
         };
         VWorld w = world(e, SoulEvents.BlockChangeEvent.world);
@@ -83,31 +88,27 @@ final class BlockEvents {
         }
         int[] p = WorldEvents.pos(e, SoulEvents.BlockChangeEvent.pos);
         Block block = WorldEvents.block(w, p);
+        // Paper asks about a sapling's tree (StructureGrowEvent), not about its stage or a propagule's age.
+        if (kind == SoulEvents.EVENT_BLOCK_GROW && Tag.SAPLINGS.isTagged(block.getType())) {
+            return null;
+        }
         BlockState next =
                 VBlockState.create(w, p[0], p[1], p[2], e.get(JAVA_INT, SoulEvents.BlockChangeEvent.new_state));
-        var beforeData = next.getBlockData();
         Event event = switch (kind) {
-            case SoulEvents.event.BLOCK_GROW -> new BlockGrowEvent(block, next);
-            case SoulEvents.event.BLOCK_FORM -> new BlockFormEvent(block, next);
-            // The record has no source block: the block itself stands for it.
-            case SoulEvents.event.BLOCK_SPREAD -> new BlockSpreadEvent(block, block, next);
-            case SoulEvents.event.BLOCK_FADE -> new BlockFadeEvent(block, next);
+            case SoulEvents.EVENT_BLOCK_GROW -> new BlockGrowEvent(block, next);
+            case SoulEvents.EVENT_BLOCK_FORM -> new BlockFormEvent(block, next);
+            // An older server names the block itself or nothing.
+            case SoulEvents.EVENT_BLOCK_SPREAD ->
+                new BlockSpreadEvent(
+                        block,
+                        e.get(JAVA_INT, SoulCore.EventHeader.size) < SoulEvents.BlockChangeEvent.SIZE
+                                ? block
+                                : WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.BlockChangeEvent.source)),
+                        next);
+            case SoulEvents.EVENT_BLOCK_FADE -> new BlockFadeEvent(block, next);
             default -> new LeavesDecayEvent(block);
         };
-        EventStates.Fire fire = EventStates.Fire.of(e, event);
-        if (fire != null && event instanceof org.bukkit.event.Cancellable c) {
-            fire.then(() -> {
-                if (!c.isCancelled() && !next.getBlockData().equals(beforeData)) {
-                    var chosen = next.getBlockData();
-                    Layer.server.scheduler.onWorld(w.id, () -> {
-                        if (block.getType() == beforeData.getMaterial()) {
-                            block.setBlockData(chosen, true);
-                        }
-                    });
-                }
-            });
-        }
-        return fire;
+        return EventStates.Fire.of(e, event);
     }
 
     private static Events.State fertilize(MemorySegment e) {
@@ -190,7 +191,7 @@ final class BlockEvents {
                 Events.setText(
                         e.get(ADDRESS, SoulEvents.SignChangeEvent.lines_out),
                         out.toString(),
-                        SoulCore.text_format.JSON);
+                        SoulCore.TEXT_FORMAT_JSON);
             }
         });
     }
@@ -203,12 +204,35 @@ final class BlockEvents {
         Block block = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.DispenseEvent.pos));
         ItemStack item = WorldEvents.stack(e, SoulEvents.DispenseEvent.item);
         ItemStack[] written = {item.clone()};
-        BlockDispenseEvent event = new BlockDispenseEvent(block, item, new Vector());
-        return EventStates.Fire.of(e, event, () -> {
+        // Servers before events 1.67 say no velocity.
+        boolean moves = e.get(JAVA_INT, SoulCore.EventHeader.size) >= SoulEvents.DispenseEvent.SIZE;
+        BlockDispenseEvent event = new BlockDispenseEvent(block, item, moves ? velocity(e) : new Vector());
+        EventStates.Fire fire = EventStates.Fire.of(e, event, () -> {
             if (!event.getItem().equals(written[0])) {
                 written[0] = event.getItem().clone();
                 e.set(JAVA_LONG, SoulEvents.DispenseEvent.item, Api.stack(VItemStack.snbt(written[0])));
             }
+            if (moves) {
+                Vector now = event.getVelocity();
+                e.set(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.x, now.getX());
+                e.set(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.y, now.getY());
+                e.set(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.z, now.getZ());
+            }
         });
+        if (moves) {
+            for (long at : new long[] {SoulCore.Vec3.x, SoulCore.Vec3.y, SoulCore.Vec3.z}) {
+                fire.follows(JAVA_DOUBLE, VELOCITY + at, v -> event.setVelocity(velocity(e)));
+            }
+        }
+        return fire;
+    }
+
+    private static final long VELOCITY = SoulEvents.DispenseEvent.velocity;
+
+    private static Vector velocity(MemorySegment e) {
+        return new Vector(
+                e.get(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.x),
+                e.get(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.y),
+                e.get(JAVA_DOUBLE, VELOCITY + SoulCore.Vec3.z));
     }
 }

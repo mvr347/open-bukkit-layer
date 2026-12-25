@@ -40,11 +40,9 @@ import org.openbukkit.jvm.Native;
  * server list ping ({@link PaperServerListPingEvent}) from the status response. A packet
  * listener is only installed when a plugin jar refers to one of these events.
  */
-final class ServerPackets {
+public final class ServerPackets {
     private ServerPackets() {}
 
-    /** Paper's {@code PlayerUntrackEntityEvent} (internal name). */
-    private static final String UNTRACK = "io/papermc/paper/event/player/PlayerUntrackEntityEvent";
     /** Paper's {@code PlayerCodeOfConductSendEvent} (internal name). */
     private static final String CONDUCT =
             "io/papermc/paper/event/connection/configuration/PlayerCodeOfConductSendEvent";
@@ -61,10 +59,10 @@ final class ServerPackets {
             "org/bukkit/event/player/PlayerCommandSendEvent",
             SEND_COMMANDS,
             "org/bukkit/event/server/ServerListPingEvent",
-            "io/papermc/paper/event/player/PlayerTrackEntityEvent",
-            UNTRACK,
             CONDUCT,
             RECONFIGURE,
+            ConfigurePhase.EVENT,
+            ClientEvents.VALIDATE,
             "com/destroystokyo/paper/event/server/PaperServerListPingEvent",
             "com/destroystokyo/paper/event/server/AsyncTabCompleteEvent");
 
@@ -75,6 +73,8 @@ final class ServerPackets {
 
     static final byte[] CANCEL = new byte[0];
     private static final List<Handler> HANDLERS = new ArrayList<>();
+    /** The packet id each of {@link #HANDLERS} listens to. */
+    private static final List<Integer> IDS = new ArrayList<>();
     /** The linked {@code PacketOut.set} (also used by the tap on network threads). */
     private record SetBody(long address, MethodHandle handle) {}
 
@@ -90,41 +90,34 @@ final class ServerPackets {
     static void install(Set<String> referred) {
         if (referred.contains("org/bukkit/event/player/PlayerCommandSendEvent") || referred.contains(SEND_COMMANDS)) {
             listen(
-                    SoulNetwork.packet_state.PLAY,
-                    SoulNetwork.packet_direction.CLIENTBOUND,
+                    SoulNetwork.PACKET_STATE_PLAY,
+                    SoulNetwork.PACKET_DIRECTION_CLIENTBOUND,
                     "minecraft:commands",
                     ServerPackets::commands);
         }
-        boolean track = referred.contains("io/papermc/paper/event/player/PlayerTrackEntityEvent");
-        recordTracked = referred.contains(UNTRACK);
-        if (track || recordTracked) {
-            listen(
-                    SoulNetwork.packet_state.PLAY,
-                    SoulNetwork.packet_direction.CLIENTBOUND,
-                    "minecraft:add_entity",
-                    ServerPackets::track);
-        }
-        if (recordTracked) {
-            listen(
-                    SoulNetwork.packet_state.PLAY,
-                    SoulNetwork.packet_direction.CLIENTBOUND,
-                    "minecraft:remove_entities",
-                    ServerPackets::untrack);
-        }
         if (referred.contains(CONDUCT)) {
             listen(
-                    SoulNetwork.packet_state.CONFIGURATION,
-                    SoulNetwork.packet_direction.CLIENTBOUND,
+                    SoulNetwork.PACKET_STATE_CONFIGURATION,
+                    SoulNetwork.PACKET_DIRECTION_CLIENTBOUND,
                     "minecraft:code_of_conduct",
                     ServerPackets::conduct);
         }
         if (referred.contains(RECONFIGURE)) {
             listen(
-                    SoulNetwork.packet_state.PLAY,
-                    SoulNetwork.packet_direction.SERVERBOUND,
+                    SoulNetwork.PACKET_STATE_PLAY,
+                    SoulNetwork.PACKET_DIRECTION_SERVERBOUND,
                     "minecraft:configuration_acknowledged",
                     ServerPackets::reconfigured);
             reconfigureListened = true;
+        }
+        ConfigurePhase.install(referred);
+        if (referred.contains(ClientEvents.VALIDATE)) {
+            listen(
+                    SoulNetwork.PACKET_STATE_CONFIGURATION,
+                    SoulNetwork.PACKET_DIRECTION_SERVERBOUND,
+                    "minecraft:finish_configuration",
+                    ClientEvents::configured,
+                    false);
         }
         if (referred.contains("com/destroystokyo/paper/event/server/AsyncTabCompleteEvent")) {
             TabCompletes.subscribe();
@@ -134,62 +127,99 @@ final class ServerPackets {
                 // The server's own ping event where it has one, else the status packets.
                 && !(ServerPing.supported() && ServerPing.subscribe())) {
             listen(
-                    SoulNetwork.packet_state.HANDSHAKE,
-                    SoulNetwork.packet_direction.SERVERBOUND,
+                    SoulNetwork.PACKET_STATE_HANDSHAKE,
+                    SoulNetwork.PACKET_DIRECTION_SERVERBOUND,
                     "minecraft:intention",
                     ServerPackets::hello);
             listen(
-                    SoulNetwork.packet_state.STATUS,
-                    SoulNetwork.packet_direction.CLIENTBOUND,
+                    SoulNetwork.PACKET_STATE_STATUS,
+                    SoulNetwork.PACKET_DIRECTION_CLIENTBOUND,
                     "minecraft:status_response",
                     ServerPackets::status);
         }
     }
 
     static void listen(int state, int direction, String name, Handler handler) {
-        var s = Native.scratch();
-        MemorySegment idOut = s.alloc(4);
-        if (SoulNetwork.packet_id(Native.plugin, state, direction, s.str(name), idOut) != SoulCore.status.OK) {
+        listen(state, direction, name, handler, false);
+    }
+
+    /**
+     * Listens to a packet; {@code concurrent}: the handler runs on the network threads without
+     * the layer's lock and without a callback context (it must be thread-safe and must not wait).
+     * Whether the server took the listener.
+     */
+    static boolean listen(int state, int direction, String name, Handler handler, boolean concurrent) {
+        int id = packetId(state, direction, name);
+        if (id < 0) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "The server has no packet " + name + "; its Bukkit event is not delivered");
-            return;
+            return false;
         }
-        int id = idOut.get(JAVA_INT, 0);
+        var s = Native.scratch();
         HANDLERS.add(handler);
+        IDS.add(id);
         MemorySegment spec = s.alloc(SoulNetwork.PacketSpec.SIZE);
         spec.fill((byte) 0);
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.size, (int) SoulNetwork.PacketSpec.SIZE);
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, direction);
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, state);
         spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, id);
-        spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.priority.NORMAL);
-        spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, 0);
+        spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.PRIORITY_NORMAL);
+        spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, concurrent ? SoulNetwork.PACKET_LISTEN_CONCURRENT : 0);
         spec.set(
                 ADDRESS,
                 SoulNetwork.PacketSpec.run,
-                Native.upcall(ServerPackets.class, "run", SoulNetwork.Fn.PacketFn));
+                Native.upcall(ServerPackets.class, concurrent ? "runConcurrent" : "run", SoulNetwork.Fn.PacketFn));
         spec.set(ADDRESS, SoulNetwork.PacketSpec.drop, MemorySegment.NULL);
         spec.set(ADDRESS, SoulNetwork.PacketSpec.user, MemorySegment.ofAddress(HANDLERS.size()));
         int status = SoulNetwork.subscribe(Native.plugin, spec, s.alloc(8));
-        if (status != SoulCore.status.OK) {
-            Native.log(SoulCore.log_level.ERROR, "Could not listen to " + name + " (status " + status + ")");
+        if (status != SoulCore.STATUS_OK) {
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Could not listen to " + name + " (status " + status + ")");
+            return false;
         }
+        return true;
+    }
+
+    /** A packet's id, -1 where the server has none of that name. */
+    private static int packetId(int state, int direction, String name) {
+        var s = Native.scratch();
+        MemorySegment idOut = s.alloc(4);
+        return SoulNetwork.packet_id(Native.plugin, state, direction, s.str(name), idOut) == SoulCore.STATUS_OK
+                ? idOut.get(JAVA_INT, 0)
+                : -1;
     }
 
     @SuppressWarnings("unused")
     private static int run(MemorySegment user, MemorySegment ctx, MemorySegment event) {
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
+        try {
+            dispatch(user, event);
+        } finally {
+            Ctx.set(previous);
+        }
+        return SoulCore.STATUS_OK;
+    }
+
+    /** A concurrent listener's call: no context, the layer's epoch left alone (other threads run). */
+    @SuppressWarnings("unused")
+    private static int runConcurrent(MemorySegment user, MemorySegment ctx, MemorySegment event) {
+        dispatch(user, event);
+        return SoulCore.STATUS_OK;
+    }
+
+    private static void dispatch(MemorySegment user, MemorySegment event) {
         try {
             int index = (int) user.address() - 1;
             if (index < 0 || index >= HANDLERS.size()) {
-                return SoulCore.status.OK;
+                return;
             }
             MemorySegment ev = event.reinterpret(SoulNetwork.PacketEvent.SIZE);
-            if (ev.get(JAVA_INT, SoulNetwork.PacketEvent.cancelled) != 0) {
-                return SoulCore.status.OK;
+            // A listener before may have replaced the body by another packet.
+            if (ev.get(JAVA_INT, SoulNetwork.PacketEvent.cancelled) != 0
+                    || ev.get(JAVA_INT, SoulNetwork.PacketEvent.id) != IDS.get(index)) {
+                return;
             }
             long len = ev.get(JAVA_LONG, SoulNetwork.PacketEvent.body + SoulCore.Bytes.len);
             byte[] body = ev.get(ADDRESS, SoulNetwork.PacketEvent.body + SoulCore.Bytes.ptr)
@@ -205,12 +235,8 @@ final class ServerPackets {
                 replace(ev, out);
             }
         } catch (Throwable t) {
-            RepeatedErrors.log(SoulCore.log_level.ERROR, "A Bukkit network event failed", t);
-        } finally {
-            Ctx.set(previous);
-            Native.epoch++;
+            RepeatedErrors.log(SoulCore.LOG_LEVEL_ERROR, "A Bukkit network event failed", t);
         }
-        return SoulCore.status.OK;
     }
 
     static void replace(MemorySegment ev, byte[] body) throws Throwable {
@@ -230,8 +256,8 @@ final class ServerPackets {
         bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
         bytes.set(JAVA_LONG, SoulCore.Bytes.len, body.length);
         int status = (int) set.invokeExact(out.get(ADDRESS, SoulNetwork.PacketOut.state), bytes);
-        if (status != SoulCore.status.OK) {
-            Native.log(SoulCore.log_level.WARN, "The server refused a changed packet (status " + status + ")");
+        if (status != SoulCore.STATUS_OK) {
+            Native.log(SoulCore.LOG_LEVEL_WARN, "The server refused a changed packet (status " + status + ")");
         }
     }
 
@@ -262,80 +288,12 @@ final class ServerPackets {
         try {
             return (int) cached.handle.invokeExact(
                             out.get(ADDRESS, SoulNetwork.PacketOut.state),
-                            after ? SoulNetwork.packet_place.AFTER : SoulNetwork.packet_place.BEFORE,
+                            after ? SoulNetwork.PACKET_PLACE_AFTER : SoulNetwork.PACKET_PLACE_BEFORE,
                             bytes)
-                    == SoulCore.status.OK;
+                    == SoulCore.STATUS_OK;
         } catch (Throwable t) {
             return false;
         }
-    }
-
-    // ----- PlayerTrackEntityEvent
-
-    /**
-     * Paper's {@code PlayerTrackEntityEvent} from the entity spawn a player is sent: the player
-     * starts to see the entity. Cancelled, the player is not sent the spawn.
-     */
-    private static byte[] track(long connection, UUID uuid, String address, byte[] body) {
-        Player player = Bukkit.getPlayer(uuid);
-        if (player == null) {
-            return null;
-        }
-        Reader r = new Reader(body);
-        r.varInt();
-        int networkId = r.varInt();
-        UUID id = new UUID(r.u64(), r.u64());
-        org.bukkit.entity.Entity entity = Layer.server.getEntity(id);
-        if (entity == null) {
-            return null;
-        }
-        if (Events.listens(io.papermc.paper.event.player.PlayerTrackEntityEvent.class)
-                && !new io.papermc.paper.event.player.PlayerTrackEntityEvent(player, entity).callEvent()) {
-            return CANCEL;
-        }
-        if (recordTracked) {
-            Map<Integer, UUID> seen = TRACKED.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>());
-            if (seen.size() >= MAX_TRACKED) {
-                // Entities the client forgot without a removal (respawn, world change).
-                seen.clear();
-            }
-            seen.put(networkId, id);
-        }
-        return null;
-    }
-
-    // ----- PlayerUntrackEntityEvent
-
-    /** Whether a plugin refers to {@code PlayerUntrackEntityEvent}: the spawns sent are remembered. */
-    private static volatile boolean recordTracked;
-    /** Per player: the network ids of the entities it was sent → their UUIDs. */
-    private static final Map<UUID, Map<Integer, UUID>> TRACKED = new ConcurrentHashMap<>();
-
-    private static final int MAX_TRACKED = 1 << 16;
-
-    /** Paper's {@code PlayerUntrackEntityEvent} from the entity removals a player is sent. */
-    private static byte[] untrack(long connection, UUID uuid, String address, byte[] body) {
-        Player player = Bukkit.getPlayer(uuid);
-        Map<Integer, UUID> seen = TRACKED.get(uuid);
-        if (player == null || seen == null) {
-            return null;
-        }
-        Reader r = new Reader(body);
-        r.varInt();
-        int count = r.varInt();
-        for (int i = 0; i < count; i++) {
-            UUID id = seen.remove(r.varInt());
-            org.bukkit.entity.Entity entity = id == null ? null : Layer.server.getEntity(id);
-            if (entity != null) {
-                new io.papermc.paper.event.player.PlayerUntrackEntityEvent(player, entity).callEvent();
-            }
-        }
-        return null;
-    }
-
-    /** Forgets what a player who left was sent. */
-    static void forget(UUID player) {
-        TRACKED.remove(player);
     }
 
     // ----- PlayerCodeOfConductSendEvent
@@ -500,9 +458,8 @@ final class ServerPackets {
                         .<io.papermc.paper.command.brigadier.CommandSourceStack>literal(c)
                         .build());
             }
-            Bukkit.getPluginManager()
-                    .callEvent(new com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent<>(
-                            player, root, false));
+            Layer.server.pluginManager.fire(
+                    new com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent<>(player, root, false));
             Set<String> kept = new java.util.HashSet<>();
             root.getChildren().forEach(n -> kept.add(n.getName()));
             commands.retainAll(kept);
@@ -576,7 +533,10 @@ final class ServerPackets {
                 address(address.isEmpty() && hello != null ? hello.address() : address),
                 hello == null ? protocol : hello.protocol(),
                 hello == null ? null : InetSocketAddress.createUnresolved(hello.host(), hello.port()));
-        Ping ping = new Ping(client, motd, online, max, versionName, protocol, icon);
+        String contact = json.has("contact")
+                ? json.get("contact").getAsString()
+                : Bukkit.getServer().getContact();
+        Ping ping = new Ping(client, motd, online, max, versionName, protocol, icon, contact);
         if (players != null && players.has("sample")) {
             for (JsonElement e : players.getAsJsonArray("sample")) {
                 JsonObject p = e.getAsJsonObject();
@@ -615,10 +575,14 @@ final class ServerPackets {
         if (ping.getServerIcon() instanceof VServerIcon i && i.getData() != null) {
             out.addProperty("favicon", i.getData());
         }
+        if (ping.getContact() != null) {
+            out.addProperty("contact", ping.getContact());
+        }
         for (Map.Entry<String, JsonElement> e : json.entrySet()) {
             if (!out.has(e.getKey())
                     && !e.getKey().equals("players")
-                    && !e.getKey().equals("favicon")) {
+                    && !e.getKey().equals("favicon")
+                    && !e.getKey().equals("contact")) {
                 out.add(e.getKey(), e.getValue());
             }
         }
@@ -679,8 +643,9 @@ final class ServerPackets {
                 int max,
                 String version,
                 int protocol,
-                CachedServerIcon icon) {
-            super(client, motd, online, max, version, protocol, icon);
+                CachedServerIcon icon,
+                String contact) {
+            super(client, motd, online, max, version, protocol, icon, contact);
         }
 
         @Override
@@ -715,14 +680,6 @@ final class ServerPackets {
             return (u8() << 8) | u8();
         }
 
-        long u64() {
-            long value = 0;
-            for (int i = 0; i < 8; i++) {
-                value = (value << 8) | u8();
-            }
-            return value;
-        }
-
         int varInt() {
             int value = 0;
             for (int shift = 0; shift < 35; shift += 7) {
@@ -746,7 +703,17 @@ final class ServerPackets {
         }
     }
 
-    private static void writeVarInt(ByteArrayOutputStream out, int value) {
+    /** A packet body as the {@code Bytes} the server takes. */
+    static MemorySegment bytes(Native.Scratch s, byte[] body) {
+        MemorySegment data = s.alloc(Math.max(body.length, 1));
+        MemorySegment.copy(body, 0, data, JAVA_BYTE, 0, body.length);
+        MemorySegment bytes = s.alloc(SoulCore.Bytes.SIZE);
+        bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
+        bytes.set(JAVA_LONG, SoulCore.Bytes.len, body.length);
+        return bytes;
+    }
+
+    static void writeVarInt(ByteArrayOutputStream out, int value) {
         while ((value & ~0x7f) != 0) {
             out.write((value & 0x7f) | 0x80);
             value >>>= 7;

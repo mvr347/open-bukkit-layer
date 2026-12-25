@@ -71,7 +71,7 @@ final class VEntityGameActs {
     }
 
     static MemorySegment vec(Location l) {
-        MemorySegment rec = record(SoulCore.value_tag.VEC3);
+        MemorySegment rec = record(SoulCore.VALUE_TAG_VEC3);
         rec.set(JAVA_DOUBLE, SoulCore.Value.v + SoulCore.Vec3.x, l.getX());
         rec.set(JAVA_DOUBLE, SoulCore.Value.v + SoulCore.Vec3.y, l.getY());
         rec.set(JAVA_DOUBLE, SoulCore.Value.v + SoulCore.Vec3.z, l.getZ());
@@ -97,17 +97,17 @@ final class VEntityGameActs {
     public interface KFishHook extends FishHook {
         @Override
         default FishHook.HookState getState() {
-            return FishHook.HookState.values()[integer(this, SoulEntities.prop.HOOK_STATE, "FishHook.getState")];
+            return FishHook.HookState.values()[integer(this, SoulEntities.PROP_HOOK_STATE, "FishHook.getState")];
         }
 
         @Override
         default boolean isInOpenWater() {
-            return integer(this, SoulEntities.prop.HOOK_OPEN_WATER, "FishHook.isInOpenWater") != 0;
+            return integer(this, SoulEntities.PROP_HOOK_OPEN_WATER, "FishHook.isInOpenWater") != 0;
         }
 
         @Override
         default Entity getHookedEntity() {
-            MemorySegment v = value(this, SoulEntities.prop.HOOK_HOOKED, "FishHook.getHookedEntity");
+            MemorySegment v = value(this, SoulEntities.PROP_HOOK_HOOKED, "FishHook.getHookedEntity");
             UUID id = Native.uuid(v.asSlice(SoulCore.Value.uuid, SoulCore.Uuid.SIZE));
             return id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0
                     ? null
@@ -119,7 +119,7 @@ final class VEntityGameActs {
             if (entity != null && !entity.getWorld().equals(getWorld())) {
                 throw new IllegalArgumentException("Cannot hook an entity in another world");
             }
-            MemorySegment rec = record(SoulCore.value_tag.UUID);
+            MemorySegment rec = record(SoulCore.VALUE_TAG_UUID);
             if (entity != null) {
                 MemorySegment.copy(
                         Native.scratchKept().uuid(entity.getUniqueId()),
@@ -128,18 +128,18 @@ final class VEntityGameActs {
                         SoulCore.Value.uuid,
                         SoulCore.Uuid.SIZE);
             }
-            set(this, SoulEntities.prop.HOOK_HOOKED, rec, "FishHook.setHookedEntity");
+            set(this, SoulEntities.PROP_HOOK_HOOKED, rec, "FishHook.setHookedEntity");
         }
 
         @Override
         default boolean pullHookedEntity() {
             return VEntityActions.flag(
-                    this, SoulEntities.entity_action.HOOK_PULL, 0, null, "FishHook.pullHookedEntity");
+                    this, SoulEntities.ENTITY_ACTION_HOOK_PULL, 0, null, "FishHook.pullHookedEntity");
         }
 
         @Override
         default int getWaitTime() {
-            return integer(this, SoulEntities.prop.HOOK_LURE_TIME, "FishHook.getWaitTime");
+            return integer(this, SoulEntities.PROP_HOOK_LURE_TIME, "FishHook.getWaitTime");
         }
 
         @Override
@@ -147,12 +147,12 @@ final class VEntityGameActs {
             if (ticks < 0) {
                 throw new IllegalArgumentException("Wait time must be positive");
             }
-            setNumber(this, SoulEntities.prop.HOOK_LURE_TIME, ticks, "FishHook.setWaitTime");
+            setNumber(this, SoulEntities.PROP_HOOK_LURE_TIME, ticks, "FishHook.setWaitTime");
         }
 
         @Override
         default int getTimeUntilBite() {
-            return integer(this, SoulEntities.prop.HOOK_BITE_TIME, "FishHook.getTimeUntilBite");
+            return integer(this, SoulEntities.PROP_HOOK_BITE_TIME, "FishHook.getTimeUntilBite");
         }
 
         @Override
@@ -160,7 +160,7 @@ final class VEntityGameActs {
             if (ticks <= 0) {
                 throw new IllegalArgumentException("ticks must be positive");
             }
-            setNumber(this, SoulEntities.prop.HOOK_BITE_TIME, ticks, "FishHook.setTimeUntilBite");
+            setNumber(this, SoulEntities.PROP_HOOK_BITE_TIME, ticks, "FishHook.setTimeUntilBite");
         }
     }
 
@@ -168,8 +168,8 @@ final class VEntityGameActs {
     public interface KEnderSignalActs extends EnderSignal {
         @Override
         default Location getTargetLocation() {
-            MemorySegment v = value(this, SoulEntities.prop.EYE_TARGET, "EnderSignal.getTargetLocation");
-            return v.get(JAVA_INT, SoulCore.Value.tag) == SoulCore.value_tag.VEC3 ? location(getWorld(), v) : null;
+            MemorySegment v = value(this, SoulEntities.PROP_EYE_TARGET, "EnderSignal.getTargetLocation");
+            return v.get(JAVA_INT, SoulCore.Value.tag) == SoulCore.VALUE_TAG_VEC3 ? location(getWorld(), v) : null;
         }
 
         @Override
@@ -181,28 +181,28 @@ final class VEntityGameActs {
         @Override
         default void setTargetLocation(Location location, boolean update) {
             sameWorld(this, location, "Cannot target EnderSignal across worlds");
-            int prop = update ? SoulEntities.prop.EYE_SIGNAL_TO : SoulEntities.prop.EYE_TARGET;
+            int prop = update ? SoulEntities.PROP_EYE_SIGNAL_TO : SoulEntities.PROP_EYE_TARGET;
             set(this, prop, vec(location), "EnderSignal.setTargetLocation");
         }
 
         @Override
         default boolean getDropItem() {
-            return integer(this, SoulEntities.prop.EYE_DROP, "EnderSignal.getDropItem") != 0;
+            return integer(this, SoulEntities.PROP_EYE_DROP, "EnderSignal.getDropItem") != 0;
         }
 
         @Override
         default void setDropItem(boolean drop) {
-            setNumber(this, SoulEntities.prop.EYE_DROP, drop ? 1 : 0, "EnderSignal.setDropItem");
+            setNumber(this, SoulEntities.PROP_EYE_DROP, drop ? 1 : 0, "EnderSignal.setDropItem");
         }
 
         @Override
         default int getDespawnTimer() {
-            return integer(this, SoulEntities.prop.EYE_LIFE, "EnderSignal.getDespawnTimer");
+            return integer(this, SoulEntities.PROP_EYE_LIFE, "EnderSignal.getDespawnTimer");
         }
 
         @Override
         default void setDespawnTimer(int timer) {
-            setNumber(this, SoulEntities.prop.EYE_LIFE, timer, "EnderSignal.setDespawnTimer");
+            setNumber(this, SoulEntities.PROP_EYE_LIFE, timer, "EnderSignal.setDespawnTimer");
         }
     }
 
@@ -210,7 +210,7 @@ final class VEntityGameActs {
     public interface KBoatStatus extends org.bukkit.entity.Boat {
         @Override
         default org.bukkit.entity.Boat.Status getStatus() {
-            int status = integer(this, SoulEntities.prop.BOAT_STATUS, "Boat.getStatus");
+            int status = integer(this, SoulEntities.PROP_BOAT_STATUS, "Boat.getStatus");
             org.bukkit.entity.Boat.Status[] all = org.bukkit.entity.Boat.Status.values();
             return status >= 0 && status + 1 < all.length
                     ? all[status + 1]
@@ -233,6 +233,8 @@ final class VEntityGameActs {
     /** A part of an ender dragon ({@code EnderDragonPart}): where it is, the rest is its dragon's. */
     public abstract static class VDragonPart implements org.bukkit.entity.EnderDragonPart {
         private static final MethodHandle NEW = Impl.constructor(VDragonPart.class, EnderDragon.class, int.class);
+
+        private static final org.bukkit.entity.Entity.Spigot SPIGOT = new org.bukkit.entity.Entity.Spigot();
 
         private final EnderDragon parent;
         private final int index;
@@ -258,7 +260,7 @@ final class VEntityGameActs {
         @Override
         public Location getLocation() {
             MemorySegment v = VEntityActions.act(
-                    parent, SoulEntities.entity_action.DRAGON_PART, index, null, null, "EnderDragonPart.getLocation");
+                    parent, SoulEntities.ENTITY_ACTION_DRAGON_PART, index, null, null, "EnderDragonPart.getLocation");
             return location(parent.getWorld(), v);
         }
 
@@ -307,6 +309,11 @@ final class VEntityGameActs {
         @Override
         public org.bukkit.Server getServer() {
             return parent.getServer();
+        }
+
+        @Override
+        public org.bukkit.entity.Entity.Spigot spigot() {
+            return SPIGOT;
         }
 
         @Override

@@ -25,11 +25,10 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     static final MethodHandle NEW = Impl.constructor(VWorld.class, long.class, String.class, String.class);
 
     private final String name;
-    /** Its UUID once {@link WorldUids} kept one for its key; null until then. */
-    private volatile UUID uid;
+    private final UUID uid;
 
-    /** The type it was created with in this run (createWorld); NORMAL otherwise. */
-    org.bukkit.WorldType worldType = org.bukkit.WorldType.NORMAL;
+    /** Whether it was created with the type FLAT in this run (createWorld); for servers before worlds 1.21. */
+    boolean createdFlat;
     /** Whether it was created with structures in this run (createWorld); true otherwise. */
     boolean structures = true;
     /**
@@ -49,30 +48,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     protected VWorld(long handle, String key, String name) {
         super(handle, key);
         this.name = name;
-        resolveUid();
-    }
-
-    /**
-     * Its UUID from {@link WorldUids}: kept once the server said where the world lies, so it is
-     * the same for the whole run (a plugin that keeps it finds the world with
-     * {@code Server.getWorld(UUID)}). Never throws: {@code getWorld(UUID)} asks every world.
-     */
-    private UUID resolveUid() {
-        UUID u = uid;
-        if (u != null) {
-            return u;
-        }
-        WorldApi.Info info;
-        try {
-            info = WorldApi.infoOf(handle);
-        } catch (RuntimeException | LinkageError e) {
-            info = null; // no server (self test), or the world is gone: the derived UUID, not kept
-        }
-        u = WorldUids.of(key, info);
-        if (WorldUids.known(key) != null) {
-            uid = u;
-        }
-        return u;
+        this.uid = WorldApi.uid(handle, key);
     }
 
     /**
@@ -107,9 +83,19 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         return key;
     }
 
+    /**
+     * As Paper: FLAT for a normal world with the flat generator, whoever created it, NORMAL for every
+     * other one (also amplified and large biomes, the Nether, the End and data pack dimensions).
+     */
     @Override
     public org.bukkit.WorldType getWorldType() {
-        return worldType;
+        if (getEnvironment() != Environment.NORMAL) {
+            return org.bukkit.WorldType.NORMAL;
+        }
+        boolean flat = SoulWorlds.hostMinor() < 21
+                ? createdFlat
+                : (WorldApi.info(id).flags() & SoulWorlds.WORLD_FLAG_FLAT) != 0;
+        return flat ? org.bukkit.WorldType.FLAT : org.bukkit.WorldType.NORMAL;
     }
 
     @Override
@@ -119,13 +105,21 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public Location getSpawnLocation() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(id, this::getSpawnLocation);
         MemorySegment out = Native.scratch().alloc(SoulCore.Location.SIZE);
         Ctx.check(SoulWorlds.spawn(Ctx.current(), nativeWorld(), out), "World.getSpawnLocation");
         Location at = Events.location(out, 0);
         at.checkFinite();
         at.setWorld(this);
+        lastSpawn = at.clone();
         return at;
+    }
+
+    /** The spawn as {@link #getSpawnLocation} last read it, null before. */
+    private volatile Location lastSpawn;
+
+    Location lastSpawn() {
+        Location at = lastSpawn;
+        return at == null ? null : at.clone();
     }
 
     @Override
@@ -136,7 +130,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         Native.scratch();
         MemorySegment at = WorldApi.location(id, location);
         try {
-            if (SoulWorlds.set_spawn(Ctx.current(), nativeWorld(), at) != SoulCore.status.OK) {
+            if (SoulWorlds.set_spawn(Ctx.current(), nativeWorld(), at) != SoulCore.STATUS_OK) {
                 return false;
             }
         } catch (UnsupportedOperationException e) {
@@ -178,7 +172,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public UUID getUID() {
-        return resolveUid();
+        return uid;
     }
 
     @Override
@@ -189,11 +183,28 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
                 case "minecraft:overworld" -> Environment.NORMAL;
                 case "minecraft:the_nether" -> Environment.NETHER;
                 case "minecraft:the_end" -> Environment.THE_END;
-                default -> hostEnvironment();
+                default -> addedEnvironment(WorldApi.info(id));
             };
             environment = e;
         }
         return e;
+    }
+
+    /**
+     * Paper's environment of a world besides Vanilla's three: a data pack's dimension is CUSTOM
+     * whatever its dimension type, an extra world has that of its type.
+     */
+    static Environment addedEnvironment(WorldApi.Info info) {
+        return (info.flags() & SoulWorlds.WORLD_FLAG_EXTRA) == 0 ? Environment.CUSTOM : typeEnvironment(info);
+    }
+
+    /**
+     * The environment whose dimension type the world has, for what Paper reads from the type or the
+     * generator: that of the type for a data pack's dimension.
+     */
+    Environment typeEnvironment() {
+        Environment e = getEnvironment();
+        return e == Environment.CUSTOM ? typeEnvironment(WorldApi.info(id)) : e;
     }
 
     private Environment environment;
@@ -222,14 +233,13 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         return info.dimensionType();
     }
 
-    /** The environment of an extra world as the server reports it. */
-    private Environment hostEnvironment() {
-        WorldApi.Info info = WorldApi.info(id);
+    /** The environment of a world's dimension type as the server reports it. */
+    private static Environment typeEnvironment(WorldApi.Info info) {
         return switch (info.environment()) {
-            case SoulWorlds.environment.NETHER -> Environment.NETHER;
-            case SoulWorlds.environment.THE_END -> Environment.THE_END;
-            case SoulWorlds.environment.CUSTOM -> Environment.CUSTOM;
-            case SoulWorlds.environment.NORMAL -> Environment.NORMAL;
+            case SoulWorlds.ENVIRONMENT_NETHER -> Environment.NETHER;
+            case SoulWorlds.ENVIRONMENT_THE_END -> Environment.THE_END;
+            case SoulWorlds.ENVIRONMENT_CUSTOM -> Environment.CUSTOM;
+            case SoulWorlds.ENVIRONMENT_NORMAL -> Environment.NORMAL;
             default -> throw new IllegalStateException("Unknown world environment");
         };
     }
@@ -248,7 +258,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     @Override
     public org.bukkit.Chunk getChunkAt(int x, int z) {
         org.bukkit.Chunk chunk = VChunk.create(this, x, z);
-        if (!chunk.isLoaded() && !chunk.load()) throw new IllegalStateException("Cannot load chunk " + x + ", " + z);
+        // Paper loads it from any thread, unlike `loadChunk`.
+        if (!chunk.isLoaded() && !(NativeAccess.loadChunk(id, x, z) && chunk.isLoaded()))
+            throw new IllegalStateException("Cannot load chunk " + x + ", " + z);
         return chunk;
     }
 
@@ -265,10 +277,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public boolean isChunkLoaded(int x, int z) {
-        if (Layer.server != null && Layer.server.stopping) {
-            return false;
-        }
-        return VChunk.state(this, x, z) != SoulChunks.chunk_state.UNLOADED;
+        return VChunk.state(this, x, z) != SoulChunks.CHUNK_STATE_UNLOADED;
     }
 
     @Override
@@ -290,9 +299,6 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     /** Whether a chunk is force-loaded ({@code /forceload}). */
     @Override
     public boolean isChunkForceLoaded(int x, int z) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(id, () -> isChunkForceLoaded(x, z));
-        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulChunks.is_force_loaded(Ctx.current(), nativeWorld(), x, z, out), "World.isChunkForceLoaded");
@@ -323,6 +329,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
      */
     @Override
     public boolean unloadChunk(int x, int z, boolean save) {
+        PaperRefusals.CHUNK_UNLOAD.check();
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulChunks.unload(Ctx.current(), nativeWorld(), x, z, save ? 1 : 0, out), "World.unloadChunk");
@@ -349,7 +356,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     /** Grows Vanilla's tree of {@code type} at {@code location} as a sapling would (it needs soil and room). */
     @Override
     public boolean generateTree(Location location, org.bukkit.TreeType type) {
-        return !Trees.place(this, location, null, type, false).isEmpty();
+        return Trees.grow(this, location, null, type);
     }
 
     @Override
@@ -360,7 +367,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     /** The tree with a random seeded from {@code random} (Paper draws from it directly: the trees differ). */
     @Override
     public boolean generateTree(Location location, java.util.Random random, org.bukkit.TreeType type) {
-        return !Trees.place(this, location, random, type, false).isEmpty();
+        return Trees.grow(this, location, random, type);
     }
 
     @Override
@@ -458,7 +465,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public int getLogicalHeight() {
-        return getEnvironment() == Environment.NETHER ? 128 : getMaxHeight() - getMinHeight();
+        return typeEnvironment() == Environment.NETHER ? 128 : getMaxHeight() - getMinHeight();
     }
 
     @Override
@@ -475,27 +482,26 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     public List<Player> getPlayers() {
         List<Player> out = new ArrayList<>();
         for (VPlayer p : Layer.server.joinOrder) {
-            if (!p.leaving && p.isOnline() && p.worldId() == id) {
+            // as Paper, the quit listeners still find the leaving player in its world
+            if (p.isValid() && p.worldId() == id) {
                 out.add(p);
             }
         }
+        // as Paper: in the order the players entered this world
+        out.sort(java.util.Comparator.comparingLong(p -> ((VPlayer) p).arrival));
         return out;
     }
 
     @Override
     public Collection<Entity> getNearbyEntities(Location location, double x, double y, double z) {
+        PaperRefusals.NEARBY_ENTITIES.check();
         if (location == null || !equals(location.getWorld())) {
             throw new IllegalArgumentException("Location is from different world");
         }
+        // as Paper: the box of the API, whose corners must be finite (IllegalArgumentException)
+        org.bukkit.util.BoundingBox box = org.bukkit.util.BoundingBox.of(location, x, y, z);
         List<Entity> result = new ArrayList<>();
-        inBox(
-                location.getX() - x,
-                location.getY() - y,
-                location.getZ() - z,
-                location.getX() + x,
-                location.getY() + y,
-                location.getZ() + z,
-                result::add);
+        inBox(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ(), result::add);
         return result;
     }
 
@@ -519,6 +525,15 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     @Override
     public Collection<Entity> getNearbyEntities(
             org.bukkit.util.BoundingBox box, java.util.function.Predicate<? super Entity> filter) {
+        PaperRefusals.NEARBY_ENTITIES.check();
+        return entitiesIn(box, filter);
+    }
+
+    /**
+     * The entities in a box that pass {@code filter} (null: all), for the layer's own searches
+     * that Paper answers from any thread (a chunk's entities, a structure's, a leash knot).
+     */
+    List<Entity> entitiesIn(org.bukkit.util.BoundingBox box, java.util.function.Predicate<? super Entity> filter) {
         List<Entity> result = new ArrayList<>();
         inBox(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ(), e -> {
             if (filter == null || filter.test(e)) {
@@ -552,9 +567,6 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     /** Vanilla's {@code skyDarken}: how much the time of day and the weather darken sky light (0 to 11). */
     int skyDarken() {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(id, this::skyDarken);
-        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulWorlds.sky_darken(Ctx.current(), nativeWorld(), out), "World sky darkness");
@@ -575,6 +587,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public void setFullTime(long time) {
+        PaperRefusals.syncEvent("TimeSkipEvent");
         if (Events.listens(org.bukkit.event.world.TimeSkipEvent.class)) {
             // Paper: a plugin's time change is a time skip (CUSTOM) listeners may change or cancel.
             long now = getFullTime();
@@ -591,7 +604,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         Native.scratch();
         int status = SoulWorlds.set_time(Native.plugin, nativeWorld(), time);
         // A dimension without a clock (the Nether, the End) has no time to set: Paper ignores it.
-        if (status != SoulCore.status.NOT_FOUND) {
+        if (status != SoulCore.STATUS_NOT_FOUND) {
             Ctx.check(status, "World.setFullTime");
         }
     }
@@ -612,7 +625,23 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
      */
     @Override
     public List<Entity> getEntities() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(id, this::getEntities);
+        PaperRefusals.ENTITIES.check();
+        return allEntities();
+    }
+
+    /** The world's entities without Paper's off-main refusal, for the calls Paper answers from any thread. */
+    List<Entity> allEntities() {
+        if (NativeBatch.entityQueries()) {
+            // one call for the world's entities (entities 1.21)
+            List<Found> all = foundInto(
+                    (s, items, count) ->
+                            SoulEntities.all_into(Ctx.current(), s.world(handle), SoulCore.KEY_NONE, items, count),
+                    ALL_ROOM,
+                    "getEntities");
+            List<Entity> out = new ArrayList<>(all.size());
+            deliver(all, out::add);
+            return out;
+        }
         java.util.Map<UUID, Entity> found = new java.util.LinkedHashMap<>();
         java.util.Set<Long> areas = new java.util.LinkedHashSet<>();
         int chunkShift = AREA_SHIFT - 4;
@@ -623,6 +652,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             areas.add(((long) ax << 32) | (az & 0xFFFFFFFFL));
         }
         double side = 1 << AREA_SHIFT;
+        long since = Native.epoch;
         for (long area : areas) {
             double x0 = (double) ((int) (area >> 32)) * side;
             double z0 = (double) ((int) area) * side;
@@ -634,6 +664,10 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
                     getMaxHeight(),
                     z0 + side,
                     e -> found.putIfAbsent(e.getUniqueId(), e));
+        }
+        // The areas' queries only read: the positions of the earlier ones still hold.
+        for (Entity e : found.values()) {
+            if (e instanceof VEntityBase v) v.stillHolds(since);
         }
         return new ArrayList<>(found.values());
     }
@@ -689,24 +723,15 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             double y1,
             double z1,
             java.util.function.Consumer<Entity> sink) {
-        if (Ctx.asyncTask()) {
-            List<Entity> matches = Layer.server.scheduler.onWorldAndWait(id, () -> {
-                List<Entity> out = new ArrayList<>();
-                inBox(x0, y0, z0, x1, y1, z1, out::add);
-                return out;
-            });
-            matches.forEach(sink);
-            return;
-        }
         if (!(x0 <= x1 && y0 <= y1 && z0 <= z1)) {
             return;
         }
-        double side = SoulEntities.entity_limits.MAX_BOX_SIDE;
+        double side = SoulEntities.ENTITY_LIMITS_MAX_BOX_SIDE;
         if (x1 - x0 > side || y1 - y0 > side || z1 - z0 > side) {
             if (getMaxHeight() - getMinHeight() > side) {
                 throw new IllegalStateException("World exceeds the entity query height");
             }
-            for (Entity e : getEntities()) {
+            for (Entity e : allEntities()) {
                 Location at = e.getLocation();
                 if (at.getX() >= x0
                         && at.getX() <= x1
@@ -719,44 +744,107 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             }
             return;
         }
+        if (NativeBatch.entityQueries()) {
+            deliver(
+                    foundInto(
+                            (s, items, count) -> SoulEntities.in_box_into(
+                                    Ctx.current(),
+                                    s.world(handle),
+                                    WorldApi.aabb(x0, y0, z0, x1, y1, z1),
+                                    SoulCore.KEY_NONE,
+                                    items,
+                                    count),
+                            BOX_ROOM,
+                            "getNearbyEntities"),
+                    sink);
+            return;
+        }
         Native.scratch();
         MemorySegment area = WorldApi.aabb(x0, y0, z0, x1, y1, z1);
         MemorySegment world = nativeWorld();
-        List<UUID> found = new ArrayList<>();
-        List<Integer> kinds = new ArrayList<>();
-        // x, y, z, yaw and pitch of each found entity
-        List<double[]> at = new ArrayList<>();
+        List<Found> found = new ArrayList<>();
         Ctx.check(
                 Native.forEach(
-                        each -> SoulEntities.in_box(Ctx.current(), world, area, SoulCore.key.NONE, each), item -> {
-                            found.add(Native.uuid(item.asSlice(SoulEntities.EntityInfo.uuid, SoulCore.Uuid.SIZE)));
-                            kinds.add(item.get(JAVA_INT, SoulEntities.EntityInfo.kind));
+                        each -> SoulEntities.in_box(Ctx.current(), world, area, SoulCore.KEY_NONE, each), item -> {
                             long pos = SoulEntities.EntityInfo.pos;
-                            at.add(new double[] {
-                                item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.x),
-                                item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.y),
-                                item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.z),
-                                item.get(JAVA_FLOAT, SoulEntities.EntityInfo.yaw),
-                                item.get(JAVA_FLOAT, SoulEntities.EntityInfo.pitch)
-                            });
+                            found.add(new Found(
+                                    Native.uuid(item.asSlice(SoulEntities.EntityInfo.uuid, SoulCore.Uuid.SIZE)),
+                                    item.get(JAVA_INT, SoulEntities.EntityInfo.kind),
+                                    item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.x),
+                                    item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.y),
+                                    item.get(JAVA_DOUBLE, pos + SoulCore.Vec3.z),
+                                    item.get(JAVA_FLOAT, SoulEntities.EntityInfo.yaw),
+                                    item.get(JAVA_FLOAT, SoulEntities.EntityInfo.pitch)));
                         }),
                 "getNearbyEntities");
+        deliver(found, sink);
+    }
+
+    /** An entity query of entities 1.21 that writes into {@code items} and the number found into {@code count}. */
+    private interface Into {
+        int call(Native.Scratch s, MemorySegment items, MemorySegment count);
+    }
+
+    /** Room for as many entities as the last query of its kind found, so most queries take one call. */
+    private static final int[] ALL_ROOM = {64}, BOX_ROOM = {64};
+
+    /** The entities a query writes into a buffer; asks again when they did not fit. */
+    private static List<Found> foundInto(Into query, int[] last, String what) {
+        int room = last[0];
+        while (true) {
+            var s = Native.scratch();
+            long size = SoulEntities.EntityInfo.SIZE;
+            MemorySegment buffer = s.alloc(room * size);
+            MemorySegment count = s.alloc(4);
+            Ctx.check(query.call(s, s.items(buffer, room), count), what);
+            int n = count.get(JAVA_INT, 0);
+            if (n > room) {
+                room = n;
+                last[0] = n;
+                continue;
+            }
+            List<Found> found = new ArrayList<>(n);
+            for (long at = 0, end = n * size; at < end; at += size) {
+                long pos = at + SoulEntities.EntityInfo.pos;
+                long uuid = at + SoulEntities.EntityInfo.uuid;
+                found.add(new Found(
+                        new UUID(
+                                buffer.get(JAVA_LONG, uuid + SoulCore.Uuid.hi),
+                                buffer.get(JAVA_LONG, uuid + SoulCore.Uuid.lo)),
+                        buffer.get(JAVA_INT, at + SoulEntities.EntityInfo.kind),
+                        buffer.get(JAVA_DOUBLE, pos + SoulCore.Vec3.x),
+                        buffer.get(JAVA_DOUBLE, pos + SoulCore.Vec3.y),
+                        buffer.get(JAVA_DOUBLE, pos + SoulCore.Vec3.z),
+                        buffer.get(JAVA_FLOAT, at + SoulEntities.EntityInfo.yaw),
+                        buffer.get(JAVA_FLOAT, at + SoulEntities.EntityInfo.pitch)));
+            }
+            return found;
+        }
+    }
+
+    /** The entities a query found, typed and placed, to {@code sink}. */
+    private void deliver(List<Found> found, java.util.function.Consumer<Entity> sink) {
         // The positions hold for the read epoch after the call (it read them as the call ended):
         // the entities' getLocation and isValid answer from them until the epoch moves on.
         boolean mine = Ctx.mine();
-        for (int i = 0; i < found.size(); i++) {
-            UUID uuid = found.get(i);
-            VPlayer player = Layer.server.players.get(uuid);
+        // Few entities: plugins keep some of them. Of many, those they read more of are watched then.
+        boolean watch = found.size() <= 32;
+        for (Found f : found) {
+            if (VEntityBase.hidden(f.uuid)) continue;
+            VPlayer player = Layer.server.players.get(f.uuid);
             // Typed (an item is an Item), so plugins' instanceof checks work.
-            if (kinds.get(i) == SoulCore.key.NONE) throw new IllegalStateException("Missing entity type");
-            Entity e = player != null ? player : VEntity.create(this, uuid, VEntity.typeOfKind(kinds.get(i)));
+            if (f.kind == SoulCore.KEY_NONE) throw new IllegalStateException("Missing entity type");
+            Entity e = player != null ? player : VEntity.create(this, f.uuid, VEntity.typeOfKind(f.kind));
             if (mine && e instanceof VEntityBase v) {
-                double[] a = at.get(i);
-                v.remember(this, a[0], a[1], a[2], (float) a[3], (float) a[4]);
+                v.remember(this, f.x, f.y, f.z, f.yaw, f.pitch);
             }
+            if (watch) Facades.watch(e);
             sink.accept(e);
         }
     }
+
+    /** An entity a box query found, with where it is. */
+    private record Found(UUID uuid, int kind, double x, double y, double z, float yaw, float pitch) {}
 
     @Override
     public org.bukkit.NamespacedKey getKey() {
@@ -805,6 +893,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     @Override
     public void setDifficulty(org.bukkit.Difficulty value) {
         requireDifficulty();
+        PaperRefusals.syncEvent("WorldDifficultyChangeEvent");
         NativeProps.setWorld(this, DIFFICULTY, () -> NativeProps.integer(value.ordinal()), "World.setDifficulty");
     }
 
@@ -813,9 +902,11 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     public String[] getGameRules() {
         List<String> names = new java.util.ArrayList<>();
         for (org.bukkit.GameRule<?> rule : org.bukkit.Registry.GAME_RULE) {
-            String feature = RULE_FEATURES.get(rule.getName());
+            // As Paper (Vanilla's GameRule.id): without the namespace minecraft, unlike GameRule.getName.
+            String name = rule.getKey().asMinimalString();
+            String feature = RULE_FEATURES.get(name);
             if (feature == null || hasFeature(feature)) {
-                names.add(rule.getName());
+                names.add(name);
             }
         }
         return names.toArray(String[]::new);
@@ -837,7 +928,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     /** Vanilla's coordinate scale of the world's dimension type (8 for the Nether). */
     @Override
     public double getCoordinateScale() {
-        return getEnvironment() == Environment.NETHER ? 8.0 : 1.0;
+        return typeEnvironment() == Environment.NETHER ? 8.0 : 1.0;
     }
 
     /** PvP is the server's game rule {@code pvp}. */
@@ -848,6 +939,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public void setPVP(boolean pvp) {
+        PaperRefusals.syncEvent("PaperWorldGameRuleChangeEvent");
         String value = Boolean.toString(pvp);
         // As Paper: the change of the pvp rule fires its event (without a sender).
         org.bukkit.GameRule<?> rule = Events.listens(io.papermc.paper.event.world.WorldGameRuleChangeEvent.class)
@@ -872,7 +964,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public int getSeaLevel() {
-        return switch (getEnvironment()) {
+        return switch (typeEnvironment()) {
             case NETHER -> 32;
             case THE_END -> 0;
             default -> 63;
@@ -881,7 +973,12 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public Entity getEntity(UUID uuid) {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(VScheduler.GLOBAL, () -> getEntity(uuid));
+        PaperRefusals.ENTITIES.check();
+        return VEntityBase.hidden(uuid) ? null : known(uuid);
+    }
+
+    /** {@link #getEntity}, also one the server adds only after the running event. */
+    Entity known(UUID uuid) {
         VPlayer player = Layer.server.players.get(uuid);
         if (player != null && !player.leaving) {
             return player.getWorld() == this ? player : null;
@@ -891,18 +988,64 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         MemorySegment at = s.alloc(SoulCore.Location.SIZE);
         MemorySegment kind = s.alloc(4);
         int status = SoulEntities.location(Ctx.current(), entity, at);
-        if (status == SoulCore.status.NOT_FOUND) return null;
+        if (status == SoulCore.STATUS_NOT_FOUND) return null;
+        if (status == SoulCore.STATUS_WRONG_OWNER && NativeBatch.entityQueries()) {
+            // The core looks for the entity in every world, and one it cannot reach now refuses
+            // (an unknown UUID in an event, such as a sit plugin's new seat): Paper looks only
+            // in this world.
+            return heldHere(uuid);
+        }
         Ctx.check(status, "World.getEntity location");
         if (Native.handle(at, SoulCore.Location.world) != handle) return null;
         Ctx.check(SoulEntities.kind(Ctx.current(), entity, kind), "World.getEntity type");
         String name = Api.keyName(kind.get(JAVA_INT, 0));
         if (name == null) throw new IllegalStateException("World.getEntity: unknown entity type");
-        return VEntity.create(this, uuid, VEntity.typeOf(name));
+        return Facades.watch(VEntity.create(this, uuid, VEntity.typeOf(name)));
+    }
+
+    /**
+     * The entity with this network id, null if this world has none: from any thread, as Paper's
+     * lookup ({@code EntityLookup.get(int)}) answers a packet listener on a network thread.
+     */
+    Entity known(int networkId) {
+        for (VPlayer player : Layer.server.players.values()) {
+            if (player.getEntityId() == networkId) return player.getWorld() == this ? player : null;
+        }
+        if (SoulEntities.hostMinor() < 31) {
+            for (Entity e : allEntities()) {
+                if (e.getEntityId() == networkId) return e;
+            }
+            return null;
+        }
+        var s = Native.scratch();
+        MemorySegment uuid = s.alloc(SoulCore.Uuid.SIZE);
+        int status = SoulEntities.by_network_id(Ctx.current(), s.world(handle), networkId, uuid);
+        if (status == SoulCore.STATUS_NOT_FOUND) return null;
+        Ctx.check(status, "World.getEntity network id");
+        UUID id = Native.uuid(uuid);
+        return VEntityBase.hidden(id) ? null : known(id);
+    }
+
+    /** The entity with this UUID among this world's entities, null if it has none. */
+    private Entity heldHere(UUID uuid) {
+        List<Found> all = foundInto(
+                (s, items, count) ->
+                        SoulEntities.all_into(Ctx.current(), s.world(handle), SoulCore.KEY_NONE, items, count),
+                ALL_ROOM,
+                "World.getEntity");
+        for (Found f : all) {
+            if (f.uuid.equals(uuid)) {
+                List<Entity> one = new ArrayList<>(1);
+                deliver(List.of(f), one::add);
+                return one.isEmpty() ? null : one.get(0);
+            }
+        }
+        return null;
     }
 
     @Override
     public int getEntityCount() {
-        return getEntities().size();
+        return allEntities().size();
     }
 
     @Override
@@ -912,8 +1055,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public void save(boolean flush) {
-        if (!Ctx.mine() || Layer.server.world(id) != this) {
-            throw new IllegalStateException("World.save requires a loaded world and an exclusive callback");
+        PaperRefusals.WORLD_SAVE.check();
+        if (Layer.server.world(id) != this) {
+            throw new IllegalStateException("World.save requires a loaded world");
         }
         if (SoulWorlds.hostMinor() < 19) throw new UnsupportedOperationException("World.save requires worlds 1.19");
         Ctx.check(SoulWorlds.save_now(Ctx.current(), Native.scratch().world(handle), flush ? 1 : 0), "World.save");
@@ -926,13 +1070,13 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     @Override
     public boolean getAllowAnimals() {
-        return (spawnFlags() & SoulWorlds.spawn_flag.ANIMALS) != 0;
+        return (spawnFlags() & SoulWorlds.SPAWN_FLAG_ANIMALS) != 0;
     }
 
     @Override
     public boolean getAllowMonsters() {
         // the spawn_monsters game rule (server.properties' spawn-monsters before) turns them off too
-        return (spawnFlags() & SoulWorlds.spawn_flag.MONSTERS) != 0 && booleanRule("spawn_monsters");
+        return (spawnFlags() & SoulWorlds.SPAWN_FLAG_MONSTERS) != 0 && booleanRule("spawn_monsters");
     }
 
     @Override
@@ -993,9 +1137,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     /** Paper's range of the distances. */
     private static void checkDistance(int distance, String what) {
-        if (distance < SoulWorlds.distance_limits.MIN || distance > SoulWorlds.distance_limits.MAX) {
+        if (distance < SoulWorlds.DISTANCE_LIMITS_MIN || distance > SoulWorlds.DISTANCE_LIMITS_MAX) {
             throw new IllegalArgumentException(what + " distance " + distance + " is out of range of "
-                    + SoulWorlds.distance_limits.MIN + " to " + SoulWorlds.distance_limits.MAX);
+                    + SoulWorlds.DISTANCE_LIMITS_MIN + " to " + SoulWorlds.DISTANCE_LIMITS_MAX);
         }
     }
 
@@ -1022,10 +1166,6 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
      */
     @Override
     public int getHighestBlockYAt(int x, int z) {
-        if (Ctx.asyncTask()) {
-            // a plugin's async task: one read on the world instead of one per block
-            return Layer.server.scheduler.onWorldAndWait(id, () -> getHighestBlockYAt(x, z));
-        }
         int height = NativeBatch.height(this, x, z, NativeBatch.MOTION_BLOCKING);
         if (height != Integer.MIN_VALUE) {
             return height - 1;
@@ -1075,6 +1215,39 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     }
 
     @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound) {
+        PaperRefusals.PLAY_SOUND.check();
+        for (Player p : getPlayers()) p.playSound(sound);
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
+        PaperRefusals.PLAY_SOUND.check();
+        if (emitter instanceof Entity entity) {
+            Location at = entity.getLocation();
+            playSound(sound, at.getX(), at.getY(), at.getZ());
+        } else {
+            playSound(sound);
+        }
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
+        PaperRefusals.PLAY_SOUND.check();
+        sound(
+                sound.name().asString(),
+                sound.source().ordinal(),
+                x,
+                y,
+                z,
+                sound.volume(),
+                sound.pitch(),
+                sound.seed()
+                        .orElseGet(() ->
+                                java.util.concurrent.ThreadLocalRandom.current().nextLong()));
+    }
+
+    @Override
     public void playSound(
             Location location,
             org.bukkit.Sound sound,
@@ -1082,6 +1255,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             float volume,
             float pitch,
             long seed) {
+        PaperRefusals.PLAY_SOUND.check();
         if (location != null && sound != null) {
             sound(
                     VPlayer.soundKey(sound),
@@ -1110,6 +1284,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     @Override
     public void playSound(
             Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+        PaperRefusals.PLAY_SOUND.check();
         if (location != null && sound != null) {
             sound(
                     IdentifierException.check(sound),
@@ -1143,23 +1318,27 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             float volume,
             float pitch,
             long seed) {
+        PaperRefusals.PLAY_SOUND.check();
         playSound(entity.getLocation(), sound, category, volume, pitch, seed);
     }
 
     @Override
     public void playSound(
             Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        PaperRefusals.PLAY_SOUND.check();
         playSound(entity.getLocation(), sound, category, volume, pitch);
     }
 
     @Override
     public void playSound(
             Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+        PaperRefusals.PLAY_SOUND.check();
         playSound(entity.getLocation(), sound, category, volume, pitch, seed);
     }
 
     @Override
     public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        PaperRefusals.PLAY_SOUND.check();
         playSound(entity.getLocation(), sound, category, volume, pitch);
     }
 
@@ -1245,6 +1424,8 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             T data,
             boolean force,
             org.bukkit.Particle.RandomizationType randomization) {
+        // With data Paper asks the particle for its type first (a NullPointerException).
+        if (particle == null && data == null) throw new IllegalArgumentException("particle cannot be null");
         VParticles.checkRandomization(randomization);
         VParticles.spawn(
                 this, particle, receivers, source, x, y, z, count, offsetX, offsetY, offsetZ, extra, data, force);

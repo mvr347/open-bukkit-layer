@@ -63,7 +63,7 @@ final class Generators {
     static void register() {
         if (!SoulSlots.available()) {
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "The server has no named world generators: Bukkit plugin generators are not available");
             return;
         }
@@ -78,7 +78,7 @@ final class Generators {
         spec.set(
                 JAVA_INT,
                 SoulSlots.GeneratorSpec.flags,
-                SoulSlots.hostMinor() < 4 ? 0 : SoulSlots.generator_flag.BLOCK_ENTITIES);
+                SoulSlots.hostMinor() < 4 ? 0 : SoulSlots.GENERATOR_FLAG_BLOCK_ENTITIES);
         spec.set(ADDRESS, SoulSlots.GeneratorSpec.user, MemorySegment.NULL);
         spec.set(
                 ADDRESS,
@@ -111,8 +111,8 @@ final class Generators {
                     Native.upcall(Generators.class, "populateWithData", SoulSlots.Fn.GeneratorPopulateDataFn));
         }
         int status = SoulSlots.generator(Native.plugin, spec);
-        if (status != SoulCore.status.OK) {
-            Native.log(SoulCore.log_level.WARN, "Could not register the world generator " + NAME + " (" + status + ")");
+        if (status != SoulCore.STATUS_OK) {
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not register the world generator " + NAME + " (" + status + ")");
             return;
         }
         registered = true;
@@ -240,17 +240,50 @@ final class Generators {
         return VWorld.defaultName(dimension, name.equals(dimension));
     }
 
+    /**
+     * The environment of the world a generator is created for, as {@link VWorld#getEnvironment}
+     * gives it later: that of the creator that creates it, CUSTOM for a data pack's dimension (one
+     * of the default world: {@code name}, the server's name of it, is level-name), else the
+     * server's. A world the server cannot tell about yet while it starts counts as a normal one.
+     */
+    private static World.Environment environment(String dimension, String name) {
+        World.Environment creating = Layer.server == null ? null : Layer.server.creatingEnvironment(dimension);
+        if (creating != null) {
+            return creating;
+        }
+        switch (dimension) {
+            case "minecraft:overworld":
+                return World.Environment.NORMAL;
+            case "minecraft:the_nether":
+                return World.Environment.NETHER;
+            case "minecraft:the_end":
+                return World.Environment.THE_END;
+            default:
+        }
+        if (name.equals(Layer.server == null ? "world" : Layer.server.levelName())) {
+            return World.Environment.CUSTOM;
+        }
+        try {
+            return VWorld.addedEnvironment(WorldApi.infoOf(WorldApi.find(dimension)));
+        } catch (RuntimeException e) {
+            return World.Environment.NORMAL;
+        }
+    }
+
     private static int create(MemorySegment user, MemorySegment world, MemorySegment out) {
         MemorySegment instance = out.reinterpret(ADDRESS.byteSize());
         instance.set(ADDRESS, 0, MemorySegment.NULL);
         try {
             MemorySegment w = world.reinterpret(SoulSlots.GenWorld.SIZE);
             String dimension = Native.string(w.asSlice(SoulSlots.GenWorld.dimension, SoulCore.Str.SIZE));
-            String name = bukkitName(dimension, Native.string(w.asSlice(SoulSlots.GenWorld.name, SoulCore.Str.SIZE)));
+            String serverName = Native.string(w.asSlice(SoulSlots.GenWorld.name, SoulCore.Str.SIZE));
+            String name = bukkitName(dimension, serverName);
             String chosen = Native.string(w.asSlice(SoulSlots.GenWorld.generator_id, SoulCore.Str.SIZE));
             var info = VGenWorldInfo.create(
                     name,
                     dimension,
+                    WorldApi.uid(w, w.get(JAVA_INT, SoulSlots.GenWorld.size), SoulSlots.GenWorld.uid, dimension),
+                    environment(dimension, serverName),
                     w.get(JAVA_LONG, SoulSlots.GenWorld.seed),
                     w.get(JAVA_INT, SoulSlots.GenWorld.min_y),
                     w.get(JAVA_INT, SoulSlots.GenWorld.height));
@@ -273,7 +306,7 @@ final class Generators {
                 generator = fromPlugin(name, chosen);
             }
             if (generator == null) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             if (biomes == null) {
                 biomes = generator.getDefaultBiomeProvider(info);
@@ -283,51 +316,53 @@ final class Generators {
             INSTANCES.put(handle, created);
             BY_WORLD.put(name, created);
             instance.set(ADDRESS, 0, MemorySegment.ofAddress(handle));
-            if (Layer.server != null) {
-                Layer.server.initCreated(dimension);
+            if (Layer.server != null && !WorldInit.ANNOUNCED) {
+                Layer.server.initCreated(dimension, false);
             }
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "World " + name + " is generated by " + generator.getClass().getName()
                             + (created.parallel ? "" : " (one chunk at a time: not parallel capable)")
                             + (created.builtIn == 0 ? "" : " with Vanilla steps " + created.describeSteps()));
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         } catch (Throwable t) {
             Native.log(
-                    SoulCore.log_level.ERROR, "Could not create the Bukkit generator of a world: " + Native.trace(t));
-            return SoulCore.status.ERROR;
+                    SoulCore.LOG_LEVEL_ERROR, "Could not create the Bukkit generator of a world: " + Native.trace(t));
+            return SoulCore.STATUS_ERROR;
         }
     }
 
     /** {@code getDefaultWorldGenerator(world, id)} of the plugin {@code chosen} ({@code Plugin[:id]}) names. */
-    private static ChunkGenerator fromPlugin(String world, String chosen) {
+    static ChunkGenerator fromPlugin(String world, String chosen) {
         int colon = chosen.indexOf(':');
         String pluginName = colon < 0 ? chosen : chosen.substring(0, colon);
         String id = colon < 0 ? null : chosen.substring(colon + 1);
         Plugin plugin = Layer.server.pluginManager.getPlugin(pluginName);
         if (plugin == null) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "World " + world + ": the generator plugin " + pluginName + " is not installed");
             return null;
         }
         // As on Paper, STARTUP plugins are enabled before the worlds load; a generator plugin that
-        // is not enabled yet has no generator for them.
-        if (!plugin.isEnabled() && plugin.getDescription().getLoad() == PluginLoadOrder.STARTUP) {
+        // is not enabled yet has no generator for them. One whose enabling failed is not enabled
+        // again (Paper enables each plugin once).
+        boolean tried = Layer.server.pluginManager.enableTried(plugin);
+        if (!plugin.isEnabled() && !tried && plugin.getDescription().getLoad() == PluginLoadOrder.STARTUP) {
             NmsMode.enable();
             Layer.server.pluginManager.enablePlugin(plugin);
         }
         if (!plugin.isEnabled()) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "World " + world + ": the generator plugin " + plugin.getName()
-                            + " is not enabled yet (is it load: STARTUP?)");
+                            + (tried ? " failed to enable" : " is not enabled yet (is it load: STARTUP?)"));
             return null;
         }
         ChunkGenerator generator = plugin.getDefaultWorldGenerator(world, id);
         if (generator == null) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "World " + world + ": plugin " + plugin.getName() + " has no generator"
                             + (id == null ? "" : " with the id " + id));
         }
@@ -353,12 +388,12 @@ final class Generators {
     private static int steps(MemorySegment instance, MemorySegment out) {
         Instance g = INSTANCES.get(instance.address());
         if (g == null) {
-            return SoulCore.status.INVALID_ARGUMENT;
+            return SoulCore.STATUS_INVALID_ARGUMENT;
         }
         MemorySegment mask = out.reinterpret(SoulSlots.GenStepMask.SIZE);
         mask.set(JAVA_INT, SoulSlots.GenStepMask.built_in, g.builtIn);
         mask.set(JAVA_INT, SoulSlots.GenStepMask.plugin, g.plugin);
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /**
@@ -369,7 +404,7 @@ final class Generators {
     private static int biomesAt(MemorySegment instance, MemorySegment positions, MemorySegment out) {
         Instance g = INSTANCES.get(instance.address());
         if (g == null) {
-            return SoulCore.status.INVALID_ARGUMENT;
+            return SoulCore.STATUS_INVALID_ARGUMENT;
         }
         try {
             long n = Math.min(positions.get(JAVA_LONG, SoulCore.Items.len), out.get(JAVA_LONG, SoulCore.Items.len));
@@ -379,12 +414,12 @@ final class Generators {
                         out.get(ADDRESS, SoulCore.Items.ptr).reinterpret(n * JAVA_INT.byteSize()),
                         n);
             }
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         } catch (Throwable t) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "The biome provider of world " + g.info.getName() + " failed: " + Native.trace(t));
-            return SoulCore.status.ERROR;
+            return SoulCore.STATUS_ERROR;
         }
     }
 
@@ -398,14 +433,14 @@ final class Generators {
 
     private static int populateWithData(
             MemorySegment instance, MemorySegment chunks, MemorySegment tiles, MemorySegment entities) {
-        return runBatch(instance, SoulSlots.gen_step.POPULATE, chunks, tiles, entities);
+        return runBatch(instance, SoulSlots.GEN_STEP_POPULATE, chunks, tiles, entities);
     }
 
     private static int runBatch(
             MemorySegment instance, int step, MemorySegment chunks, MemorySegment tiles, MemorySegment entities) {
         Instance g = INSTANCES.get(instance.address());
         if (g == null) {
-            return SoulCore.status.INVALID_ARGUMENT;
+            return SoulCore.STATUS_INVALID_ARGUMENT;
         }
         long now = System.nanoTime();
         if (now - lastStep > 1_000_000_000L) {
@@ -420,7 +455,7 @@ final class Generators {
                 int z = rec.get(JAVA_INT, SoulSlots.GenChunk.z);
                 MemorySegment blocks = ints(rec, SoulSlots.GenChunk.blocks);
                 MemorySegment biomes = ints(rec, SoulSlots.GenChunk.biomes);
-                if (step == SoulSlots.gen_step.POPULATE) {
+                if (step == SoulSlots.GEN_STEP_POPULATE) {
                     try (Arena scope = Arena.ofConfined()) {
                         var region = VLimitedRegion.of(
                                 blocks.reinterpret(scope, null),
@@ -438,17 +473,17 @@ final class Generators {
                     g.run(step, x, z, blocks, biomes);
                 }
             }
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         } catch (Throwable t) {
             String what = switch (step) {
-                case SoulSlots.gen_step.BIOMES ->
+                case SoulSlots.GEN_STEP_BIOMES ->
                     "The biome provider " + g.biomes.getClass().getName();
-                case SoulSlots.gen_step.POPULATE -> "A block populator";
+                case SoulSlots.GEN_STEP_POPULATE -> "A block populator";
                 default -> "The Bukkit generator " + g.generator.getClass().getName();
             };
             Native.log(
-                    SoulCore.log_level.ERROR, what + " of world " + g.info.getName() + " failed: " + Native.trace(t));
-            return SoulCore.status.ERROR;
+                    SoulCore.LOG_LEVEL_ERROR, what + " of world " + g.info.getName() + " failed: " + Native.trace(t));
+            return SoulCore.STATUS_ERROR;
         }
     }
 
@@ -506,7 +541,7 @@ final class Generators {
                 defaults = generator.getDefaultPopulators(world());
             } catch (RuntimeException e) {
                 Native.log(
-                        SoulCore.log_level.WARN,
+                        SoulCore.LOG_LEVEL_WARN,
                         "World " + info.getName() + ": " + generator.getClass().getName()
                                 + ".getDefaultPopulators failed: " + Native.trace(e));
             }
@@ -529,7 +564,7 @@ final class Generators {
                     region.add(p);
                 } else {
                     Native.log(
-                            SoulCore.log_level.WARN,
+                            SoulCore.LOG_LEVEL_WARN,
                             "World " + info.getName() + ": the populator "
                                     + p.getClass().getName()
                                     + " only has the old populate(World, Random, Chunk), which the layer does not run");
@@ -541,47 +576,47 @@ final class Generators {
             // come with the decorations only, as in Paper (the server's features step).
             int v = 0;
             if (generator.shouldGenerateNoise(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.NOISE;
+                v |= SoulSlots.GEN_STEP_NOISE;
             }
             if (generator.shouldGenerateSurface(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.SURFACE;
+                v |= SoulSlots.GEN_STEP_SURFACE;
             }
             if (generator.shouldGenerateCaves(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.CAVES;
+                v |= SoulSlots.GEN_STEP_CAVES;
             }
             if (generator.shouldGenerateDecorations(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.DECORATIONS;
+                v |= SoulSlots.GEN_STEP_DECORATIONS;
             }
             if (generator.shouldGenerateStructures(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.STRUCTURES;
+                v |= SoulSlots.GEN_STEP_STRUCTURES;
             }
             if (generator.shouldGenerateMobs(info, new Random(info.getSeed()), 0, 0)) {
-                v |= SoulSlots.gen_step.MOBS;
+                v |= SoulSlots.GEN_STEP_MOBS;
             }
             if (biomes == null) {
-                v |= SoulSlots.gen_step.BIOMES;
+                v |= SoulSlots.GEN_STEP_BIOMES;
             }
             this.builtIn = v;
-            int p = biomes == null ? 0 : SoulSlots.gen_step.BIOMES;
+            int p = biomes == null ? 0 : SoulSlots.GEN_STEP_BIOMES;
             if (legacy) {
-                p |= SoulSlots.gen_step.NOISE;
+                p |= SoulSlots.GEN_STEP_NOISE;
             } else {
                 // Only the steps the generator implements: the others would copy the chunk for nothing.
                 if (c.getMethod("generateNoise", args).getDeclaringClass() != ChunkGenerator.class) {
-                    p |= SoulSlots.gen_step.NOISE;
+                    p |= SoulSlots.GEN_STEP_NOISE;
                 }
                 if (c.getMethod("generateSurface", args).getDeclaringClass() != ChunkGenerator.class) {
-                    p |= SoulSlots.gen_step.SURFACE;
+                    p |= SoulSlots.GEN_STEP_SURFACE;
                 }
                 if (c.getMethod("generateBedrock", args).getDeclaringClass() != ChunkGenerator.class) {
-                    p |= SoulSlots.gen_step.BEDROCK;
+                    p |= SoulSlots.GEN_STEP_BEDROCK;
                 }
                 if (c.getMethod("generateCaves", args).getDeclaringClass() != ChunkGenerator.class) {
-                    p |= SoulSlots.gen_step.CAVES;
+                    p |= SoulSlots.GEN_STEP_CAVES;
                 }
             }
             if (regionPopulators.length > 0) {
-                p |= SoulSlots.gen_step.POPULATE;
+                p |= SoulSlots.GEN_STEP_POPULATE;
             }
             this.plugin = p;
         }
@@ -615,7 +650,7 @@ final class Generators {
 
         /** One of the generator's steps on a chunk, one call at a time unless it is parallel capable. */
         void run(int step, int x, int z, MemorySegment blocks, MemorySegment biomeCells) {
-            if (step == SoulSlots.gen_step.BIOMES) {
+            if (step == SoulSlots.GEN_STEP_BIOMES) {
                 fillBiomes(x, z, biomeCells);
             } else if (parallel || ownMojangGenerator()) {
                 fill(step, x, z, blocks, biomeCells);
@@ -726,7 +761,7 @@ final class Generators {
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     Throwable cause = e instanceof java.lang.reflect.InvocationTargetException t ? t.getCause() : e;
                     Native.log(
-                            SoulCore.log_level.WARN,
+                            SoulCore.LOG_LEVEL_WARN,
                             "World " + info.getName() + ": World." + method.getName()
                                     + " of the generator while the world was created failed: " + cause);
                 }
@@ -793,10 +828,10 @@ final class Generators {
                 return;
             }
             switch (step) {
-                case SoulSlots.gen_step.NOISE -> generator.generateNoise(info, random, x, z, data);
-                case SoulSlots.gen_step.SURFACE -> generator.generateSurface(info, random, x, z, data);
-                case SoulSlots.gen_step.BEDROCK -> generator.generateBedrock(info, random, x, z, data);
-                case SoulSlots.gen_step.CAVES -> generator.generateCaves(info, random, x, z, data);
+                case SoulSlots.GEN_STEP_NOISE -> generator.generateNoise(info, random, x, z, data);
+                case SoulSlots.GEN_STEP_SURFACE -> generator.generateSurface(info, random, x, z, data);
+                case SoulSlots.GEN_STEP_BEDROCK -> generator.generateBedrock(info, random, x, z, data);
+                case SoulSlots.GEN_STEP_CAVES -> generator.generateCaves(info, random, x, z, data);
                 default -> {}
             }
         }

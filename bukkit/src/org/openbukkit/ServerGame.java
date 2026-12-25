@@ -13,7 +13,7 @@ import org.openbukkit.jvm.Native;
  * Soulshale's.
  */
 record ServerGame(String minecraft, int dataVersion, int protocol, String brand, String version) {
-    private static final ServerGame SOULSHALE = new ServerGame("26.3", 5023, 777, "Soulshale", "");
+    private static final ServerGame SOULSHALE = new ServerGame("26.4.1", 5141, 779, "Soulshale", "");
 
     /** The server's answer, read on first use. */
     static ServerGame get() {
@@ -36,7 +36,7 @@ record ServerGame(String minecraft, int dataVersion, int protocol, String brand,
                             item.get(JAVA_INT, SoulData.GameInfo.protocol),
                             Native.string(item.asSlice(SoulData.GameInfo.brand, SoulCore.Str.SIZE)),
                             Native.string(item.asSlice(SoulData.GameInfo.version, SoulCore.Str.SIZE))));
-            if (status != SoulCore.status.OK || found[0] == null) {
+            if (status != SoulCore.STATUS_OK || found[0] == null) {
                 return SOULSHALE;
             }
         } catch (UnsupportedOperationException e) {

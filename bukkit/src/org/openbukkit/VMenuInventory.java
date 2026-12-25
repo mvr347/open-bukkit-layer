@@ -5,7 +5,9 @@ import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
 
 /**
  * The container part of a menu the server opened for a player (a chest, a furnace, its own
@@ -28,6 +30,8 @@ public abstract class VMenuInventory extends VInventory {
         }
         staged = null;
     }
+    /** The menu of a {@code PrepareItemCraftEvent} that comes before the player sees it: it has no viewers yet. */
+    boolean building;
     /** The workstation block a plugin's menu belongs to, null for none. */
     Location bound;
     /** The plugin merchant a merchant menu trades with, null for none. */
@@ -39,7 +43,7 @@ public abstract class VMenuInventory extends VInventory {
     /** A compound inventory belongs to this opening, while its halves also have independent viewers. */
     VContainerState.VDoubleChest chest;
 
-    private final InventoryType type;
+    private InventoryType type;
     private final int size;
 
     protected VMenuInventory(VPlayer player, String menuType) {
@@ -63,7 +67,7 @@ public abstract class VMenuInventory extends VInventory {
                 }
                 case "crafter_3x3" -> {
                     it = InventoryType.CRAFTER;
-                    n = 9;
+                    n = 10;
                 }
                 case "hopper" -> {
                     it = InventoryType.HOPPER;
@@ -143,6 +147,53 @@ public abstract class VMenuInventory extends VInventory {
         }
     }
 
+    /**
+     * The server opened this menu at a block: barrels, droppers and ender chests share the menu of
+     * another kind of inventory.
+     */
+    void openedAt(org.bukkit.block.Block block) {
+        opener = block.getLocation();
+        InventoryType own = switch (block.getType()) {
+            case BARREL -> InventoryType.BARREL;
+            case DROPPER -> InventoryType.DROPPER;
+            case ENDER_CHEST -> InventoryType.ENDER_CHEST;
+            default -> type;
+        };
+        if (own.getDefaultSize() == size) type = own;
+    }
+
+    /** The menu's slot of an inventory slot: a crafter's result comes after the player's slots. */
+    private int menuIndex(int index) {
+        return type == InventoryType.CRAFTER && index == VInventoryView.CRAFTER_GRID
+                ? VInventoryView.CRAFTER_RESULT
+                : index;
+    }
+
+    @Override
+    int contentsSize() {
+        return switch (type) {
+            case CRAFTER, ANVIL, GRINDSTONE, SMITHING, CARTOGRAPHY, LOOM, STONECUTTER -> size - 1;
+            default -> size;
+        };
+    }
+
+    @Override
+    boolean hasFreeSlots() {
+        return type != InventoryType.CRAFTING && type != InventoryType.WORKBENCH;
+    }
+
+    /** As on Paper: a crafting inventory has air in its empty slots, any other one null. */
+    @Override
+    public ItemStack[] getContents() {
+        ItemStack[] out = super.getContents();
+        if (!hasFreeSlots()) {
+            for (int i = 0; i < out.length; i++) {
+                if (out[i] == null) out[i] = VItemStack.empty();
+            }
+        }
+        return out;
+    }
+
     /** The kind's inventory interface (its named slots) of a menu type, null for a plain one. */
     private static Class<?> slots(String menuType) {
         return switch (menuType.substring(menuType.indexOf(':') + 1)) {
@@ -178,7 +229,7 @@ public abstract class VMenuInventory extends VInventory {
 
     @Override
     VItemStack slot(int index) {
-        VItemStack v = detached() ? staged == null ? null : staged[index] : player.menuSlot(index);
+        VItemStack v = detached() ? staged == null ? null : staged[index] : player.menuSlot(menuIndex(index));
         return v == null || v.isEmpty() ? null : v.mirror(this, index);
     }
 
@@ -187,7 +238,57 @@ public abstract class VMenuInventory extends VInventory {
         if (detached()) {
             if (staged == null) staged = new VItemStack[size];
             staged[index] = stack;
-        } else player.sendMenuSlot(index, stack);
+            if (player.eventTop == this && player.eventView != null && player.eventView.top == this) {
+                MenuEvents.stagedWrite(player.eventView, this, index);
+            }
+        } else {
+            Inventory container = stack == null || stack.getAmount() == 1 ? null : container();
+            if (container != null) {
+                int most = Math.min(container.getMaxStackSize(), stack.getMaxStackSize());
+                if (stack.getAmount() > most) stack.setAmount(most);
+            }
+            player.sendMenuSlot(menuIndex(index), stack);
+        }
+    }
+
+    /** The inventory of the container block the server opened this menu for, null for any other menu. */
+    private Inventory container() {
+        return bound == null
+                        && opener != null
+                        && opener.getBlock().getState(false) instanceof org.bukkit.block.Container c
+                        && c.getInventory().getSize() == size
+                ? c.getInventory()
+                : null;
+    }
+
+    /** As on Paper, a container has one limit, which the slots of every menu over it follow. */
+    @Override
+    public int getMaxStackSize() {
+        Inventory container = container();
+        return container == null ? super.getMaxStackSize() : container.getMaxStackSize();
+    }
+
+    @Override
+    public void setMaxStackSize(int size) {
+        super.setMaxStackSize(size);
+        Inventory container = container();
+        if (container != null) container.setMaxStackSize(size);
+    }
+
+    @Override
+    void putAll(int first, VItemStack[] stacks) {
+        NativeBatch.checkStacks(stacks);
+        super.putAll(first, stacks);
+    }
+
+    /** Whether no slot of the menu has a stack staged (a menu the server has not opened yet is empty). */
+    boolean stagedEmpty() {
+        if (staged != null) {
+            for (VItemStack v : staged) {
+                if (v != null && !v.isEmpty()) return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -197,6 +298,7 @@ public abstract class VMenuInventory extends VInventory {
 
     @Override
     public List<HumanEntity> getViewers() {
+        if (building) return List.of();
         return chest == null ? List.of(player) : chest.getViewers();
     }
 
@@ -211,7 +313,7 @@ public abstract class VMenuInventory extends VInventory {
      */
     @Override
     public InventoryHolder getHolder() {
-        if (type == InventoryType.CRAFTING) {
+        if (type == InventoryType.CRAFTING || type == InventoryType.ENDER_CHEST) {
             return player;
         }
         return opener != null && opener.getBlock().getState() instanceof org.bukkit.block.Container c

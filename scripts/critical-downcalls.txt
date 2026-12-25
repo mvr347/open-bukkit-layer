@@ -1,0 +1,9 @@
+# Downcalls the layer may link with Linker.Option.critical, each with its reason:
+# <kind> <name> | <reason>. kind "function": an interface function the bindings link critical
+# (openbukkit-jvm-bindgen's CRITICAL); kind "file": a Java source that uses Linker.Option.critical
+# itself. scripts/critical_downcalls.py fails on a critical downcall that is not listed here and
+# on a line nothing needs any more (remove it then).
+# SPDX-License-Identifier: Apache-2.0
+function blocks.state_type | [global]: reads the block state table, which never changes while the server runs; takes no world, never waits for an owner and never calls back into a plugin.
+file openbukkit-jvm/java/src/org/openbukkit/jvm/Native.java | Native.link applies the generated binding's critical flag; which functions get it is checked by their "function" lines.
+file bukkit/src/org/openbukkit/Diagnostics.java | measures the critical linkage on Native.noop, the JVM host's own no-op (int noop(int)); not a host call.

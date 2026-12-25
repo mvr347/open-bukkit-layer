@@ -1,5 +1,5 @@
-# Paper's server of the API the layer implements (bukkit/resources/libraries.txt) and of Mojang's
-# version in nms/minecraft.txt: <version> <build> <url> <sha256>. The quick check compares its
+# Paper's server of Mojang's version in nms/minecraft.txt (its API, bukkit/resources/libraries.txt,
+# may be the last stable one while Paper's for this version is not): <version> <build> <url> <sha256>. The quick check compares its
 # classes with Mojang's (scripts/PaperAdditions.java, nms/paper-additions.txt); signatures only,
 # never shipped or loaded.
-26.3 263 https://fill-data.papermc.io/v1/objects/949a1b05063d5bfd9ca324509d1d4726f2051e5bc81bc5f6f5d96f56f3a6e392/paper-26.3-263.jar 949a1b05063d5bfd9ca324509d1d4726f2051e5bc81bc5f6f5d96f56f3a6e392
+26.4.1 88 https://fill-data.papermc.io/v1/objects/063a920abf3c9ee50c1e17dae69cf6b15716790c3bd7c033f799d0e52052c06c/paper-26.4.1-88.jar 063a920abf3c9ee50c1e17dae69cf6b15716790c3bd7c033f799d0e52052c06c

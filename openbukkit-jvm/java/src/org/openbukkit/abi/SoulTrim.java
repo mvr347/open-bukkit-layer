@@ -3,46 +3,41 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.trim 1.0: its constants, records and functions. */
+/** Interface soulshale.trim 1.1: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulTrim {
     private SoulTrim() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 0;
+    public static final int VERSION_MINOR = 1;
 
-    /** Constants trim_keep. */
-    public static final class trim_keep {
-        private trim_keep() {}
-        public static final int NONE = 0;
-        public static final int INHABITED = 1;
-        public static final int BLOCK_ENTITY = 2;
-        public static final int ENTITY = 3;
-        public static final int PROTECTED = 4;
-        public static final int SPAWN = 5;
-        public static final int PLAYER = 6;
-        public static final int UNKNOWN_DATA = 7;
-        public static final int UNREADABLE = 8;
-    }
+    // Constants trim_keep.
+    public static final int TRIM_KEEP_NONE = 0;
+    public static final int TRIM_KEEP_INHABITED = 1;
+    public static final int TRIM_KEEP_BLOCK_ENTITY = 2;
+    public static final int TRIM_KEEP_ENTITY = 3;
+    public static final int TRIM_KEEP_PROTECTED = 4;
+    public static final int TRIM_KEEP_SPAWN = 5;
+    public static final int TRIM_KEEP_PLAYER = 6;
+    public static final int TRIM_KEEP_UNKNOWN_DATA = 7;
+    public static final int TRIM_KEEP_UNREADABLE = 8;
+    public static final int TRIM_KEEP_LOADED = 9;
+    public static final int TRIM_KEEP_CHANGED = 10;
+    public static final int TRIM_KEEP_MISSING = 11;
 
-    /** Constants trim_folder. */
-    public static final class trim_folder {
-        private trim_folder() {}
-        public static final int REGION = 0;
-        public static final int POI = 1;
-    }
+    // Constants trim_folder.
+    public static final int TRIM_FOLDER_REGION = 0;
+    public static final int TRIM_FOLDER_POI = 1;
 
-    /** Constants trim_format. */
-    public static final class trim_format {
-        private trim_format() {}
-        public static final int ANVIL = 0;
-        public static final int SOULSHALE = 1;
-    }
+    // Constants trim_format.
+    public static final int TRIM_FORMAT_ANVIL = 0;
+    public static final int TRIM_FORMAT_SOULSHALE = 1;
 
     /** Record TrimWorld: layout, size and field offsets. */
     public static final class TrimWorld {
@@ -167,7 +162,7 @@ public final class SoulTrim {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.trim";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 1;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -447,6 +442,21 @@ public final class SoulTrim {
         Native.bump();
         try {
             return (int) H_busy.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_remove_chosen {
+        static final MethodHandle H = Native.link(T.TABLE, "trim.remove_chosen", 152, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, SoulCore.Str.LAYOUT, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT, ADDRESS), false);
+    }
+    /** trim.remove_chosen [global] -> TrimRemoved (normal). */
+    public static int remove_chosen(int plugin, MemorySegment world, MemorySegment run, MemorySegment chunks, MemorySegment results, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_remove_chosen.H.invokeExact(plugin, world, run, chunks, results, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

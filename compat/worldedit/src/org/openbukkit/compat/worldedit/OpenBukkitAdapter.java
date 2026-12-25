@@ -25,6 +25,7 @@ import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.entity.EntityType;
 import com.sk89q.worldedit.world.item.ItemType;
 import com.sk89q.worldedit.world.registry.BlockMaterial;
@@ -245,8 +246,10 @@ public final class OpenBukkitAdapter implements BukkitImplAdapter {
 
     @Override
     public BlockState getBlock(Location location) {
-        return state(NativeAccess.state(
-                location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ()));
+        int id = NativeAccess.state(
+                location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        // Air outside the world, as from a chunk on Paper: selections may reach beyond the build height.
+        return id < 0 ? BlockTypes.AIR.getDefaultState() : state(id);
     }
 
     @Override

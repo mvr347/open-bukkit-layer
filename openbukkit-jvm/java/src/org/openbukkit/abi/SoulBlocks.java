@@ -3,108 +3,87 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.blocks 1.12: its constants, records and functions. */
+/** Interface soulshale.blocks 1.18: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulBlocks {
     private SoulBlocks() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 12;
+    public static final int VERSION_MINOR = 18;
 
-    /** Constants set_mode. */
-    public static final class set_mode {
-        private set_mode() {}
-        public static final int UPDATE = 0;
-        public static final int NO_PHYSICS = 1;
-        public static final int SKIP_BLOCK_ENTITY_DROPS = 256;
-    }
+    // Constants set_mode.
+    public static final int SET_MODE_UPDATE = 0;
+    public static final int SET_MODE_NO_PHYSICS = 1;
+    public static final int SET_MODE_SKIP_BLOCK_ENTITY_DROPS = 256;
+    public static final int SET_MODE_LOAD_EDGE_CHUNKS = 512;
+    public static final int SET_MODE_VANILLA_FLAGS = 1024;
 
-    /** Constants block_limits. */
-    public static final class block_limits {
-        private block_limits() {}
-        public static final int MAX_BOX_VOLUME = 16777216;
-    }
+    // Constants block_limits.
+    public static final int BLOCK_LIMITS_MAX_BOX_VOLUME = 16777216;
 
-    /** Constants block_prop. */
-    public static final class block_prop {
-        private block_prop() {}
-        public static final int TEMPERATURE = 1;
-        public static final int SIGN_EDITOR = 2;
-        public static final int LID_OPEN = 3;
-        public static final int CHEST_BLOCKED = 4;
-        public static final int FURNACE_COOK_SPEED = 5;
-        public static final int CAMPFIRE_STOPPED = 6;
-        public static final int BREWING_RECIPE_TIME = 7;
-        public static final int SCULK_LISTENER_RANGE = 8;
-        public static final int CREAKING_HEART_CREAKING = 9;
-        public static final int ENDER_CHEST_BLOCKED = 10;
-        public static final int CLEAR_CUSTOM_NAME = 11;
-        public static final int CLEAR_PROFILE = 12;
-        public static final int CLEAR_NOTE_BLOCK_SOUND = 13;
-        public static final int CLEAR_EXIT_PORTAL = 14;
-        public static final int CLEAR_FLOWER = 15;
-    }
+    // Constants block_prop.
+    public static final int BLOCK_PROP_TEMPERATURE = 1;
+    public static final int BLOCK_PROP_SIGN_EDITOR = 2;
+    public static final int BLOCK_PROP_LID_OPEN = 3;
+    public static final int BLOCK_PROP_CHEST_BLOCKED = 4;
+    public static final int BLOCK_PROP_FURNACE_COOK_SPEED = 5;
+    public static final int BLOCK_PROP_CAMPFIRE_STOPPED = 6;
+    public static final int BLOCK_PROP_BREWING_RECIPE_TIME = 7;
+    public static final int BLOCK_PROP_SCULK_LISTENER_RANGE = 8;
+    public static final int BLOCK_PROP_CREAKING_HEART_CREAKING = 9;
+    public static final int BLOCK_PROP_ENDER_CHEST_BLOCKED = 10;
+    public static final int BLOCK_PROP_CLEAR_CUSTOM_NAME = 11;
+    public static final int BLOCK_PROP_CLEAR_PROFILE = 12;
+    public static final int BLOCK_PROP_CLEAR_NOTE_BLOCK_SOUND = 13;
+    public static final int BLOCK_PROP_CLEAR_EXIT_PORTAL = 14;
+    public static final int BLOCK_PROP_CLEAR_FLOWER = 15;
+    public static final int BLOCK_PROP_LOOT_SEED = 16;
+    public static final int BLOCK_PROP_LOOT_LAST_FILLED = 17;
+    public static final int BLOCK_PROP_LOOT_NEXT_REFILL = 18;
 
-    /** Constants block_action. */
-    public static final class block_action {
-        private block_action() {}
-        public static final int JUKEBOX_START = 1;
-        public static final int JUKEBOX_EJECT = 2;
-        public static final int POT_WOBBLE = 3;
-        public static final int CATALYST_BLOOM = 4;
-        public static final int SHRIEKER_SHRIEK = 5;
-        public static final int CREAKING_HEART_SPAWN = 6;
-        public static final int CREAKING_HEART_SPREAD = 7;
-        public static final int BREAK_AS_PLAYER = 8;
-    }
+    // Constants block_action.
+    public static final int BLOCK_ACTION_JUKEBOX_START = 1;
+    public static final int BLOCK_ACTION_JUKEBOX_EJECT = 2;
+    public static final int BLOCK_ACTION_POT_WOBBLE = 3;
+    public static final int BLOCK_ACTION_CATALYST_BLOOM = 4;
+    public static final int BLOCK_ACTION_SHRIEKER_SHRIEK = 5;
+    public static final int BLOCK_ACTION_CREAKING_HEART_SPAWN = 6;
+    public static final int BLOCK_ACTION_CREAKING_HEART_SPREAD = 7;
+    public static final int BLOCK_ACTION_BREAK_AS_PLAYER = 8;
 
-    /** Constants destroy_flag. */
-    public static final class destroy_flag {
-        private destroy_flag() {}
-        public static final int DROP_ITEMS = 1;
-        public static final int DROP_XP = 2;
-        public static final int EFFECTS = 4;
-        public static final int CHECK_TOOL = 8;
-    }
+    // Constants destroy_flag.
+    public static final int DESTROY_FLAG_DROP_ITEMS = 1;
+    public static final int DESTROY_FLAG_DROP_XP = 2;
+    public static final int DESTROY_FLAG_EFFECTS = 4;
+    public static final int DESTROY_FLAG_CHECK_TOOL = 8;
 
-    /** Constants signal_kind. */
-    public static final class signal_kind {
-        private signal_kind() {}
-        public static final int DIRECT_TO = 0;
-        public static final int NEIGHBOR = 1;
-        public static final int SIGNAL = 2;
-        public static final int DIRECT = 3;
-    }
+    // Constants signal_kind.
+    public static final int SIGNAL_KIND_DIRECT_TO = 0;
+    public static final int SIGNAL_KIND_NEIGHBOR = 1;
+    public static final int SIGNAL_KIND_SIGNAL = 2;
+    public static final int SIGNAL_KIND_DIRECT = 3;
 
-    /** Constants tick_kind. */
-    public static final class tick_kind {
-        private tick_kind() {}
-        public static final int SCHEDULED = 0;
-        public static final int RANDOM = 1;
-        public static final int FLUID = 2;
-    }
+    // Constants tick_kind.
+    public static final int TICK_KIND_SCHEDULED = 0;
+    public static final int TICK_KIND_RANDOM = 1;
+    public static final int TICK_KIND_FLUID = 2;
 
-    /** Constants support_type. */
-    public static final class support_type {
-        private support_type() {}
-        public static final int FULL = 0;
-        public static final int CENTER = 1;
-        public static final int RIGID = 2;
-    }
+    // Constants support_type.
+    public static final int SUPPORT_TYPE_FULL = 0;
+    public static final int SUPPORT_TYPE_CENTER = 1;
+    public static final int SUPPORT_TYPE_RIGID = 2;
 
-    /** Constants heightmap. */
-    public static final class heightmap {
-        private heightmap() {}
-        public static final int WORLD_SURFACE = 0;
-        public static final int OCEAN_FLOOR = 1;
-        public static final int MOTION_BLOCKING = 2;
-        public static final int MOTION_BLOCKING_NO_LEAVES = 3;
-    }
+    // Constants heightmap.
+    public static final int HEIGHTMAP_WORLD_SURFACE = 0;
+    public static final int HEIGHTMAP_OCEAN_FLOOR = 1;
+    public static final int HEIGHTMAP_MOTION_BLOCKING = 2;
+    public static final int HEIGHTMAP_MOTION_BLOCKING_NO_LEAVES = 3;
 
     /** Record Light: layout, size and field offsets. */
     public static final class Light {
@@ -188,7 +167,7 @@ public final class SoulBlocks {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.blocks";
     public static final int MAJOR = 1;
-    public static final int MINOR = 12;
+    public static final int MINOR = 18;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -263,29 +242,17 @@ public final class SoulBlocks {
     }
 
     private static final class H_get {
-        static final MethodHandle H = Native.link(T.TABLE, "blocks.get", 32, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.get", 32, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, ADDRESS), false);
     }
-    /** blocks.get [read(world, pos)] -> BlockState (critical). */
+    /** blocks.get [read(world, pos)] -> BlockState (normal). */
     public static int get(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.get");
         try {
             return (int) H_get.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_get_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "blocks.get", 32, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, ADDRESS), false);
-    }
-    /** blocks.get [read(world, pos)] -> BlockState (normal). */
-    public static int get_transition(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_get_transition.H.invokeExact(ctx, world, pos, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -294,12 +261,14 @@ public final class SoulBlocks {
     }
     /** blocks.set [write(world, pos)] -> Bool (normal). */
     public static int set(MemorySegment ctx, MemorySegment world, MemorySegment pos, int state, int mode, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set");
         Native.bump();
         try {
             return (int) H_set.H.invokeExact(ctx, world, pos, state, mode, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -309,12 +278,14 @@ public final class SoulBlocks {
     }
     /** blocks.get_box [read(world)] (normal). */
     public static int get_box(MemorySegment ctx, MemorySegment world, MemorySegment area, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.get_box");
         Native.bump();
         try {
             return (int) H_get_box.H.invokeExact(ctx, world, area, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -324,12 +295,14 @@ public final class SoulBlocks {
     }
     /** blocks.set_box [write(world)] -> u64 (normal). */
     public static int set_box(MemorySegment ctx, MemorySegment world, MemorySegment area, MemorySegment states, int mode, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set_box");
         Native.bump();
         try {
             return (int) H_set_box.H.invokeExact(ctx, world, area, states, mode, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -339,12 +312,14 @@ public final class SoulBlocks {
     }
     /** blocks.entity_nbt [read(world, pos)] -> Str (normal). */
     public static int entity_nbt(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.entity_nbt");
         Native.bump();
         try {
             return (int) H_entity_nbt.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -354,12 +329,14 @@ public final class SoulBlocks {
     }
     /** blocks.merge_entity_nbt [write(world, pos)] (normal). */
     public static int merge_entity_nbt(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment snbt) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.merge_entity_nbt");
         Native.bump();
         try {
             return (int) H_merge_entity_nbt.H.invokeExact(ctx, world, pos, snbt);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -369,12 +346,14 @@ public final class SoulBlocks {
     }
     /** blocks.biome [read(world, pos)] -> Key (normal). */
     public static int biome(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.biome");
         Native.bump();
         try {
             return (int) H_biome.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -384,12 +363,14 @@ public final class SoulBlocks {
     }
     /** blocks.set_biome [write(world)] (normal). */
     public static int set_biome(MemorySegment ctx, MemorySegment world, MemorySegment area, int biome) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set_biome");
         Native.bump();
         try {
             return (int) H_set_biome.H.invokeExact(ctx, world, area, biome);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -399,12 +380,14 @@ public final class SoulBlocks {
     }
     /** blocks.light [read(world, pos)] -> Light (normal). */
     public static int light(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.light");
         Native.bump();
         try {
             return (int) H_light.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -414,12 +397,14 @@ public final class SoulBlocks {
     }
     /** blocks.destroy [write(world, pos)] -> Bool (normal). */
     public static int destroy(MemorySegment ctx, MemorySegment world, MemorySegment pos, long tool, MemorySegment breaker, int flags, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.destroy");
         Native.bump();
         try {
             return (int) H_destroy.H.invokeExact(ctx, world, pos, tool, breaker, flags, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -429,12 +414,14 @@ public final class SoulBlocks {
     }
     /** blocks.drops [read(world, pos)] -> Each<ItemStack> (normal). */
     public static int drops(MemorySegment ctx, MemorySegment world, MemorySegment pos, long tool, MemorySegment breaker, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.drops");
         Native.bump();
         try {
             return (int) H_drops.H.invokeExact(ctx, world, pos, tool, breaker, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -444,12 +431,14 @@ public final class SoulBlocks {
     }
     /** blocks.signal [read(world, pos)] -> u32 (normal). */
     public static int signal(MemorySegment ctx, MemorySegment world, MemorySegment pos, int face, int kind, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.signal");
         Native.bump();
         try {
             return (int) H_signal.H.invokeExact(ctx, world, pos, face, kind, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -459,12 +448,14 @@ public final class SoulBlocks {
     }
     /** blocks.bone_meal [write(world, pos)] -> Bool (normal). */
     public static int bone_meal(MemorySegment ctx, MemorySegment world, MemorySegment pos, int face, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.bone_meal");
         Native.bump();
         try {
             return (int) H_bone_meal.H.invokeExact(ctx, world, pos, face, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -474,12 +465,14 @@ public final class SoulBlocks {
     }
     /** blocks.tick_block [write(world, pos)] (normal). */
     public static int tick_block(MemorySegment ctx, MemorySegment world, MemorySegment pos, int kind) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.tick_block");
         Native.bump();
         try {
             return (int) H_tick_block.H.invokeExact(ctx, world, pos, kind);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -489,12 +482,14 @@ public final class SoulBlocks {
     }
     /** blocks.can_survive [read(world, pos)] -> Bool (normal). */
     public static int can_survive(MemorySegment ctx, MemorySegment world, MemorySegment pos, int state, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.can_survive");
         Native.bump();
         try {
             return (int) H_can_survive.H.invokeExact(ctx, world, pos, state, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -504,12 +499,14 @@ public final class SoulBlocks {
     }
     /** blocks.ring_bell [write(world, pos)] -> Bool (normal). */
     public static int ring_bell(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment entity, int face, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.ring_bell");
         Native.bump();
         try {
             return (int) H_ring_bell.H.invokeExact(ctx, world, pos, entity, face, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -519,12 +516,14 @@ public final class SoulBlocks {
     }
     /** blocks.bell [read(world, pos)] -> BellState (normal). */
     public static int bell(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.bell");
         Native.bump();
         try {
             return (int) H_bell.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -534,12 +533,14 @@ public final class SoulBlocks {
     }
     /** blocks.release_bees [write(world, pos)] -> Each<Uuid> (normal). */
     public static int release_bees(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.release_bees");
         Native.bump();
         try {
             return (int) H_release_bees.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -549,12 +550,14 @@ public final class SoulBlocks {
     }
     /** blocks.add_bee [write(world, pos)] -> Bool (normal). */
     public static int add_bee(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment bee, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.add_bee");
         Native.bump();
         try {
             return (int) H_add_bee.H.invokeExact(ctx, world, pos, bee, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -594,12 +597,14 @@ public final class SoulBlocks {
     }
     /** blocks.dispense [write(world, pos)] -> Bool (normal). */
     public static int dispense(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.dispense");
         Native.bump();
         try {
             return (int) H_dispense.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -609,12 +614,14 @@ public final class SoulBlocks {
     }
     /** blocks.stop_jukebox [write(world, pos)] -> Bool (normal). */
     public static int stop_jukebox(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.stop_jukebox");
         Native.bump();
         try {
             return (int) H_stop_jukebox.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -624,12 +631,14 @@ public final class SoulBlocks {
     }
     /** blocks.destroy_progress [read(world, pos)] -> f32 (normal). */
     public static int destroy_progress(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.destroy_progress");
         Native.bump();
         try {
             return (int) H_destroy_progress.H.invokeExact(ctx, world, pos, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -639,12 +648,14 @@ public final class SoulBlocks {
     }
     /** blocks.is_suffocating [read(world, pos)] -> Bool (normal). */
     public static int is_suffocating(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.is_suffocating");
         Native.bump();
         try {
             return (int) H_is_suffocating.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -654,12 +665,14 @@ public final class SoulBlocks {
     }
     /** blocks.prop [read(world, pos)] -> Value (normal). */
     public static int prop(MemorySegment ctx, MemorySegment world, MemorySegment pos, int prop, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.prop");
         Native.bump();
         try {
             return (int) H_prop.H.invokeExact(ctx, world, pos, prop, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -669,12 +682,14 @@ public final class SoulBlocks {
     }
     /** blocks.set_prop [write(world, pos)] (normal). */
     public static int set_prop(MemorySegment ctx, MemorySegment world, MemorySegment pos, int prop, MemorySegment value) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set_prop");
         Native.bump();
         try {
             return (int) H_set_prop.H.invokeExact(ctx, world, pos, prop, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -684,40 +699,30 @@ public final class SoulBlocks {
     }
     /** blocks.act [write(world, pos)] -> Value (normal). */
     public static int act(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.act");
         Native.bump();
         try {
             return (int) H_act.H.invokeExact(ctx, world, pos, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
 
     private static final class H_read_key {
-        static final MethodHandle H = Native.link(T.TABLE, "blocks.read_key", 256, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.read_key", 256, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, ADDRESS), false);
     }
-    /** blocks.read_key [read(world)] -> ReadKey (critical). */
+    /** blocks.read_key [read(world)] -> ReadKey (normal). */
     public static int read_key(MemorySegment ctx, MemorySegment world, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.read_key");
         try {
             return (int) H_read_key.H.invokeExact(ctx, world, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_read_key_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "blocks.read_key", 256, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, ADDRESS), false);
-    }
-    /** blocks.read_key [read(world)] -> ReadKey (normal). */
-    public static int read_key_transition(MemorySegment ctx, MemorySegment world, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_read_key_transition.H.invokeExact(ctx, world, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -726,13 +731,13 @@ public final class SoulBlocks {
     }
     /** blocks.heights [read(world)] (normal). */
     public static int heights(MemorySegment ctx, MemorySegment world, int chunk_x, int chunk_z, int heightmap, MemorySegment out) {
-        Native.bump();
+        if (Native.CHECKS) WaitGuard.enter("blocks.heights");
         try {
             return (int) H_heights.H.invokeExact(ctx, world, chunk_x, chunk_z, heightmap, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -741,12 +746,14 @@ public final class SoulBlocks {
     }
     /** blocks.data [read(world, pos)] -> Each<DataValue> (normal). */
     public static int data(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment key, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.data");
         Native.bump();
         try {
             return (int) H_data.H.invokeExact(ctx, world, pos, key, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -756,12 +763,14 @@ public final class SoulBlocks {
     }
     /** blocks.set_data [write(world, pos)] (normal). */
     public static int set_data(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment key, MemorySegment value) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set_data");
         Native.bump();
         try {
             return (int) H_set_data.H.invokeExact(ctx, world, pos, key, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -771,12 +780,14 @@ public final class SoulBlocks {
     }
     /** blocks.remove_data [write(world, pos)] (normal). */
     public static int remove_data(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment key) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.remove_data");
         Native.bump();
         try {
             return (int) H_remove_data.H.invokeExact(ctx, world, pos, key);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -786,12 +797,14 @@ public final class SoulBlocks {
     }
     /** blocks.data_keys [read(world, pos)] -> Each<Str> (normal). */
     public static int data_keys(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.data_keys");
         Native.bump();
         try {
             return (int) H_data_keys.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -801,12 +814,14 @@ public final class SoulBlocks {
     }
     /** blocks.entity_nbt_bytes [read(world, pos)] -> Bytes (normal). */
     public static int entity_nbt_bytes(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.entity_nbt_bytes");
         Native.bump();
         try {
             return (int) H_entity_nbt_bytes.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -816,12 +831,14 @@ public final class SoulBlocks {
     }
     /** blocks.merge_entity_nbt_bytes [write(world, pos)] (normal). */
     public static int merge_entity_nbt_bytes(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment nbt) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.merge_entity_nbt_bytes");
         Native.bump();
         try {
             return (int) H_merge_entity_nbt_bytes.H.invokeExact(ctx, world, pos, nbt);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -831,9 +848,56 @@ public final class SoulBlocks {
     }
     /** blocks.update_state [write(world, pos)] -> Bool (normal). */
     public static int update_state(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.update_state");
         Native.bump();
         try {
             return (int) H_update_state.H.invokeExact(ctx, world, pos, spec, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_state_outline {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.state_outline", 328, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, SoulCore.BlockPos.LAYOUT, ADDRESS), false);
+    }
+    /** blocks.state_outline [global] -> Each<Aabb> (normal). */
+    public static int state_outline(int plugin, int state, MemorySegment pos, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_state_outline.H.invokeExact(plugin, state, pos, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_transform_states {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.transform_states", 336, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT, JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT), false);
+    }
+    /** blocks.transform_states [global] (normal). */
+    public static int transform_states(int plugin, MemorySegment states, int rotation, int mirror, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_transform_states.H.invokeExact(plugin, states, rotation, mirror, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_upgrade_state {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.upgrade_state", 344, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** blocks.upgrade_state [global] -> BlockState (normal). */
+    public static int upgrade_state(int plugin, int data_version, MemorySegment text, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_upgrade_state.H.invokeExact(plugin, data_version, text, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

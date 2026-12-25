@@ -2,26 +2,74 @@
 package org.openbukkit.nms.boot;
 
 import java.io.File;
+import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * Runs {@code org.openbukkit.nms.SelfTest} inside a {@link MojangLoader}, as NMS mode does:
- * {@code java -cp <libraries> org.openbukkit.nms.boot.TestLaunch <nms classes:test classes:Mojang jars>}.
+ * Runs {@code org.openbukkit.nms.SelfTest} inside a {@link MojangLoader}, with the layer's classes
+ * in a loader of their own beside it, as NMS mode does:
+ * {@code java -cp <only the boot packages of the nms and test classes>:<libraries>
+ * org.openbukkit.nms.boot.TestLaunch <layer classes> <nms classes:test classes:Mojang jars>}.
  */
 public final class TestLaunch {
     private TestLaunch() {}
 
-    public static void main(String[] args) throws Exception {
+    /** The layer's loader: what Mojang's loader owns comes from there, also what only it has. */
+    private static final class Layer extends URLClassLoader {
+        private MojangLoader mojang;
+
+        Layer(URL[] urls, ClassLoader parent) {
+            super(urls, parent);
+        }
+
+        Class<?> own(String name) throws ClassNotFoundException {
+            return super.loadClass(name, false);
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (MojangLoader.owns(name)) {
+                return mojang.loadClass(name);
+            }
+            try {
+                return super.loadClass(name, resolve);
+            } catch (ClassNotFoundException e) {
+                return mojang.loadClass(name);
+            }
+        }
+    }
+
+    private static URL[] urls(String classPath) throws MalformedURLException {
         List<URL> urls = new ArrayList<>();
-        for (String p : args[0].split(File.pathSeparator)) {
+        for (String p : classPath.split(File.pathSeparator)) {
             urls.add(new File(p).toURI().toURL());
         }
-        MojangLoader loader = new MojangLoader(urls.toArray(URL[]::new), TestLaunch.class.getClassLoader());
-        Thread.currentThread().setContextClassLoader(loader);
-        Class.forName("org.openbukkit.nms.SelfTest", true, loader)
+        return urls.toArray(URL[]::new);
+    }
+
+    @SuppressWarnings("resource") // the loaders live as long as the test
+    public static void main(String[] args) throws Exception {
+        ClassLoader app = TestLaunch.class.getClassLoader();
+        Layer layer = new Layer(urls(args[0]), app);
+        ClassLoader shared = new ClassLoader(app) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                return MojangLoader.owns(name) ? app.loadClass(name) : layer.own(name);
+            }
+
+            @Override
+            public URL getResource(String name) {
+                return layer.getResource(name);
+            }
+        };
+        layer.mojang = new MojangLoader(urls(args[1]), shared);
+        Thread.currentThread().setContextClassLoader(layer.mojang);
+        Class.forName("org.openbukkit.nms.SelfTest", true, layer.mojang)
                 .getMethod("main", String[].class)
-                .invoke(null, (Object) java.util.Arrays.copyOfRange(args, 1, args.length));
+                .invoke(null, (Object) Arrays.copyOfRange(args, 2, args.length));
     }
 }

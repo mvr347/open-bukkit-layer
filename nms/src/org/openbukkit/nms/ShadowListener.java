@@ -37,14 +37,29 @@ final class ShadowListener extends ServerGamePacketListenerImpl {
 
     /**
      * Soulshale moves the player and sends the position with its own teleport id (a mirror's id
-     * would not match what the client confirms); the mirror takes the new position at once.
+     * would not match what the client confirms); the mirror takes the new position at once. As
+     * Paper's, a teleport to where the mirror already is fires no teleport event: Mojang's
+     * {@code startRiding} sends the rider's position so (a sit plugin seating a player).
      */
     @Override
     public void teleport(PositionMoveRotation pos, Set<Relative> relatives) {
-        PositionMoveRotation to =
-                PositionMoveRotation.calculateAbsolute(PositionMoveRotation.of(player), pos, relatives);
+        PositionMoveRotation from = PositionMoveRotation.of(player);
+        PositionMoveRotation to = PositionMoveRotation.calculateAbsolute(from, pos, relatives);
         player.teleportSetPosition(pos, relatives);
-        if (player.level() instanceof ShadowLevel level) {
+        if (!(player.level() instanceof ShadowLevel level)) {
+            return;
+        }
+        if (to.position().equals(from.position()) && to.yRot() == from.yRot() && to.xRot() == from.xRot()) {
+            Nms.host()
+                    .internalTeleport(
+                            player.getUUID(),
+                            level.dimensionName(),
+                            to.position().x,
+                            to.position().y,
+                            to.position().z,
+                            to.yRot(),
+                            to.xRot());
+        } else {
             Nms.host()
                     .teleport(
                             player.getUUID(),

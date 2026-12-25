@@ -34,7 +34,9 @@ import zipfile
 UA = "openbukkit-plugin-test"
 # The line a host logs once it accepts players (Vanilla's "Done (<seconds>s)!").
 READY = r"Done \("
-GAME_VERSIONS = ["26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
+GAME_VERSIONS = ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
+# The Minecraft version the layer is built for (nms/minecraft.txt).
+MINECRAFT = GAME_VERSIONS[0]
 LOADERS = ["paper", "spigot", "bukkit", "purpur", "folia"]
 # Plugins that are neither on Hangar nor on Modrinth but are needed by many others.
 KNOWN = {
@@ -44,7 +46,6 @@ KNOWN = {
 # disables itself otherwise): tested together, as servers run them.
 USES = {
     "prefix": ["LuckPerms"],
-    "fakeplayerplugin": ["spark"],
     "auctionhouse": ["Vault", "EssentialsX"],
     "quickshophikari": ["Vault", "EssentialsX"],
     "nexusauctionhouse": ["Vault", "EssentialsX"],
@@ -303,12 +304,20 @@ class Store:
         entry = find_by_name(name)
         return self.fetch(entry) if entry else {"skip": "not found"}
 
-    def closure(self, got):
-        """The jars a plugin needs (its own first), or a reason why a dependency is missing."""
-        jars, done = [got["jar"]], {norm(got["meta"]["name"])}
+    def closure(self, got, own=None, skip=()):
+        """The jars a plugin needs (its own first), or a reason why a dependency is missing. A
+        dependency comes first from own (provided(...) of the plugins tested together): with
+        FastAsyncWorldEdit in the set, PlotSquared's WorldEdit is FastAsyncWorldEdit, not a second
+        WorldEdit beside it. Dependencies named in skip (normalised) take no jar."""
+        own = own or {}
+        jars, done = [got["jar"]], {norm(got["meta"]["name"]), *skip}
         todo = list(got["meta"]["depend"]) + USES.get(norm(got["meta"]["name"]), [])
         for d in got.get("deps", []):
             dep = self.fetch(d)
+            if "jar" in dep and norm(dep["meta"]["name"]) in skip:
+                continue
+            if "jar" in dep and own.get(norm(dep["meta"]["name"]), dep) is not dep:
+                continue  # one of the plugins tested together provides it
             if "jar" in dep and dep["jar"] not in jars:
                 jars.append(dep["jar"])
                 done.add(norm(dep["meta"]["name"]))
@@ -319,7 +328,7 @@ class Store:
                 continue
             done.add(norm(name))
             with self.lock:
-                dep = self.by_name.get(norm(name))
+                dep = own.get(norm(name)) or self.by_name.get(norm(name))
             if dep is None:
                 dep = self.lookup(name)
                 if "jar" not in dep:
@@ -328,6 +337,30 @@ class Store:
                 jars.append(dep["jar"])
             todo += dep["meta"]["depend"]
         return jars, None
+
+
+def provided(gots):
+    """The plugin names (their own, then what they provide) of fetched plugins: {norm name: got}."""
+    own = {}
+    for got in gots:
+        own.setdefault(norm(got["meta"]["name"]), got)
+    for got in gots:
+        for n in got["meta"]["provides"]:
+            own.setdefault(norm(n), got)
+    return own
+
+
+def double_provider(jars):
+    """Why jars tested together cannot be: two of them are or provide the same plugin (WorldEdit
+    beside FastAsyncWorldEdit, which brings its own WorldEdit classes), else None."""
+    seen = {}
+    for jar in jars:
+        meta = plugin_meta(jar) or {"name": "", "provides": []}
+        for n in {norm(x) for x in [meta["name"]] + meta["provides"] if x}:
+            if n in seen and seen[n] != meta["name"]:
+                return f"{seen[n]} and {meta['name']} are both {n}"
+            seen[n] = meta["name"]
+    return None
 
 
 # ---------------------------------------------------------------- runs
@@ -358,30 +391,36 @@ ENVIRONMENT = re.compile(
     # a plugin's data pack function for older versions (old game rule names), which Vanilla rejects too
     r"|Failed to load function \S+: Whilst parsing command on line \d+: command\.unknown\.argument at position \d+: gamerule"
     # Sleep's functions run /tick, which needs permission level 3 (functions have 2): Vanilla rejects them too
-    r"|Failed to load function sleep:app/tick_\S+: Whilst parsing command on line \d+: command\.unknown\.argument"
+    r"|Failed to load function sleep:app/tick_\S+: Whilst parsing command on line \d+: (?:command\.unknown\.argument"
+    r"|Unknown or incomplete command)"
     # update checks need the internet, which the test servers may not reach
     r"|cannot check for updates|Failed to check for updates|Failed to check for latest release"
+    r"|Failed to parse packetevents version"
     r"|GitHub returned status code 403|Server returned HTTP response code: 403 for URL: https://api\.github\.com/"
     # the test servers run in offline mode: Mojang knows no profile of the test players' UUIDs
     r"|Could not fetch name for uuid: .*api\.minecraftservices\.com/minecraft/profile/lookup"
     # a Paper method with the plugin's relocated Adventure in its signature: Paper has none either
     r"|NoSuchMethodError: '[^']*(?<!net\.kyori)\.adventure\.text\.Component"
+    # the probe's command that throws on purpose (the scenario "Remote console")
+    r"|Unhandled exception executing command 'ssrcon' in plugin"
     # the test runs commands without arguments: a plugin that reads the first one unchecked fails on Paper too
     r"|Unhandled exception executing command '\S+' in plugin .*ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0")
 # The plugin's own word that it does not support this Minecraft version (it would fail on Paper
-# 26.3 the same way): reported as not-ready, not as the layer's failure.
+# the same way): reported as not-ready, not as the layer's failure.
 NOT_READY = [
-    (re.compile(r"Unsupported minecraft server version"), "the plugin rejects 26.3"),
-    (re.compile(r"Minecraft [\d.]+ is not supported"), "the plugin rejects 26.3"),
-    (re.compile(r"Missing NMSWrapper implementation for version"), "the plugin has no Minecraft internals adapter for 26.3"),
+    (re.compile(r"Unsupported minecraft server version"), f"the plugin rejects {MINECRAFT}"),
+    (re.compile(r"Minecraft [\d.]+ is not supported"), f"the plugin rejects {MINECRAFT}"),
+    (re.compile(r"Missing NMSWrapper implementation for version|No implementation found for version"),
+     f"the plugin has no Minecraft internals adapter for {MINECRAFT}"),
+    (re.compile(r"supports Minecraft \S+ up to \(not including\) "), f"the plugin rejects {MINECRAFT}"),
     (re.compile(r"Missing required JVM argument: -javaagent"), "needs a Java agent at JVM start (Nova)"),
     (re.compile(r"ChannelNotRegisteredException"), "sends on a channel it never registered (Paper throws as well)"),
     (re.compile(r"kr\.toxicity\.hud\.shaded\.kotlin\.UninitializedPropertyAccessException: lateinit property nms"),
-     "the plugin has no Minecraft internals adapter for 26.3"),
+     f"the plugin has no Minecraft internals adapter for {MINECRAFT}"),
     (re.compile(r"UnsupportedClassVersionError: .* class file version \d+\.0|is built for Java \d+, the layer runs on Java"),
      "built for a newer Java than the runtime the test ran on"),
     (re.compile(r"Failed same module check: subclass \S+ .* sealed class net\.kyori\.adventure\."),
-     "implements a sealed Adventure type of an older Adventure (Paper 26.3's Adventure refuses it as well)"),
+     "implements a sealed Adventure type of an older Adventure (Paper's Adventure refuses it as well)"),
     (re.compile(r"Migration of schema \S+ to version .* failed! Changes successfully rolled back"),
      "its own database migration fails on its default database (Paper fails the same way)"),
     (re.compile(r"ClassCastException: class [\w.]+\.net\.kyori\.adventure\.text\.\w+ cannot be cast to class net\.kyori\.adventure\.text\.Component"),
@@ -613,7 +652,7 @@ def finish(server, result, work):
     else:
         gone = [c for c in MOJANG_CLASS_MISSING.findall(text) if c not in minecraft_classes(CACHE_DIR)]
         if gone:
-            result["not_ready"] = f"built for another Minecraft version ({gone[0]} is not in 26.3)"
+            result["not_ready"] = f"built for another Minecraft version ({gone[0]} is not in {MINECRAFT})"
     result["notes"] = notes[:5]
     result["exceptions"] = sorted(exceptions, key=lambda k: -exceptions[k])[:15]
     return result
@@ -624,10 +663,12 @@ CACHE_DIR = ""  # set by main: the download cache (Mojang's server jar)
 
 
 def minecraft_classes(cache):
-    """Class names (internal) of Mojang's server jar in the cache, empty when it is not there."""
+    """Class names (internal) of Mojang's server jar of nms/minecraft.txt in the cache, empty when it is not there."""
     if cache not in _MINECRAFT_CLASSES:
         names = set()
-        for jar in glob.glob(os.path.join(cache, "minecraft", "*", "META-INF", "versions", "*", "server-*.jar")):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nms", "minecraft.txt")) as f:
+            sha = [line.split()[2] for line in f if line.strip() and not line.startswith("#")][0]
+        for jar in glob.glob(os.path.join(cache, "minecraft", sha, "META-INF", "versions", "*", "server-*.jar")):
             with zipfile.ZipFile(jar) as z:
                 names |= {n[:-6] for n in z.namelist() if n.endswith(".class")}
         _MINECRAFT_CLASSES[cache] = names
@@ -664,6 +705,14 @@ def status(result, tested):
 
 # ---------------------------------------------------------------- main
 
+def run_gate():
+    """On a machine shared with other heavy work: starts this script again through the command
+    HEAVY_RUN_GATE names (`<gate> run <command>`), which runs it once there is room for its servers."""
+    gate = os.environ.pop("HEAVY_RUN_GATE", "")
+    if gate:
+        os.execvp(gate, [gate, "run", sys.executable, *sys.argv])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", required=True, help="the command that starts the host in the current directory")
@@ -684,6 +733,7 @@ def main():
     ap.add_argument("--max-commands", type=int, default=12)
     ap.add_argument("--start-timeout", type=int, default=180)
     args = ap.parse_args()
+    run_gate()
     global CACHE_DIR
     CACHE_DIR = args.cache
     os.makedirs(args.out, exist_ok=True)
@@ -727,16 +777,19 @@ def main():
     combos = [] if args.no_combos else (args.combo or (DEFAULT_COMBOS if not args.only else []))
     for combo in combos:
         names = [n.strip() for n in combo.split(",") if n.strip()]
-        jars, tested, missing = [], [], []
+        jars, tested, missing, gots = [], [], [], []
         for n in names:
             got = store.by_name.get(norm(n))
             if got is None:
                 entry = find_by_name(n)
                 got = store.fetch(entry) if entry else {"skip": "not found"}
+            gots.append((n, got))
+        own = provided([got for _, got in gots if "jar" in got])
+        for n, got in gots:
             if "jar" not in got:
                 missing.append(n)
                 continue
-            more, why = store.closure(got)
+            more, why = store.closure(got, own)
             if why:
                 missing.append(f"{n}: {why}")
                 continue
@@ -745,6 +798,8 @@ def main():
         case = {"name": "combo: " + " + ".join(names), "source": "combo", "tested": tested, "jars": jars}
         if missing:
             case["skip"] = "missing " + ", ".join(missing)
+        elif double_provider(jars):
+            case["skip"] = double_provider(jars)
         cases.append(case)
 
     args.tested_names = {c["name"]: {norm(t) for t in c.get("tested", [])} for c in cases}
@@ -791,7 +846,7 @@ def report(args, cases):
              f"{len(tested)} plugins tested ({len(cases) - len(tested)} skipped, not needed or combinations): "
              f"{len(enabled)} enable ({pct(len(enabled), len(tested))}), "
              f"{len(passed)} pass without any error ({pct(len(passed), len(tested))}). "
-             f"{len(not_ready)} not ready for 26.3 themselves (not counted).", "",
+             f"{len(not_ready)} not ready for {MINECRAFT} themselves (not counted).", "",
              "| # | Plugin | Version | Status | Not implemented / errors |", "|---:|---|---|---|---|"]
     for i, c in enumerate(cases, 1):
         detail = "; ".join(c.get("not_implemented", [])[:6])

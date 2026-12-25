@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -16,44 +17,32 @@ public final class SoulScoreboard {
     public static final int VERSION_MAJOR = 1;
     public static final int VERSION_MINOR = 1;
 
-    /** Constants display_slot. */
-    public static final class display_slot {
-        private display_slot() {}
-        public static final int LIST = 0;
-        public static final int SIDEBAR = 1;
-        public static final int BELOW_NAME = 2;
-        public static final int SIDEBAR_TEAM_BLACK = 3;
-    }
+    // Constants display_slot.
+    public static final int DISPLAY_SLOT_LIST = 0;
+    public static final int DISPLAY_SLOT_SIDEBAR = 1;
+    public static final int DISPLAY_SLOT_BELOW_NAME = 2;
+    public static final int DISPLAY_SLOT_SIDEBAR_TEAM_BLACK = 3;
 
-    /** Constants render_type. */
-    public static final class render_type {
-        private render_type() {}
-        public static final int INTEGER = 0;
-        public static final int HEARTS = 1;
-    }
+    // Constants render_type.
+    public static final int RENDER_TYPE_INTEGER = 0;
+    public static final int RENDER_TYPE_HEARTS = 1;
 
-    /** Constants number_format. */
-    public static final class number_format {
-        private number_format() {}
-        public static final int NONE = 0;
-        public static final int BLANK = 1;
-        public static final int STYLED = 2;
-        public static final int FIXED = 3;
-    }
+    // Constants number_format.
+    public static final int NUMBER_FORMAT_NONE = 0;
+    public static final int NUMBER_FORMAT_BLANK = 1;
+    public static final int NUMBER_FORMAT_STYLED = 2;
+    public static final int NUMBER_FORMAT_FIXED = 3;
 
-    /** Constants team_option. */
-    public static final class team_option {
-        private team_option() {}
-        public static final int DISPLAY_NAME = 0;
-        public static final int COLOR = 1;
-        public static final int PREFIX = 2;
-        public static final int SUFFIX = 3;
-        public static final int FRIENDLY_FIRE = 4;
-        public static final int SEE_FRIENDLY_INVISIBLES = 5;
-        public static final int NAMETAG_VISIBILITY = 6;
-        public static final int DEATH_MESSAGE_VISIBILITY = 7;
-        public static final int COLLISION_RULE = 8;
-    }
+    // Constants team_option.
+    public static final int TEAM_OPTION_DISPLAY_NAME = 0;
+    public static final int TEAM_OPTION_COLOR = 1;
+    public static final int TEAM_OPTION_PREFIX = 2;
+    public static final int TEAM_OPTION_SUFFIX = 3;
+    public static final int TEAM_OPTION_FRIENDLY_FIRE = 4;
+    public static final int TEAM_OPTION_SEE_FRIENDLY_INVISIBLES = 5;
+    public static final int TEAM_OPTION_NAMETAG_VISIBILITY = 6;
+    public static final int TEAM_OPTION_DEATH_MESSAGE_VISIBILITY = 7;
+    public static final int TEAM_OPTION_COLLISION_RULE = 8;
 
     /** Record TeamInfo: layout, size and field offsets. */
     public static final class TeamInfo {

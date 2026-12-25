@@ -7,6 +7,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 
@@ -19,10 +20,21 @@ import org.bukkit.NamespacedKey;
 final class VLoginConnection implements PlayerLoginConnection {
     private final VConfigConnection connection;
     private final PlayerProfile profile;
+    /** Whether the tapped connection of the login is open, null when untapped. */
+    private final BooleanSupplier open;
 
-    VLoginConnection(PlayerProfile profile, InetAddress address) {
+    private final InetSocketAddress virtualHost;
+
+    VLoginConnection(PlayerProfile profile, InetAddress address, String hostname) {
+        this(profile, new InetSocketAddress(address, 0), hostname, null);
+    }
+
+    /** {@code hostname}: the handshake's {@code host:port} ({@link PreLogin#hostname}). */
+    VLoginConnection(PlayerProfile profile, InetSocketAddress address, String hostname, BooleanSupplier open) {
         this.connection = new VConfigConnection(profile, address);
         this.profile = profile;
+        this.open = open;
+        this.virtualHost = ServerPing.virtualHost(hostname);
     }
 
     /** The message of a plugin's {@link #disconnect}, null while the player may join. */
@@ -52,7 +64,7 @@ final class VLoginConnection implements PlayerLoginConnection {
 
     @Override
     public boolean isConnected() {
-        return connection.isConnected();
+        return connection.isConnected() && (open == null || open.getAsBoolean());
     }
 
     @Override
@@ -72,7 +84,7 @@ final class VLoginConnection implements PlayerLoginConnection {
 
     @Override
     public InetSocketAddress getVirtualHost() {
-        return connection.getVirtualHost();
+        return virtualHost;
     }
 
     @Override

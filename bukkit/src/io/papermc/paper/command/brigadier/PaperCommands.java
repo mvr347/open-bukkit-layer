@@ -28,6 +28,11 @@ public class PaperCommands
 
     /** The owner of the handler that runs; null outside the event. */
     private LifecycleEventOwner currentContext;
+    /**
+     * Paper's field of Mojang's build context, which plugins read by reflection in the event
+     * (MonkeyLib538); null without NMS mode, typed Object for the plugin managers above.
+     */
+    private Object buildContext;
     /** Whether the registrar is closed: outside the {@code COMMANDS} event, as on Paper (plugins set it by reflection). */
     private boolean invalid = true;
 
@@ -37,6 +42,9 @@ public class PaperCommands
     }
 
     public void setValid() {
+        if (org.openbukkit.NmsMode.running()) {
+            buildContext = getBuildContext();
+        }
         invalid = false;
     }
 

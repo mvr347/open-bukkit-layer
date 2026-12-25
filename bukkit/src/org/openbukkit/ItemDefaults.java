@@ -39,8 +39,8 @@ public final class ItemDefaults {
     /** The default component {@code id} of {@code item} as SNBT, null when the item has none. */
     static String component(NamespacedKey item, String id) {
         Native.scratch();
-        long stack = Api.stack("{id:" + Snbt.quote(item.toString()) + ",count:1}");
-        if (stack == SoulCore.item_stack.EMPTY) {
+        long stack = Api.stackOrEmpty("{id:" + Snbt.quote(item.toString()) + ",count:1}");
+        if (stack == SoulCore.ITEM_STACK_EMPTY) {
             return null;
         }
         try {
@@ -77,8 +77,8 @@ public final class ItemDefaults {
 
     /** The furnace burn time of the item in ticks ({@code minecraft:cooking_fuel}), 0 for no fuel. */
     public static int fuelTicks(NamespacedKey item) {
-        long stack = Api.stack("{id:" + Snbt.quote(item.toString()) + ",count:1}");
-        if (stack == SoulCore.item_stack.EMPTY) {
+        long stack = Api.stackOrEmpty("{id:" + Snbt.quote(item.toString()) + ",count:1}");
+        if (stack == SoulCore.ITEM_STACK_EMPTY) {
             return 0;
         }
         try {
@@ -116,7 +116,7 @@ public final class ItemDefaults {
         JsonElement json = null;
         var s = Native.scratch();
         if (SoulData.registry_entry(Native.plugin, s.str("minecraft:context_int_provider"), s.str(id), Native.sink(s))
-                == SoulCore.status.OK) {
+                == SoulCore.STATUS_OK) {
             json = JsonParser.parseString(Native.sunk());
         } else {
             int colon = id.indexOf(':');

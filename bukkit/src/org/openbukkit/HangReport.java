@@ -53,8 +53,8 @@ final class HangReport {
         spec.set(ADDRESS, SoulHosting.HangReport.drop, MemorySegment.NULL);
         spec.set(ADDRESS, SoulHosting.HangReport.user, MemorySegment.NULL);
         int status = SoulHosting.set_hang_report(Native.plugin, spec);
-        if (status != SoulCore.status.OK) {
-            Native.log(SoulCore.log_level.WARN, "The Java thread dump on hangs is off (status " + status + ")");
+        if (status != SoulCore.STATUS_OK) {
+            Native.log(SoulCore.LOG_LEVEL_WARN, "The Java thread dump on hangs is off (status " + status + ")");
         }
     }
 

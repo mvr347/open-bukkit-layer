@@ -18,31 +18,69 @@ import org.bukkit.plugin.Plugin;
 
 /**
  * The connection of a player who is logging in, for Paper's {@code AsyncPlayerConnectionConfigureEvent}
- * (fired with the login, before the join), or of a player a plugin sent back to configuration
+ * (in its configuration, held there by the layer: {@link ConfigurePhase}; without that with the
+ * login, before the join), or of a player a plugin sent back to configuration
  * ({@code PlayerConnectionReconfigureEvent}, with its connection number). Its client options are
  * Vanilla's defaults: the client's own arrive later. A plugin's {@link #disconnect} refuses the login.
  */
 final class VConfigConnection implements PlayerConfigurationConnection {
     private final PlayerProfile profile;
-    private final InetAddress address;
+    private final InetSocketAddress address;
     /** The connection a plugin sent back to configuration ({@code network.reconfigure}); 0 at the login. */
     final long reconfiguring;
+    /** The connection the layer holds in its first configuration ({@link ConfigurePhase}); 0 when none. */
+    final long configuring;
     /** The message of a plugin's {@link #disconnect}, null while the player may join. */
     Component kick;
+    /** The resource packs of a held connection. */
+    final ConfigurePacks packs = new ConfigurePacks(this);
+
+    private final Audience audience;
+    /** Whether the layer still holds the connection: its packets are the configuration's. */
+    private boolean held;
 
     VConfigConnection(PlayerProfile profile, InetAddress address) {
         this(profile, address, 0);
     }
 
+    /** A login's connection with the address its login connection has ({@link VLoginConnection}). */
+    VConfigConnection(PlayerProfile profile, InetSocketAddress address) {
+        this(profile, address, 0, 0);
+    }
+
     VConfigConnection(PlayerProfile profile, InetAddress address, long reconfiguring) {
+        this(profile, address, reconfiguring, 0);
+    }
+
+    VConfigConnection(PlayerProfile profile, InetAddress address, long reconfiguring, long configuring) {
+        this(profile, new InetSocketAddress(address, 0), reconfiguring, configuring);
+    }
+
+    private VConfigConnection(PlayerProfile profile, InetSocketAddress address, long reconfiguring, long configuring) {
         this.profile = profile;
         this.address = address;
         this.reconfiguring = reconfiguring;
+        this.configuring = configuring;
+        held = configuring != 0;
+        audience = held ? ConfigurePhase.audience(this) : Audience.empty();
     }
 
+    /** Sends a held connection a configuration packet; dropped once the event is over and the client joins. */
+    synchronized void send(byte[] body) {
+        if (held) {
+            ConfigurePhase.send(configuring, body);
+        }
+    }
+
+    /** The event is over: the layer releases the connection next. */
+    synchronized void release() {
+        held = false;
+    }
+
+    /** Dialogs and resource packs of a held connection; nothing reaches a connection the layer does not hold in configuration. */
     @Override
     public Audience getAudience() {
-        return Audience.empty();
+        return audience;
     }
 
     @Override
@@ -113,6 +151,11 @@ final class VConfigConnection implements PlayerConfigurationConnection {
     }
 
     @Override
+    public io.papermc.paper.mods.ModList getModList() {
+        return VModList.ofConnection(configuring != 0 ? configuring : reconfiguring);
+    }
+
+    @Override
     public void storeCookie(NamespacedKey key, byte[] value) {
         throw new UnsupportedOperationException("Open Bukkit Layer: cookies during the login are not supported yet");
     }
@@ -137,11 +180,14 @@ final class VConfigConnection implements PlayerConfigurationConnection {
     @Override
     public void disconnect(Component reason) {
         kick = reason == null ? Component.empty() : reason;
+        if (configuring != 0) {
+            ConfigurePhase.disconnect(configuring, kick);
+        }
     }
 
     @Override
     public boolean isConnected() {
-        return kick == null;
+        return kick == null && (configuring == 0 || ConfigurePhase.open(configuring));
     }
 
     @Override
@@ -156,7 +202,7 @@ final class VConfigConnection implements PlayerConfigurationConnection {
 
     @Override
     public InetSocketAddress getClientAddress() {
-        return new InetSocketAddress(address, 0);
+        return address;
     }
 
     @Override

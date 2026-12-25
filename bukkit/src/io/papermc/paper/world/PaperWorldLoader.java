@@ -3,7 +3,6 @@ package io.papermc.paper.world;
 
 import io.papermc.paper.world.saveddata.PaperLevelOverrides;
 import io.papermc.paper.world.saveddata.PaperWorldPDC;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.resources.ResourceKey;
@@ -29,7 +28,8 @@ public record PaperWorldLoader(MinecraftServer server, String levelId) {
      * hardcore flag the plugin sets stays on this view).
      */
     public static LoadedWorldData loadWorldData(MinecraftServer server, ResourceKey<Level> dimension, String name) {
-        UUID uuid = UUID.nameUUIDFromBytes(dimension.identifier().toString().getBytes(StandardCharsets.UTF_8));
+        String key = dimension.identifier().toString();
+        UUID uuid = org.openbukkit.NmsWorldUuids.of(key);
         return new LoadedWorldData(
                 name,
                 uuid,

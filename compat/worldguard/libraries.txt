@@ -1,0 +1,4 @@
+# Compile-time only: the WorldGuard and WorldEdit plugin jars the bridge is written against (never shipped).
+# <url> <sha1>
+https://cdn.modrinth.com/data/DKY9btbd/versions/dsmlZDF4/worldguard-bukkit-7.0.22.jar bd4d86541e47fe07cc1772d7fa3f8ae607d4391e
+https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar 4de34cb32f338a7727f0c1cc4a0f7ebff3fcc3a3

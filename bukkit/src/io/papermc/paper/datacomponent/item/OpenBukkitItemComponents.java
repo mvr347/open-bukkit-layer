@@ -82,8 +82,23 @@ public abstract class OpenBukkitItemComponents implements ItemComponentTypesBrid
     @Override
     public TooltipDisplay.Builder tooltipDisplay() {
         return new TooltipDisplay.Builder() {
+            boolean split = true;
             boolean hide;
             final Set<DataComponentType> hidden = new LinkedHashSet<>();
+
+            @Override
+            public TooltipDisplay.Builder splitLines(boolean split) {
+                this.split = split;
+                return this;
+            }
+
+            @Override
+            public TooltipDisplay.Builder hiddenComponents(
+                    io.papermc.paper.registry.set.RegistryKeySet<DataComponentType> types) {
+                hidden.clear();
+                hidden.addAll(types.resolve());
+                return this;
+            }
 
             @Override
             public TooltipDisplay.Builder hideTooltip(boolean hide) {
@@ -106,7 +121,7 @@ public abstract class OpenBukkitItemComponents implements ItemComponentTypesBrid
 
             @Override
             public TooltipDisplay build() {
-                return new Tooltip(hide, Set.copyOf(hidden));
+                return new Tooltip(split, hide, Set.copyOf(hidden));
             }
         };
     }

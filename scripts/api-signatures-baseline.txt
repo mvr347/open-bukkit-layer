@@ -1,8 +1,10 @@
 # Members of the older API (scripts/legacy-api.txt) that the current API no longer has with the same
 # descriptor and that the layer does not adapt (LegacyAdapters): Paper removed them without a
 # counterpart. Checked by scripts/ApiSignatures.java (quick check); only ever remove lines.
+class com/destroystokyo/paper/block/BlockSoundGroup
 class io/papermc/paper/datacomponent/item/MapItemColor
 class io/papermc/paper/datacomponent/item/MapItemColor$Builder
+class io/papermc/paper/registry/data/InlinedRegistryBuilderProvider
 class net/kyori/adventure/audience/MessageType
 class net/kyori/adventure/internal/Internals
 class net/kyori/adventure/nbt/ArrayBinaryTag
@@ -45,6 +47,7 @@ class net/kyori/adventure/util/Buildable$Builder
 class net/kyori/adventure/util/UTF8ResourceBundleControl
 class org/bukkit/block/data/type/PinkPetals
 class org/bukkit/block/data/type/PointedDripstone$Thickness
+class org/bukkit/entity/CopperGolem$Oxidizing$AtTimeImpl
 class org/bukkit/event/world/TimeSkipEvent$SkipReason
 class org/bukkit/inventory/meta/BookMeta$BookMetaBuilder
 field com/destroystokyo/paper/entity/ai/VanillaGoal.CAT_LIE_ON_BED:Lcom/destroystokyo/paper/entity/ai/GoalKey;
@@ -58,6 +61,9 @@ field io/papermc/paper/datacomponent/DataComponentTypes.MAP_COLOR:Lio/papermc/pa
 field io/papermc/paper/datacomponent/DataComponentTypes.SWING_ANIMATION:Lio/papermc/paper/datacomponent/DataComponentType$Valued;
 field io/papermc/paper/registry/keys/DataComponentTypeKeys.MAP_COLOR:Lio/papermc/paper/registry/TypedKey;
 field io/papermc/paper/registry/keys/DataComponentTypeKeys.SWING_ANIMATION:Lio/papermc/paper/registry/TypedKey;
+field io/papermc/paper/registry/keys/FluidKeys.FLOWING_LAVA:Lio/papermc/paper/registry/TypedKey;
+field io/papermc/paper/registry/keys/FluidKeys.FLOWING_WATER:Lio/papermc/paper/registry/TypedKey;
+field io/papermc/paper/registry/keys/SoundEventKeys.INTENTIONALLY_EMPTY:Lio/papermc/paper/registry/TypedKey;
 field io/papermc/paper/registry/keys/tags/BlockTypeTagKeys.BAMBOO_PLANTABLE_ON:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/BlockTypeTagKeys.BIG_DRIPLEAF_PLACEABLE:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/BlockTypeTagKeys.CONCRETE_POWDER:Lio/papermc/paper/registry/tag/TagKey;
@@ -76,6 +82,8 @@ field io/papermc/paper/registry/keys/tags/EnchantmentTagKeys.TRADES_SAVANNA_SPEC
 field io/papermc/paper/registry/keys/tags/EnchantmentTagKeys.TRADES_SNOW_SPECIAL:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/EnchantmentTagKeys.TRADES_SWAMP_SPECIAL:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/EnchantmentTagKeys.TRADES_TAIGA_SPECIAL:Lio/papermc/paper/registry/tag/TagKey;
+field io/papermc/paper/registry/keys/tags/EntityTypeTagKeys.FREEZE_IMMUNE_ENTITY_TYPES:Lio/papermc/paper/registry/tag/TagKey;
+field io/papermc/paper/registry/keys/tags/EntityTypeTagKeys.IGNORES_POISON_AND_REGEN:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/ItemTypeTagKeys.BREWING_FUEL:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/ItemTypeTagKeys.DYEABLE:Lio/papermc/paper/registry/tag/TagKey;
 field io/papermc/paper/registry/keys/tags/StructureTagKeys.ON_JUNGLE_EXPLORER_MAPS:Lio/papermc/paper/registry/tag/TagKey;
@@ -89,6 +97,11 @@ field net/kyori/adventure/text/minimessage/internal/TagInternals.TAG_NAME_REGEX:
 field net/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode.BOTH:Lnet/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode;
 field net/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode.LEGACY_ONLY:Lnet/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode;
 field net/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode.MODERN_ONLY:Lnet/kyori/adventure/text/serializer/json/JSONOptions$HoverEventValueMode;
+field org/bukkit/Fluid.FLOWING_LAVA:Lorg/bukkit/Fluid;
+field org/bukkit/Fluid.FLOWING_WATER:Lorg/bukkit/Fluid;
+field org/bukkit/Particle.ITEM_SNOWBALL:Lorg/bukkit/Particle;
+field org/bukkit/Sound.INTENTIONALLY_EMPTY:Lorg/bukkit/Sound;
+field org/bukkit/Tag.ENTITY_TYPES_IGNORES_POISON_AND_REGEN:Lorg/bukkit/Tag;
 field org/bukkit/Tag.ITEMS_BREWING_FUEL:Lorg/bukkit/Tag;
 field org/bukkit/Tag.ITEMS_DYEABLE:Lorg/bukkit/Tag;
 field org/bukkit/Tag.NETHER_CARVER_REPLACEABLES:Lorg/bukkit/Tag;
@@ -104,6 +117,7 @@ method com/destroystokyo/paper/event/entity/SlimeTargetLivingEntityEvent.<init>(
 method com/destroystokyo/paper/event/entity/SlimeWanderEvent.<init>(Lorg/bukkit/entity/Slime;)V
 method com/destroystokyo/paper/event/player/PlayerConnectionCloseEvent.<init>(Ljava/util/UUID;Ljava/lang/String;Ljava/net/InetAddress;Z)V
 method com/destroystokyo/paper/event/server/AsyncTabCompleteEvent$Completion.examinableProperties()Ljava/util/stream/Stream;
+method com/destroystokyo/paper/event/server/PaperServerListPingEvent.<init>(Lcom/destroystokyo/paper/network/StatusClient;Lnet/kyori/adventure/text/Component;IILjava/lang/String;ILorg/bukkit/util/CachedServerIcon;)V
 method io/papermc/paper/InternalAPIBridge.restricted(Ljava/util/function/Predicate;)Ljava/util/function/Predicate;
 method io/papermc/paper/event/block/CompostItemEvent.<init>(Lorg/bukkit/block/Block;Lorg/bukkit/inventory/ItemStack;Z)V
 method io/papermc/paper/event/entity/EntityCompostItemEvent.<init>(Lorg/bukkit/entity/Entity;Lorg/bukkit/block/Block;Lorg/bukkit/inventory/ItemStack;Z)V
@@ -223,6 +237,10 @@ method net/kyori/adventure/util/Codec.of(Lnet/kyori/adventure/util/Codec$Decoder
 method net/kyori/adventure/util/HSVLike.examinableProperties()Ljava/util/stream/Stream;
 method net/kyori/adventure/util/HSVLike.of(FFF)Lnet/kyori/adventure/util/HSVLike;
 method net/kyori/adventure/util/ShadyPines.enumSet(Ljava/lang/Class;[Ljava/lang/Enum;)Ljava/util/Set;
+method org/bukkit/Server$Spigot.getBukkitConfig()Lorg/bukkit/configuration/file/YamlConfiguration;
+method org/bukkit/Server$Spigot.getConfig()Lorg/bukkit/configuration/file/YamlConfiguration;
+method org/bukkit/Server$Spigot.getPaperConfig()Lorg/bukkit/configuration/file/YamlConfiguration;
+method org/bukkit/Server$Spigot.getSpigotConfig()Lorg/bukkit/configuration/file/YamlConfiguration;
 method org/bukkit/UnsafeValues.colorDownsamplingGsonComponentSerializer()Lnet/kyori/adventure/text/serializer/gson/GsonComponentSerializer;
 method org/bukkit/UnsafeValues.componentFlattener()Lnet/kyori/adventure/text/flattener/ComponentFlattener;
 method org/bukkit/UnsafeValues.computeTooltipLines(Lorg/bukkit/inventory/ItemStack;Lio/papermc/paper/inventory/tooltip/TooltipContext;Lorg/bukkit/entity/Player;)Ljava/util/List;
@@ -253,6 +271,7 @@ method org/bukkit/UnsafeValues.resolveWithContext(Lnet/kyori/adventure/text/Comp
 method org/bukkit/UnsafeValues.serializeItem(Lorg/bukkit/inventory/ItemStack;)[B
 method org/bukkit/UnsafeValues.serializeStack(Lorg/bukkit/inventory/ItemStack;)Ljava/util/Map;
 method org/bukkit/UnsafeValues.setBiomeKey(Lorg/bukkit/RegionAccessor;IIILorg/bukkit/NamespacedKey;)V
+method org/bukkit/block/Block.getSoundGroup()Lcom/destroystokyo/paper/block/BlockSoundGroup;
 method org/bukkit/block/data/type/PointedDripstone.getThickness()Lorg/bukkit/block/data/type/PointedDripstone$Thickness;
 method org/bukkit/block/data/type/PointedDripstone.setThickness(Lorg/bukkit/block/data/type/PointedDripstone$Thickness;)V
 method org/bukkit/command/CommandSender.sendMessage(Lnet/kyori/adventure/identity/Identity;Lnet/kyori/adventure/text/Component;Lnet/kyori/adventure/audience/MessageType;)V

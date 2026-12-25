@@ -49,8 +49,21 @@ public final class KeyedStandIn implements InvocationHandler {
                 break;
             case "isRegistered":
                 return true;
+            case "is":
+                if (m.getParameterCount() == 1) {
+                    return switch (args[0]) {
+                        case io.papermc.paper.registry.TypedKey<?> k ->
+                            key.asString().equals(k.key().asString());
+                        case io.papermc.paper.registry.tag.TagKey<?> t ->
+                            VTag.has(t.registryKey().key().asString(), t.key().asString(), key);
+                        case net.kyori.adventure.key.Key k -> key.asString().equals(k.asString());
+                        case null, default -> false;
+                    };
+                }
+                break;
             case "translationKey", "getTranslationKey":
-                return translationKey;
+                // The API's own key where it has one (Villager.Profession, Biome), as Paper keeps it.
+                return m.isDefault() ? InvocationHandler.invokeDefault(proxy, m, args) : translationKey;
             case "equals":
                 return proxy == args[0];
             case "hashCode":

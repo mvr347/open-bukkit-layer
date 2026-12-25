@@ -35,11 +35,24 @@ public final class VMenuTypes {
         }
         return switch (path) {
             case "generic_3x3" -> new Object[] {InventoryType.DISPENSER, 9};
-            case "crafter_3x3" -> new Object[] {InventoryType.CRAFTER, 9};
             case "hopper" -> new Object[] {InventoryType.HOPPER, 5};
             case "shulker_box" -> new Object[] {InventoryType.SHULKER_BOX, 27};
             default -> null;
         };
+    }
+
+    /** The title of a menu its plugin gives none: the block's name. */
+    private static Component defaultTitle(String path) {
+        String name = switch (path) {
+            case "generic_9x6" -> "chestDouble";
+            case "generic_3x3" -> "dispenser";
+            case "crafter_3x3" -> "crafter";
+            case "shulker_box" -> "shulkerBox";
+            case "brewing_stand" -> "brewing";
+            case "beacon", "blast_furnace", "furnace", "hopper", "lectern", "smoker" -> path;
+            default -> "chest";
+        };
+        return Component.translatable("container." + name);
     }
 
     /** The default title of a workstation a plugin may open; null for the other menus. */
@@ -85,6 +98,21 @@ public final class VMenuTypes {
         @Override
         public NamespacedKey getKey() {
             return key;
+        }
+
+        @Override
+        public boolean is(io.papermc.paper.registry.TypedKey k) {
+            return k != null && is(k.key());
+        }
+
+        @Override
+        public boolean is(net.kyori.adventure.key.Key k) {
+            return k != null && key.asString().equals(k.asString());
+        }
+
+        @Override
+        public boolean is(io.papermc.paper.registry.tag.TagKey tag) {
+            return tag != null && org.openbukkit.registry.KeyedElement.tagged(this, tag);
         }
 
         @Override
@@ -144,6 +172,7 @@ public final class VMenuTypes {
         private Location location;
         private Merchant merchant;
         private boolean checkReachable;
+        private java.util.function.Predicate<? super HumanEntity> validator;
 
         Builder(Type type) {
             this.type = type;
@@ -156,6 +185,7 @@ public final class VMenuTypes {
             b.location = location == null ? null : location.clone();
             b.merchant = merchant;
             b.checkReachable = checkReachable;
+            b.validator = validator;
             return b;
         }
 
@@ -168,6 +198,12 @@ public final class VMenuTypes {
         @Override
         public Builder checkReachable(boolean checkReachable) {
             this.checkReachable = checkReachable;
+            return this;
+        }
+
+        @Override
+        public Builder validator(java.util.function.Predicate validator) {
+            this.validator = validator;
             return this;
         }
 
@@ -190,10 +226,12 @@ public final class VMenuTypes {
             }
             VInventoryView view = (VInventoryView) createView(player);
             view.checkReachable = checkReachable;
+            view.validator = validator;
             if (view.top instanceof VMenuInventory m) m.builder = true;
             if (location != null && org.openbukkit.abi.SoulMenuTargets.available())
                 view.target = VMenuTarget.capture(view.top);
             if (view.target != null) view.target.reserve(view);
+            else MenuEvents.buildCrafter(view);
             return view;
         }
 
@@ -209,13 +247,12 @@ public final class VMenuTypes {
                 if (path.equals("beacon") && state instanceof org.bukkit.block.Beacon) {
                     VMenuInventory inv = VMenuInventory.create(player, type.key.toString());
                     inv.bound = location.getBlock().getLocation();
-                    return VInventoryView.create(
-                            player, inv, title != null ? title : InventoryType.BEACON.defaultTitle());
+                    return VInventoryView.create(player, inv, title != null ? title : defaultTitle(path));
                 }
             }
             if (path.equals("beacon")) {
                 VMenuInventory inv = VMenuInventory.create(player, type.key.toString());
-                return VInventoryView.create(player, inv, title == null ? InventoryType.BEACON.defaultTitle() : title);
+                return VInventoryView.create(player, inv, title == null ? defaultTitle(path) : title);
             }
             if (switch (path) {
                 case "furnace", "blast_furnace", "smoker", "brewing_stand", "lectern", "crafter_3x3" -> true;
@@ -233,16 +270,15 @@ public final class VMenuTypes {
                         Materials.state(org.bukkit.Material.valueOf(block.toUpperCase(java.util.Locale.ROOT))),
                         nbt);
                 VBlockInventory inv = VBlockInventory.create(state, id, false);
-                inv.backing().virtual = true;
-                return VInventoryView.create(
-                        player, inv, title == null ? inv.getType().defaultTitle() : title);
+                return VInventoryView.create(player, inv, title == null ? defaultTitle(path) : title);
             }
             Object[] storage = storage(path);
             if (storage != null) {
-                VCustomInventory inv =
-                        VCustomInventory.create((InventoryType) storage[0], (int) storage[1], null, title);
-                inv.virtual = true;
-                return VInventoryView.create(player, inv, inv.title);
+                VCustomInventory inv = VCustomInventory.create(
+                        (InventoryType) storage[0], (int) storage[1], null, title == null ? defaultTitle(path) : title);
+                VInventoryView view = VInventoryView.create(player, inv, inv.title);
+                view.ofMenuType = true;
+                return view;
             }
             if (path.equals("merchant")) {
                 return VMerchant.view(player, merchant, title);
@@ -263,7 +299,9 @@ public final class VMenuTypes {
                     case "smithing" -> block.getType() == org.bukkit.Material.SMITHING_TABLE;
                     default -> block.getType().getKey().getKey().equals(path);
                 };
-                if (matches) inv.bound = block.getLocation();
+                // Without the workstation there its place still counts (bookshelves, sounds, the
+                // events' block). The player's own block needs no binding: the server uses it.
+                if (matches || !block.equals(player.getLocation().getBlock())) inv.bound = block.getLocation();
             }
             return VInventoryView.create(player, inv, t);
         }

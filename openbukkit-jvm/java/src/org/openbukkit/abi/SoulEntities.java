@@ -3,497 +3,24 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.entities 1.20: its constants, records and functions. */
+/** Interface soulshale.entities 1.32: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
-public final class SoulEntities {
+public final class SoulEntities extends SoulEntitiesPart1 {
     private SoulEntities() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 20;
-
-    /** Constants prop. */
-    public static final class prop {
-        private prop() {}
-        public static final int HEALTH = 1;
-        public static final int MAX_HEALTH = 2;
-        public static final int ABSORPTION = 3;
-        public static final int FIRE_TICKS = 4;
-        public static final int FREEZE_TICKS = 5;
-        public static final int AIR = 6;
-        public static final int FALL_DISTANCE = 7;
-        public static final int NO_GRAVITY = 8;
-        public static final int SILENT = 9;
-        public static final int GLOWING = 10;
-        public static final int INVULNERABLE = 11;
-        public static final int NO_AI = 12;
-        public static final int PERSISTENT = 13;
-        public static final int CUSTOM_NAME_VISIBLE = 14;
-        public static final int INVISIBLE = 15;
-        public static final int ON_GROUND = 16;
-        public static final int AGE = 17;
-        public static final int TICKS_LIVED = 18;
-        public static final int PORTAL_COOLDOWN = 19;
-        public static final int SNEAKING = 20;
-        public static final int SPRINTING = 21;
-        public static final int NETWORK_ID = 22;
-        public static final int WIDTH = 23;
-        public static final int HEIGHT = 24;
-        public static final int YAW = 25;
-        public static final int PITCH = 26;
-        public static final int HEAD_YAW = 27;
-        public static final int BODY_YAW = 28;
-        public static final int POSE = 29;
-        public static final int NPC_AI = 30;
-        public static final int NAVIGATING = 31;
-        public static final int JUMP = 32;
-        public static final int NPC_LISTED = 33;
-        public static final int ITEM_USE_HAND = 34;
-        public static final int ITEM_USE_REMAINING = 35;
-        public static final int ITEM_USE_START = 36;
-        public static final int ITEM_USE_END = 37;
-        public static final int NO_DAMAGE_TICKS = 38;
-        public static final int LAST_DAMAGE = 39;
-        public static final int MAX_NO_DAMAGE_TICKS = 40;
-        public static final int VISIBLE_BY_DEFAULT = 41;
-        public static final int READY_TO_SHEAR = 42;
-        public static final int GLIDING = 43;
-        public static final int SWIMMING = 44;
-        public static final int TAMED = 45;
-        public static final int PLAYING_DEAD = 46;
-        public static final int SPELL = 47;
-        public static final int SHIVERING = 48;
-        public static final int CHARGING = 49;
-        public static final int ANGER_END = 50;
-        public static final int COLLIDABLE = 51;
-        public static final int AWARE = 52;
-        public static final int INCENDIARY = 53;
-        public static final int MAX_AIR = 54;
-        public static final int MAX_DOMESTICATION = 55;
-        public static final int MOB_PICKUP = 56;
-        public static final int ARMOR_STAND_TICKS = 57;
-        public static final int ARMOR_STAND_MOVES = 58;
-        public static final int MINECART_MAX_SPEED = 59;
-        public static final int MINECART_SLOW_WHEN_EMPTY = 60;
-        public static final int SAVED = 61;
-        public static final int PLAYER_FOOD = 64;
-        public static final int PLAYER_SATURATION = 65;
-        public static final int PLAYER_EXHAUSTION = 66;
-        public static final int PLAYER_XP_LEVEL = 67;
-        public static final int PLAYER_XP_PROGRESS = 68;
-        public static final int PLAYER_XP_TOTAL = 69;
-        public static final int PLAYER_GAME_MODE = 70;
-        public static final int PLAYER_FLYING = 71;
-        public static final int PLAYER_MAY_FLY = 72;
-        public static final int PLAYER_FLY_SPEED = 73;
-        public static final int PLAYER_WALK_SPEED = 74;
-        public static final int PLAYER_SELECTED_SLOT = 75;
-        public static final int PLAYER_SLEEPING_IGNORED = 76;
-        public static final int PLAYER_TIME = 77;
-        public static final int PLAYER_TIME_FIXED = 78;
-        public static final int PLAYER_WEATHER = 79;
-        public static final int PLAYER_SATURATED_REGEN_RATE = 80;
-        public static final int PLAYER_UNSATURATED_REGEN_RATE = 81;
-        public static final int PLAYER_STARVATION_RATE = 82;
-        public static final int MINECART_DERAILED_X = 96;
-        public static final int MINECART_DERAILED_Y = 97;
-        public static final int MINECART_DERAILED_Z = 98;
-        public static final int MINECART_FLYING_X = 99;
-        public static final int MINECART_FLYING_Y = 100;
-        public static final int MINECART_FLYING_Z = 101;
-        public static final int HOOK_STATE = 128;
-        public static final int HOOK_OPEN_WATER = 129;
-        public static final int HOOK_HOOKED = 130;
-        public static final int HOOK_LURE_TIME = 131;
-        public static final int HOOK_BITE_TIME = 132;
-        public static final int EYE_TARGET = 133;
-        public static final int EYE_SIGNAL_TO = 134;
-        public static final int EYE_LIFE = 135;
-        public static final int EYE_DROP = 136;
-        public static final int BOAT_STATUS = 137;
-        public static final int SPAWN_REASON = 150;
-        public static final int ORIGIN = 151;
-        public static final int ORIGIN_WORLD = 152;
-        public static final int NO_PHYSICS = 153;
-        public static final int DEFAULT_GRAVITY = 154;
-        public static final int JUMPING = 155;
-        public static final int RIPTIDING = 156;
-        public static final int NO_ACTION_TICKS = 157;
-        public static final int AGGRESSIVE = 158;
-        public static final int KILLER = 159;
-        public static final int HEAD_ROT_SPEED = 160;
-        public static final int MAX_HEAD_PITCH = 161;
-        public static final int PANDA_EATING = 162;
-        public static final int PANDA_ON_BACK = 163;
-        public static final int PANDA_ROLLING = 164;
-        public static final int PANDA_SNEEZING = 165;
-        public static final int PANDA_SCARED = 166;
-        public static final int ENDERMAN_SCREAMING = 167;
-        public static final int ENDERMAN_STARED_AT = 168;
-        public static final int CAMEL_DASHING = 169;
-        public static final int DANCING = 170;
-        public static final int DANCE_TICKS = 171;
-        public static final int ALLAY_JUKEBOX = 172;
-        public static final int HOOK_MIN_WAIT = 173;
-        public static final int HOOK_MAX_WAIT = 174;
-        public static final int HOOK_MIN_LURE_ANGLE = 175;
-        public static final int HOOK_MAX_LURE_ANGLE = 176;
-        public static final int HOOK_APPLY_LURE = 177;
-        public static final int LIGHTNING_CAUSE = 178;
-        public static final int VEHICLE_DAMAGE = 179;
-        public static final int PLAYER_EXP_COOLDOWN = 180;
-        public static final int PLAYER_IDLE_MILLIS = 181;
-        public static final int PLAYER_TRANSFERRED = 182;
-        public static final int PLAYER_DEATH_SCORE = 183;
-        public static final int PLAYER_FLYING_FALL_DAMAGE = 184;
-        public static final int PLAYER_VIEW_DISTANCE = 185;
-        public static final int PLAYER_SIMULATION_DISTANCE = 186;
-        public static final int PLAYER_FISHING = 187;
-        public static final int DRAGON_PODIUM = 188;
-        public static final int TRADING_PLAYER = 189;
-        public static final int CAN_EXPLODE = 190;
-        public static final int POSE_FIXED = 191;
-        public static final int HOOK_MIN_LURE_TIME = 192;
-        public static final int HOOK_MAX_LURE_TIME = 193;
-        public static final int ARROWS_IN_BODY = 194;
-        public static final int ARROW_REMOVE_TIME = 195;
-        public static final int STINGERS_IN_BODY = 196;
-        public static final int STINGER_REMOVE_TIME = 197;
-        public static final int FREEZE_LOCKED = 198;
-        public static final int AIR_DRAG = 199;
-        public static final int BOOST_TICKS = 200;
-        public static final int CURRENT_BOOST_TICKS = 201;
-        public static final int DESPAWN_IN_PEACEFUL = 202;
-        public static final int DESPAWNS_IN_PEACEFUL = 203;
-        public static final int BURNS_IN_DAY = 204;
-        public static final int MOVE_SIDEWAYS = 205;
-        public static final int MOVE_UPWARDS = 206;
-        public static final int MOVE_FORWARDS = 207;
-        public static final int PLAYER_AFFECTS_SPAWNING = 208;
-        public static final int FRICTION_STATE = 209;
-        public static final int PLAYER_ENCHANTMENT_SEED = 210;
-        public static final int PLAYER_SEEN_CREDITS = 211;
-        public static final int PLAYER_WARDEN_LEVEL = 212;
-        public static final int PLAYER_WARDEN_COOLDOWN = 213;
-        public static final int PLAYER_WARDEN_SINCE_WARNING = 214;
-        public static final int COMBAT_IN = 215;
-        public static final int COMBAT_TAKING_DAMAGE = 216;
-        public static final int COMBAT_DURATION = 217;
-        public static final int COMBAT_LAST_DAMAGE_TIME = 218;
-        public static final int FOX_INTERESTED = 219;
-        public static final int FOX_LEAPING = 220;
-        public static final int FOX_FACEPLANTED = 221;
-        public static final int FOX_DEFENDING = 222;
-        public static final int PANDA_UNHAPPY_TICKS = 223;
-        public static final int PANDA_SNEEZE_TICKS = 224;
-        public static final int PANDA_EAT_TICKS = 225;
-        public static final int CAT_LYING = 226;
-        public static final int CAT_HEAD_UP = 227;
-        public static final int WOLF_INTERESTED = 228;
-        public static final int WOLF_WET = 229;
-        public static final int POLAR_BEAR_STANDING = 230;
-        public static final int LLAMA_CARAVAN_HEAD = 231;
-        public static final int LLAMA_CARAVAN_TAIL = 232;
-        public static final int WITCH_DRINKING = 233;
-        public static final int WITCH_POTION_TICKS = 234;
-        public static final int WOLOLO_TARGET = 235;
-        public static final int RAIDER_CELEBRATING = 236;
-        public static final int RAIDER_TICKS_OUTSIDE_RAID = 237;
-        public static final int CHARGING_CROSSBOW = 238;
-        public static final int BEE_ROLLING = 239;
-        public static final int BEE_TIME_SINCE_STING = 240;
-        public static final int DOLPHIN_TREASURE = 241;
-        public static final int TURTLE_GOING_HOME = 242;
-        public static final int TURTLE_LAYING_EGG = 243;
-        public static final int BAT_TARGET = 244;
-        public static final int SNIFFER_STATE = 245;
-        public static final int FROG_TONGUE_TARGET = 246;
-        public static final int CREEPER_SWELL = 247;
-        public static final int GUARDIAN_MOVING = 248;
-        public static final int GUARDIAN_BEAM_TARGET = 249;
-        public static final int WITHER_TARGET_CENTER = 250;
-        public static final int WITHER_TARGET_LEFT = 251;
-        public static final int WITHER_TARGET_RIGHT = 252;
-        public static final int HORSE_EATING = 253;
-        public static final int HORSE_REARING = 254;
-        public static final int COPPER_GOLEM_STATE = 255;
-        public static final int CREAKING_ACTIVE = 256;
-        public static final int FISH_SCHOOL_LEADER = 257;
-        public static final int FISH_SCHOOL_SIZE = 258;
-        public static final int FISH_MAX_SCHOOL_SIZE = 259;
-        public static final int TRIDENT_LOYALTY = 260;
-        public static final int TRIDENT_GLINT = 261;
-        public static final int LIGHTNING_FLASHES = 262;
-        public static final int LIGHTNING_LIFE = 263;
-        public static final int LIGHTNING_VISUAL_ONLY = 264;
-        public static final int FIREWORK_ATTACHED = 265;
-        public static final int DRAGON_DEATH_TICKS = 266;
-        public static final int VEX_OWNER = 267;
-        public static final int HOOK_MAX_DISTANCE = 268;
-        public static final int HOOK_RAIN_INFLUENCED = 269;
-        public static final int HOOK_SKY_INFLUENCED = 270;
-        public static final int GUARDIAN_LASER_TICKS = 271;
-        public static final int PHANTOM_SPAWNER = 272;
-        public static final int SKELETON_POWDER_SNOW_TICKS = 273;
-        public static final int SULFUR_CUBE_FUSE = 274;
-        public static final int TRADER_DRINKS_MILK = 275;
-        public static final int TRADER_DRINKS_POTION = 276;
-        public static final int WITHER_PORTALS = 277;
-        public static final int BEE_ROLLING_OVERRIDE = 278;
-        public static final int CUBE_WANDER = 279;
-        public static final int FALLING_BLOCK_AUTO_EXPIRE = 280;
-        public static final int XP_ORB_REASON = 281;
-        public static final int XP_ORB_SOURCE = 282;
-        public static final int XP_ORB_TRIGGER = 283;
-        public static final int SNIFFER_CAN_DIG = 284;
-        public static final int HURT_DIRECTION = 285;
-        public static final int CLEAR_POTION_COLOR = 286;
-        public static final int CLEAR_BASE_POTION = 287;
-        public static final int FORGET_MEMORY = 288;
-        public static final int CREEPER_IGNITER = 289;
-    }
-
-    /** Constants xp_orb_reason. */
-    public static final class xp_orb_reason {
-        private xp_orb_reason() {}
-        public static final int UNKNOWN = 0;
-        public static final int PLAYER_DEATH = 1;
-        public static final int ENTITY_DEATH = 2;
-        public static final int FURNACE = 3;
-        public static final int BREED = 4;
-        public static final int VILLAGER_TRADE = 5;
-        public static final int FISHING = 6;
-        public static final int BLOCK_BREAK = 7;
-        public static final int EXP_BOTTLE = 8;
-        public static final int GRINDSTONE = 9;
-    }
-
-    /** Constants item_use_end. */
-    public static final class item_use_end {
-        private item_use_end() {}
-        public static final int STOP = 0;
-        public static final int RELEASE = 1;
-        public static final int COMPLETE = 2;
-    }
-
-    /** Constants entity_action. */
-    public static final class entity_action {
-        private entity_action() {}
-        public static final int CREEPER_EXPLODE = 1;
-        public static final int SHEAR = 2;
-        public static final int GOAT_RAM = 3;
-        public static final int VILLAGER_RESTOCK = 4;
-        public static final int VILLAGER_UPDATE_DEMAND = 5;
-        public static final int VILLAGER_INCREASE_LEVEL = 6;
-        public static final int VILLAGER_ADD_TRADES = 7;
-        public static final int VILLAGER_SHAKE_HEAD = 8;
-        public static final int VILLAGER_WAKE_UP = 9;
-        public static final int VILLAGER_SLEEP = 10;
-        public static final int VILLAGER_ZOMBIFY = 11;
-        public static final int COLLIDABLE_EXEMPT = 12;
-        public static final int LEASH = 32;
-        public static final int PLAYER_SLEEP = 33;
-        public static final int PLAYER_WAKE_UP = 34;
-        public static final int HOOK_PULL = 35;
-        public static final int DRAGON_PART = 36;
-        public static final int WARDEN_DISTURB = 40;
-        public static final int ENDERMAN_TELEPORT = 41;
-        public static final int ENDERMAN_TELEPORT_TOWARDS = 42;
-        public static final int EXPLODE = 43;
-        public static final int RANGED_ATTACK = 44;
-        public static final int SHOULDER = 45;
-        public static final int SET_SHOULDER = 46;
-        public static final int RELEASE_SHOULDER = 47;
-        public static final int BREAK_BLOCK = 48;
-        public static final int SET_LAST_DEATH = 49;
-        public static final int FIREWORK_ATTACH = 50;
-        public static final int ALLAY_DUPLICATE = 51;
-        public static final int HANGING_REFRESH = 52;
-        public static final int CAN_USE_SLOT = 53;
-        public static final int PLAYER_ATTACK = 54;
-        public static final int RESET_ATTACK_STRENGTH = 55;
-        public static final int RESET_FLYING_TICKS = 56;
-        public static final int WARDEN_WARN = 57;
-        public static final int RIPTIDE = 58;
-        public static final int XP_REWARD = 59;
-        public static final int IN_DAYLIGHT = 60;
-        public static final int COMBAT_RESET = 61;
-        public static final int COMBAT_SET_ENTRIES = 62;
-        public static final int COMBAT_SIGNIFICANT_FALL = 63;
-        public static final int SET_POST_EFFECTS = 64;
-        public static final int ARMADILLO_ROLL_UP = 65;
-        public static final int ARMADILLO_ROLL_OUT = 66;
-        public static final int CREAKING_ACTIVATE = 67;
-        public static final int CREAKING_DEACTIVATE = 68;
-        public static final int PIGLIN_ITEMS = 84;
-        public static final int PIGLIN_SET_ITEMS = 85;
-        public static final int SNIFFER_EXPLORED = 86;
-        public static final int SNIFFER_EXPLORE = 87;
-        public static final int SNIFFER_DIG_POSITION = 88;
-        public static final int SULFUR_CUBE_IGNITE = 89;
-        public static final int SULFUR_CUBE_SWALLOW = 90;
-        public static final int POTION_SPLASH = 91;
-        public static final int WITCH_DRINK = 92;
-        public static final int EXPLODE_POWER = 93;
-        public static final int PROJECTILE_HIT = 94;
-        public static final int PROJECTILE_CAN_HIT = 95;
-        public static final int HOOK_RESET = 96;
-        public static final int HOOK_RETRIEVE = 97;
-        public static final int COMBAT_ENTRIES = 80;
-        public static final int COMBAT_DEATH_MESSAGE = 81;
-        public static final int COMBAT_FALL_LOCATION = 82;
-        public static final int POST_EFFECTS = 83;
-    }
-
-    /** Constants effect_flag. */
-    public static final class effect_flag {
-        private effect_flag() {}
-        public static final int AMBIENT = 1;
-        public static final int HIDE_PARTICLES = 2;
-        public static final int HIDE_ICON = 4;
-    }
-
-    /** Constants attribute_op. */
-    public static final class attribute_op {
-        private attribute_op() {}
-        public static final int ADD_VALUE = 0;
-        public static final int ADD_MULTIPLIED_BASE = 1;
-        public static final int ADD_MULTIPLIED_TOTAL = 2;
-    }
-
-    /** Constants entity_limits. */
-    public static final class entity_limits {
-        private entity_limits() {}
-        public static final int MAX_BOX_SIDE = 2048;
-    }
-
-    /** Record DamageSpec: layout, size and field offsets. */
-    public static final class DamageSpec {
-        private DamageSpec() {}
-        public static final long SIZE = 72;
-        public static final long size = 0;
-        public static final long kind = 4;
-        public static final long causing = 8;
-        public static final long direct = 24;
-        public static final long has_pos = 40;
-        public static final long pos = 48;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            JAVA_INT.withName("size"),
-            JAVA_INT.withName("kind"),
-            SoulCore.Uuid.LAYOUT.withName("causing"),
-            SoulCore.Uuid.LAYOUT.withName("direct"),
-            JAVA_INT.withName("has_pos"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Vec3.LAYOUT.withName("pos")).withName("DamageSpec");
-    }
-
-    /** Record SpawnSpec: layout, size and field offsets. */
-    public static final class SpawnSpec {
-        private SpawnSpec() {}
-        public static final long SIZE = 56;
-        public static final long size = 0;
-        public static final long kind = 4;
-        public static final long pos = 8;
-        public static final long yaw = 32;
-        public static final long pitch = 36;
-        public static final long nbt = 40;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            JAVA_INT.withName("size"),
-            JAVA_INT.withName("kind"),
-            SoulCore.Vec3.LAYOUT.withName("pos"),
-            JAVA_FLOAT.withName("yaw"),
-            JAVA_FLOAT.withName("pitch"),
-            SoulCore.Str.LAYOUT.withName("nbt")).withName("SpawnSpec");
-    }
-
-    /** Record EntityInfo: layout, size and field offsets. */
-    public static final class EntityInfo {
-        private EntityInfo() {}
-        public static final long SIZE = 56;
-        public static final long uuid = 0;
-        public static final long pos = 16;
-        public static final long yaw = 40;
-        public static final long pitch = 44;
-        public static final long kind = 48;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.Uuid.LAYOUT.withName("uuid"),
-            SoulCore.Vec3.LAYOUT.withName("pos"),
-            JAVA_FLOAT.withName("yaw"),
-            JAVA_FLOAT.withName("pitch"),
-            JAVA_INT.withName("kind"),
-            MemoryLayout.paddingLayout(4)).withName("EntityInfo");
-    }
-
-    /** Record AttributeValue: layout, size and field offsets. */
-    public static final class AttributeValue {
-        private AttributeValue() {}
-        public static final long SIZE = 16;
-        public static final long base = 0;
-        public static final long value = 8;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            JAVA_DOUBLE.withName("base"),
-            JAVA_DOUBLE.withName("value")).withName("AttributeValue");
-    }
-
-    /** Record AttributeModifier: layout, size and field offsets. */
-    public static final class AttributeModifier {
-        private AttributeModifier() {}
-        public static final long SIZE = 32;
-        public static final long id = 0;
-        public static final long amount = 16;
-        public static final long operation = 24;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.Str.LAYOUT.withName("id"),
-            JAVA_DOUBLE.withName("amount"),
-            JAVA_INT.withName("operation"),
-            MemoryLayout.paddingLayout(4)).withName("AttributeModifier");
-    }
-
-    /** Record EffectSpec: layout, size and field offsets. */
-    public static final class EffectSpec {
-        private EffectSpec() {}
-        public static final long SIZE = 20;
-        public static final long size = 0;
-        public static final long effect = 4;
-        public static final long duration_ticks = 8;
-        public static final long amplifier = 12;
-        public static final long flags = 16;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            JAVA_INT.withName("size"),
-            JAVA_INT.withName("effect"),
-            JAVA_INT.withName("duration_ticks"),
-            JAVA_INT.withName("amplifier"),
-            JAVA_INT.withName("flags")).withName("EffectSpec");
-    }
-
-    /** Record ActionSpec: layout, size and field offsets. */
-    public static final class ActionSpec {
-        private ActionSpec() {}
-        public static final long SIZE = 64;
-        public static final long size = 0;
-        public static final long action = 4;
-        public static final long arg = 8;
-        public static final long target = 16;
-        public static final long pos = 32;
-        public static final long data = 48;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            JAVA_INT.withName("size"),
-            JAVA_INT.withName("action"),
-            JAVA_LONG.withName("arg"),
-            SoulCore.Uuid.LAYOUT.withName("target"),
-            SoulCore.BlockPos.LAYOUT.withName("pos"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Str.LAYOUT.withName("data")).withName("ActionSpec");
-    }
+    public static final int VERSION_MINOR = 32;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.entities";
     public static final int MAJOR = 1;
-    public static final int MINOR = 20;
+    public static final int MINOR = 32;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -511,56 +38,32 @@ public final class SoulEntities {
     }
 
     private static final class H_location {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.location", 8, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "entities.location", 8, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
     }
-    /** entities.location [read(entity)] -> Location (critical). */
+    /** entities.location [read(entity)] -> Location (normal). */
     public static int location(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.location");
         try {
             return (int) H_location.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_location_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.location", 8, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
-    }
-    /** entities.location [read(entity)] -> Location (normal). */
-    public static int location_transition(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_location_transition.H.invokeExact(ctx, entity, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
     private static final class H_kind {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.kind", 16, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "entities.kind", 16, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
     }
-    /** entities.kind [read(entity)] -> Key (critical). */
+    /** entities.kind [read(entity)] -> Key (normal). */
     public static int kind(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.kind");
         try {
             return (int) H_kind.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_kind_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.kind", 16, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
-    }
-    /** entities.kind [read(entity)] -> Key (normal). */
-    public static int kind_transition(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_kind_transition.H.invokeExact(ctx, entity, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -569,12 +72,14 @@ public final class SoulEntities {
     }
     /** entities.teleport [write(entity)] (normal). */
     public static int teleport(MemorySegment ctx, MemorySegment entity, MemorySegment to) {
+        if (Native.CHECKS) WaitGuard.enter("entities.teleport");
         Native.bump();
         try {
             return (int) H_teleport.H.invokeExact(ctx, entity, to);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -584,12 +89,14 @@ public final class SoulEntities {
     }
     /** entities.set_velocity [write(entity)] (normal). */
     public static int set_velocity(MemorySegment ctx, MemorySegment entity, MemorySegment velocity) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set_velocity");
         Native.bump();
         try {
             return (int) H_set_velocity.H.invokeExact(ctx, entity, velocity);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -599,12 +106,14 @@ public final class SoulEntities {
     }
     /** entities.spawn [write(world)] -> Uuid (normal). */
     public static int spawn(MemorySegment ctx, MemorySegment world, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.spawn");
         Native.bump();
         try {
             return (int) H_spawn.H.invokeExact(ctx, world, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -614,12 +123,14 @@ public final class SoulEntities {
     }
     /** entities.remove [write(entity)] (normal). */
     public static int remove(MemorySegment ctx, MemorySegment entity) {
+        if (Native.CHECKS) WaitGuard.enter("entities.remove");
         Native.bump();
         try {
             return (int) H_remove.H.invokeExact(ctx, entity);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -629,12 +140,14 @@ public final class SoulEntities {
     }
     /** entities.near [read(world)] -> Each<Uuid> (normal). */
     public static int near(MemorySegment ctx, MemorySegment world, MemorySegment center, double radius, int kind, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.near");
         Native.bump();
         try {
             return (int) H_near.H.invokeExact(ctx, world, center, radius, kind, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -644,40 +157,30 @@ public final class SoulEntities {
     }
     /** entities.in_box [read(world)] -> Each<EntityInfo> (normal). */
     public static int in_box(MemorySegment ctx, MemorySegment world, MemorySegment area, int kind, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.in_box");
         Native.bump();
         try {
             return (int) H_in_box.H.invokeExact(ctx, world, area, kind, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
 
     private static final class H_get {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.get", 72, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "entities.get", 72, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
     }
-    /** entities.get [read(entity)] -> Value (critical). */
+    /** entities.get [read(entity)] -> Value (normal). */
     public static int get(MemorySegment ctx, MemorySegment entity, int prop, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.get");
         try {
             return (int) H_get.H.invokeExact(ctx, entity, prop, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_get_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.get", 72, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
-    }
-    /** entities.get [read(entity)] -> Value (normal). */
-    public static int get_transition(MemorySegment ctx, MemorySegment entity, int prop, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_get_transition.H.invokeExact(ctx, entity, prop, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -686,12 +189,14 @@ public final class SoulEntities {
     }
     /** entities.set [write(entity)] (normal). */
     public static int set(MemorySegment ctx, MemorySegment entity, int prop, MemorySegment value) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set");
         Native.bump();
         try {
             return (int) H_set.H.invokeExact(ctx, entity, prop, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -701,12 +206,14 @@ public final class SoulEntities {
     }
     /** entities.name [read(entity)] -> Str (normal). */
     public static int name(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.name");
         Native.bump();
         try {
             return (int) H_name.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -716,12 +223,14 @@ public final class SoulEntities {
     }
     /** entities.set_name [write(entity)] (normal). */
     public static int set_name(MemorySegment ctx, MemorySegment entity, MemorySegment name) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set_name");
         Native.bump();
         try {
             return (int) H_set_name.H.invokeExact(ctx, entity, name);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -731,12 +240,14 @@ public final class SoulEntities {
     }
     /** entities.passengers [read(entity)] -> Each<Uuid> (normal). */
     public static int passengers(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.passengers");
         Native.bump();
         try {
             return (int) H_passengers.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -746,12 +257,14 @@ public final class SoulEntities {
     }
     /** entities.vehicle [read(entity)] -> Uuid (normal). */
     public static int vehicle(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.vehicle");
         Native.bump();
         try {
             return (int) H_vehicle.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -761,12 +274,14 @@ public final class SoulEntities {
     }
     /** entities.mount [write(entity)] (normal). */
     public static int mount(MemorySegment ctx, MemorySegment entity, MemorySegment vehicle) {
+        if (Native.CHECKS) WaitGuard.enter("entities.mount");
         Native.bump();
         try {
             return (int) H_mount.H.invokeExact(ctx, entity, vehicle);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -776,12 +291,14 @@ public final class SoulEntities {
     }
     /** entities.dismount [write(entity)] (normal). */
     public static int dismount(MemorySegment ctx, MemorySegment entity) {
+        if (Native.CHECKS) WaitGuard.enter("entities.dismount");
         Native.bump();
         try {
             return (int) H_dismount.H.invokeExact(ctx, entity);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -791,12 +308,14 @@ public final class SoulEntities {
     }
     /** entities.attribute [read(entity)] -> AttributeValue (normal). */
     public static int attribute(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.attribute");
         Native.bump();
         try {
             return (int) H_attribute.H.invokeExact(ctx, entity, attribute, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -806,12 +325,14 @@ public final class SoulEntities {
     }
     /** entities.set_attribute_base [write(entity)] (normal). */
     public static int set_attribute_base(MemorySegment ctx, MemorySegment entity, int attribute, double base) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set_attribute_base");
         Native.bump();
         try {
             return (int) H_set_attribute_base.H.invokeExact(ctx, entity, attribute, base);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -821,12 +342,14 @@ public final class SoulEntities {
     }
     /** entities.modifiers [read(entity)] -> Each<AttributeModifier> (normal). */
     public static int modifiers(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.modifiers");
         Native.bump();
         try {
             return (int) H_modifiers.H.invokeExact(ctx, entity, attribute, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -836,12 +359,14 @@ public final class SoulEntities {
     }
     /** entities.add_modifier [write(entity)] (normal). */
     public static int add_modifier(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment modifier) {
+        if (Native.CHECKS) WaitGuard.enter("entities.add_modifier");
         Native.bump();
         try {
             return (int) H_add_modifier.H.invokeExact(ctx, entity, attribute, modifier);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -851,12 +376,14 @@ public final class SoulEntities {
     }
     /** entities.remove_modifier [write(entity)] (normal). */
     public static int remove_modifier(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment id) {
+        if (Native.CHECKS) WaitGuard.enter("entities.remove_modifier");
         Native.bump();
         try {
             return (int) H_remove_modifier.H.invokeExact(ctx, entity, attribute, id);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -866,12 +393,14 @@ public final class SoulEntities {
     }
     /** entities.add_effect [write(entity)] (normal). */
     public static int add_effect(MemorySegment ctx, MemorySegment entity, MemorySegment effect) {
+        if (Native.CHECKS) WaitGuard.enter("entities.add_effect");
         Native.bump();
         try {
             return (int) H_add_effect.H.invokeExact(ctx, entity, effect);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -881,12 +410,14 @@ public final class SoulEntities {
     }
     /** entities.remove_effect [write(entity)] (normal). */
     public static int remove_effect(MemorySegment ctx, MemorySegment entity, int effect) {
+        if (Native.CHECKS) WaitGuard.enter("entities.remove_effect");
         Native.bump();
         try {
             return (int) H_remove_effect.H.invokeExact(ctx, entity, effect);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -896,12 +427,14 @@ public final class SoulEntities {
     }
     /** entities.nbt [read(entity)] -> Str (normal). */
     public static int nbt(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.nbt");
         Native.bump();
         try {
             return (int) H_nbt.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -911,12 +444,14 @@ public final class SoulEntities {
     }
     /** entities.merge_nbt [write(entity)] (normal). */
     public static int merge_nbt(MemorySegment ctx, MemorySegment entity, MemorySegment snbt) {
+        if (Native.CHECKS) WaitGuard.enter("entities.merge_nbt");
         Native.bump();
         try {
             return (int) H_merge_nbt.H.invokeExact(ctx, entity, snbt);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -926,12 +461,14 @@ public final class SoulEntities {
     }
     /** entities.data [read(entity)] -> Each<DataValue> (normal). */
     public static int data(MemorySegment ctx, MemorySegment entity, MemorySegment key, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.data");
         Native.bump();
         try {
             return (int) H_data.H.invokeExact(ctx, entity, key, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -941,12 +478,14 @@ public final class SoulEntities {
     }
     /** entities.set_data [write(entity)] (normal). */
     public static int set_data(MemorySegment ctx, MemorySegment entity, MemorySegment key, MemorySegment value) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set_data");
         Native.bump();
         try {
             return (int) H_set_data.H.invokeExact(ctx, entity, key, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -956,12 +495,14 @@ public final class SoulEntities {
     }
     /** entities.remove_data [write(entity)] (normal). */
     public static int remove_data(MemorySegment ctx, MemorySegment entity, MemorySegment key) {
+        if (Native.CHECKS) WaitGuard.enter("entities.remove_data");
         Native.bump();
         try {
             return (int) H_remove_data.H.invokeExact(ctx, entity, key);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -971,12 +512,14 @@ public final class SoulEntities {
     }
     /** entities.data_keys [read(entity)] -> Each<Str> (normal). */
     public static int data_keys(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.data_keys");
         Native.bump();
         try {
             return (int) H_data_keys.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -986,12 +529,14 @@ public final class SoulEntities {
     }
     /** entities.viewers [read(entity)] -> Each<Uuid> (normal). */
     public static int viewers(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.viewers");
         Native.bump();
         try {
             return (int) H_viewers.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1001,12 +546,14 @@ public final class SoulEntities {
     }
     /** entities.register_attribute [write(entity)] -> Bool (normal). */
     public static int register_attribute(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.register_attribute");
         Native.bump();
         try {
             return (int) H_register_attribute.H.invokeExact(ctx, entity, attribute, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1016,12 +563,14 @@ public final class SoulEntities {
     }
     /** entities.act [write(entity)] -> Value (normal). */
     public static int act(MemorySegment ctx, MemorySegment entity, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.act");
         Native.bump();
         try {
             return (int) H_act.H.invokeExact(ctx, entity, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1031,12 +580,14 @@ public final class SoulEntities {
     }
     /** entities.damage [write(entity)] -> Bool (normal). */
     public static int damage(MemorySegment ctx, MemorySegment entity, float amount, MemorySegment source, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.damage");
         Native.bump();
         try {
             return (int) H_damage.H.invokeExact(ctx, entity, amount, source, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1046,12 +597,14 @@ public final class SoulEntities {
     }
     /** entities.act_text [write(entity)] -> Str (normal). */
     public static int act_text(MemorySegment ctx, MemorySegment entity, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.act_text");
         Native.bump();
         try {
             return (int) H_act_text.H.invokeExact(ctx, entity, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1061,40 +614,30 @@ public final class SoulEntities {
     }
     /** entities.touch_attribute [write(entity)] (normal). */
     public static int touch_attribute(MemorySegment ctx, MemorySegment entity, int attribute) {
+        if (Native.CHECKS) WaitGuard.enter("entities.touch_attribute");
         Native.bump();
         try {
             return (int) H_touch_attribute.H.invokeExact(ctx, entity, attribute);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
 
     private static final class H_velocity {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.velocity", 288, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "entities.velocity", 288, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
     }
-    /** entities.velocity [read(entity)] -> Vec3 (critical). */
+    /** entities.velocity [read(entity)] -> Vec3 (normal). */
     public static int velocity(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.velocity");
         try {
             return (int) H_velocity.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_velocity_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "entities.velocity", 288, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
-    }
-    /** entities.velocity [read(entity)] -> Vec3 (normal). */
-    public static int velocity_transition(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_velocity_transition.H.invokeExact(ctx, entity, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -1103,12 +646,14 @@ public final class SoulEntities {
     }
     /** entities.get_many [read(entity)] (normal). */
     public static int get_many(MemorySegment ctx, MemorySegment entity, MemorySegment props, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.get_many");
         Native.bump();
         try {
             return (int) H_get_many.H.invokeExact(ctx, entity, props, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1118,12 +663,14 @@ public final class SoulEntities {
     }
     /** entities.nbt_bytes [read(entity)] -> Bytes (normal). */
     public static int nbt_bytes(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.nbt_bytes");
         Native.bump();
         try {
             return (int) H_nbt_bytes.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1133,12 +680,14 @@ public final class SoulEntities {
     }
     /** entities.merge_nbt_bytes [write(entity)] (normal). */
     public static int merge_nbt_bytes(MemorySegment ctx, MemorySegment entity, MemorySegment nbt) {
+        if (Native.CHECKS) WaitGuard.enter("entities.merge_nbt_bytes");
         Native.bump();
         try {
             return (int) H_merge_nbt_bytes.H.invokeExact(ctx, entity, nbt);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1148,12 +697,14 @@ public final class SoulEntities {
     }
     /** entities.drop_slot [write(player)] -> Uuid (normal). */
     public static int drop_slot(MemorySegment ctx, MemorySegment player, int slot, long expected, int count, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.drop_slot");
         Native.bump();
         try {
             return (int) H_drop_slot.H.invokeExact(ctx, player, slot, expected, count, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1163,12 +714,14 @@ public final class SoulEntities {
     }
     /** entities.prepare_mob [write(world)] -> u64 (normal). */
     public static int prepare_mob(MemorySegment ctx, MemorySegment world, int kind, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.prepare_mob");
         Native.bump();
         try {
             return (int) H_prepare_mob.H.invokeExact(ctx, world, kind, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1178,12 +731,14 @@ public final class SoulEntities {
     }
     /** entities.spawn_prepared [write(world)] -> Uuid (normal). */
     public static int spawn_prepared(MemorySegment ctx, MemorySegment world, long draft, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.spawn_prepared");
         Native.bump();
         try {
             return (int) H_spawn_prepared.H.invokeExact(ctx, world, draft, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1301,6 +856,232 @@ public final class SoulEntities {
         Native.bump();
         try {
             return (int) H_prepared_data.H.invokeExact(plugin, draft, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_in_box_into {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.in_box_into", 408, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Aabb.LAYOUT, JAVA_INT, SoulCore.Items.LAYOUT, ADDRESS), false);
+    }
+    /** entities.in_box_into [read(world)] -> u32 (normal). */
+    public static int in_box_into(MemorySegment ctx, MemorySegment world, MemorySegment area, int kind, MemorySegment found, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.in_box_into");
+        try {
+            return (int) H_in_box_into.H.invokeExact(ctx, world, area, kind, found, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+        }
+    }
+
+    private static final class H_all_into {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.all_into", 416, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, SoulCore.Items.LAYOUT, ADDRESS), false);
+    }
+    /** entities.all_into [read(world)] -> u32 (normal). */
+    public static int all_into(MemorySegment ctx, MemorySegment world, int kind, MemorySegment found, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.all_into");
+        try {
+            return (int) H_all_into.H.invokeExact(ctx, world, kind, found, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+        }
+    }
+
+    private static final class H_watch_removal {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.watch_removal", 424, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, JAVA_INT), false);
+    }
+    /** entities.watch_removal [host] (normal). */
+    public static int watch_removal(int plugin, MemorySegment entity, int watch) {
+        Native.bump();
+        try {
+            return (int) H_watch_removal.H.invokeExact(plugin, entity, watch);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_teleport_with {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.teleport_with", 432, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS, JAVA_INT), false);
+    }
+    /** entities.teleport_with [write(entity)] (normal). */
+    public static int teleport_with(MemorySegment ctx, MemorySegment entity, MemorySegment to, int flags) {
+        if (Native.CHECKS) WaitGuard.enter("entities.teleport_with");
+        Native.bump();
+        try {
+            return (int) H_teleport_with.H.invokeExact(ctx, entity, to, flags);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_move_now {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.move_now", 440, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS, JAVA_INT), false);
+    }
+    /** entities.move_now [host] (normal). */
+    public static int move_now(MemorySegment ctx, MemorySegment entity, MemorySegment to, int flags) {
+        if (Native.CHECKS) WaitGuard.enter("entities.move_now");
+        Native.bump();
+        try {
+            return (int) H_move_now.H.invokeExact(ctx, entity, to, flags);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_load_nbt_bytes {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.load_nbt_bytes", 448, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Bytes.LAYOUT), false);
+    }
+    /** entities.load_nbt_bytes [write(entity)] (normal). */
+    public static int load_nbt_bytes(MemorySegment ctx, MemorySegment entity, MemorySegment nbt) {
+        if (Native.CHECKS) WaitGuard.enter("entities.load_nbt_bytes");
+        Native.bump();
+        try {
+            return (int) H_load_nbt_bytes.H.invokeExact(ctx, entity, nbt);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_read_box {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.read_box", 456, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Aabb.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.read_box [read(world)] -> Bytes (normal). */
+    public static int read_box(MemorySegment ctx, MemorySegment world, MemorySegment area, int max, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.read_box");
+        Native.bump();
+        try {
+            return (int) H_read_box.H.invokeExact(ctx, world, area, max, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_spawn_list {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.spawn_list", 464, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Bytes.LAYOUT, SoulCore.BlockPos.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.spawn_list [write(world)] -> Each<SpawnedEntity> (normal). */
+    public static int spawn_list(MemorySegment ctx, MemorySegment world, MemorySegment entities, MemorySegment offset, int flags, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.spawn_list");
+        Native.bump();
+        try {
+            return (int) H_spawn_list.H.invokeExact(ctx, world, entities, offset, flags, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_remove_list {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.remove_list", 472, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Items.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.remove_list [write(world)] -> u32 (normal). */
+    public static int remove_list(MemorySegment ctx, MemorySegment world, MemorySegment entities, int flags, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.remove_list");
+        Native.bump();
+        try {
+            return (int) H_remove_list.H.invokeExact(ctx, world, entities, flags, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_by_network_id {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.by_network_id", 480, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.by_network_id [read(world)] -> Uuid (normal). */
+    public static int by_network_id(MemorySegment ctx, MemorySegment world, int id, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.by_network_id");
+        Native.bump();
+        try {
+            return (int) H_by_network_id.H.invokeExact(ctx, world, id, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_add_transient_modifier {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.add_transient_modifier", 488, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.add_transient_modifier [write(entity)] (normal). */
+    public static int add_transient_modifier(MemorySegment ctx, MemorySegment entity, int attribute, MemorySegment modifier) {
+        if (Native.CHECKS) WaitGuard.enter("entities.add_transient_modifier");
+        Native.bump();
+        try {
+            return (int) H_add_transient_modifier.H.invokeExact(ctx, entity, attribute, modifier);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_prepared_modifiers {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.prepared_modifiers", 496, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_INT, ADDRESS), false);
+    }
+    /** entities.prepared_modifiers [global] -> Each<AttributeModifier> (normal). */
+    public static int prepared_modifiers(int plugin, long draft, int attribute, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_prepared_modifiers.H.invokeExact(plugin, draft, attribute, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_add_prepared_modifier {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.add_prepared_modifier", 504, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_INT, ADDRESS, JAVA_INT), false);
+    }
+    /** entities.add_prepared_modifier [global] (normal). */
+    public static int add_prepared_modifier(int plugin, long draft, int attribute, MemorySegment modifier, int saved) {
+        Native.bump();
+        try {
+            return (int) H_add_prepared_modifier.H.invokeExact(plugin, draft, attribute, modifier, saved);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_remove_prepared_modifier {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.remove_prepared_modifier", 512, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_INT, SoulCore.Str.LAYOUT), false);
+    }
+    /** entities.remove_prepared_modifier [global] (normal). */
+    public static int remove_prepared_modifier(int plugin, long draft, int attribute, MemorySegment id) {
+        Native.bump();
+        try {
+            return (int) H_remove_prepared_modifier.H.invokeExact(plugin, draft, attribute, id);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

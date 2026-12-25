@@ -61,6 +61,26 @@ final class ShadowPlayerList extends DedicatedPlayerList {
         }
     }
 
+    /**
+     * A plugin's own player with its own connection (bot plugins): Soulshale places it, online and
+     * in its world when this returns, as on Paper ({@link FakePlayers}).
+     */
+    @Override
+    public void placeNewPlayer(
+            net.minecraft.network.Connection connection,
+            ServerPlayer player,
+            net.minecraft.server.network.CommonListenerCookie cookie) {
+        FakePlayers.place(player, connection);
+    }
+
+    /** A player {@link #placeNewPlayer} placed quits at once; the others as before. */
+    @Override
+    public void remove(ServerPlayer player) {
+        if (!FakePlayers.remove(player)) {
+            super.remove(player);
+        }
+    }
+
     @Override
     public boolean isOp(net.minecraft.server.players.NameAndId nameAndId) {
         return Nms.host().opLevel(nameAndId.id()) > 0;

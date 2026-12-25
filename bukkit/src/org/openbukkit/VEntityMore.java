@@ -101,7 +101,7 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
                         Ctx.current(),
                         Api.world(((VEntity) this).worldId()),
                         area,
-                        SoulWorlds.collide_flag.BORDER,
+                        SoulWorlds.COLLIDE_FLAG_BORDER,
                         out),
                 "Entity collision check");
         return out.get(JAVA_INT, 0);
@@ -119,7 +119,7 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
                                 location.getX() + half - 1e-7,
                                 location.getY() + getHeight() - 1e-7,
                                 location.getZ() + half - 1e-7)
-                        & SoulWorlds.box_hit.COLLISION)
+                        & SoulWorlds.BOX_HIT_COLLISION)
                 != 0;
     }
 
@@ -132,7 +132,7 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
                                 box.getMaxX() - 1e-7,
                                 box.getMaxY() - 1e-7,
                                 box.getMaxZ() - 1e-7)
-                        & SoulWorlds.box_hit.COLLISION)
+                        & SoulWorlds.BOX_HIT_COLLISION)
                 != 0;
     }
 
@@ -208,23 +208,34 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
 
     @Override
     default org.bukkit.entity.EntitySnapshot createSnapshot() {
-        if (this instanceof VEntity v
-                && Ctx.asyncTask()
-                && VEntityKinds.detached(this) == null
-                && v.removedData == null) return v.onOwner(this::createSnapshot);
-        if (this instanceof VEntity v
-                && (v.removedData != null
-                        || v.kept(VEntity.KEPT_CONVERTED, 0) != 0
-                        || !VWorldGaps.Unspawned.isUnspawned(this)
-                                && VEntityKinds.detached(this) == null
-                                && !isValid())) {
-            // as Paper: a removed entity (killed, discarded, converted) is not saved
-            return null;
-        }
+        // as Paper: a removed entity (killed, discarded, converted) and an unsaved one are not saved
+        if (this instanceof VEntity v && v.removed()) return null;
+        Map<String, Object> data = VEntityKinds.detached(this);
+        boolean saved = data == null
+                ? isPersistent()
+                : !(data.get("Bukkit.persist") instanceof Number persist && persist.intValue() == 0);
+        if (!saved) return null;
         return snapshotNow();
     }
 
-    /** The entity's data as a snapshot; copies take it even of a converted entity, as on Paper. */
+    /** The snapshot a copy is made of: as on Paper also of a removed entity, while the layer has its data. */
+    private org.bukkit.entity.EntitySnapshot copied() {
+        if (this instanceof org.bukkit.entity.HumanEntity) {
+            throw new UnsupportedOperationException("Cannot copy human entities"); // as Paper
+        }
+        boolean lost = this instanceof VEntity v
+                && v.removedData == null
+                && v.kept(VEntity.KEPT_CONVERTED, 0) == 0
+                && VEntityKinds.detached(this) == null
+                && v.removed();
+        org.bukkit.entity.EntitySnapshot snapshot = lost ? null : snapshotNow();
+        if (snapshot == null) {
+            throw new IllegalArgumentException("Error creating new entity.");
+        }
+        return snapshot;
+    }
+
+    /** The entity's data as a snapshot. */
     private org.bukkit.entity.EntitySnapshot snapshotNow() {
         Map<String, Object> data = summonData();
         if (data == null) {
@@ -266,7 +277,18 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
                 throw new IllegalArgumentException("Location has no world");
             }
             Entity e = createEntity(to.getWorld());
-            if (!e.spawnAt(to)) throw new IllegalArgumentException("Could not spawn " + type + " at " + to);
+            // Paper's setPos: the place of the location, the turn of the entity
+            Location at = to.clone();
+            at.setYaw(e.getYaw());
+            at.setPitch(e.getPitch());
+            Map<String, Object> data = VEntityKinds.detached(e);
+            if (data.containsKey("block_pos")) {
+                data.put("block_pos", new int[] {to.getBlockX(), to.getBlockY(), to.getBlockZ()});
+            }
+            // Paper's World.addEntity: the copy also when a listener cancelled its spawn
+            if (VWorldGaps.Unspawned.add(e, at, to.getWorld()) == null) {
+                throw new IllegalArgumentException("Could not spawn " + type + " at " + to);
+            }
             return e;
         }
     }
@@ -274,24 +296,15 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
     /** A copy of the entity with all its data, in no world yet ({@code World.addEntity} spawns it). */
     @Override
     default Entity copy() {
-        if (this instanceof VEntity v && Ctx.asyncTask() && v.draft == null) return v.onOwner(this::copy);
-        org.bukkit.entity.EntitySnapshot snapshot =
-                this instanceof VEntity v && v.kept(VEntity.KEPT_CONVERTED, 0) != 0 ? snapshotNow() : createSnapshot();
-        if (snapshot == null) {
-            throw new UnsupportedOperationException("Players cannot be copied");
-        }
-        return VWorldGaps.Unspawned.create(
-                (VWorld) getWorld(), getType(), getLocation(), VEntityKinds.compound(snapshot.getAsString()));
+        String data = copied().getAsString();
+        return VWorldGaps.Unspawned.create((VWorld) getWorld(), getType(), getLocation(), VEntityKinds.compound(data));
     }
 
     @Override
     default Entity copy(Location to) {
-        org.bukkit.entity.EntitySnapshot snapshot =
-                this instanceof VEntity v && v.kept(VEntity.KEPT_CONVERTED, 0) != 0 ? snapshotNow() : createSnapshot();
-        if (snapshot == null) {
-            throw new UnsupportedOperationException("Players cannot be copied");
-        }
-        return snapshot.createEntity(to);
+        var copy = copied();
+        PaperRefusals.ENTITY_ADD.check();
+        return copy.createEntity(to);
     }
 
     @Override
@@ -302,6 +315,9 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
     @Override
     default void setInvulnerableTime(int ticks) {
         // Paper's field apart from a living entity's no-damage ticks: neither saved nor sent, kept here
+        if (ticks < 0) {
+            throw new IllegalArgumentException("ticks must be >= 0");
+        }
         if (this instanceof VEntity v) {
             v.keep(VEntity.KEPT_INVULNERABLE_TIME, ticks);
         }
@@ -439,6 +455,7 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
 
     @Override
     default void lookAt(double x, double y, double z, io.papermc.paper.entity.LookAnchor anchor) {
+        java.util.Objects.requireNonNull(anchor, "anchor");
         if (this instanceof VPlayer p && ClientApi.on()) {
             ClientApi.lookAt(p.getUniqueId(), anchor.ordinal(), x, y, z, -1, 0);
             turn(p, x, y, z, anchor);
@@ -484,28 +501,21 @@ public interface VEntityMore extends Entity, VEntityBody.KEntity {
     /** A player's {@code lookAt}: Vanilla turns the server's player at once too; the client answers with the same rotation. */
     static void turn(VPlayer p, double x, double y, double z, io.papermc.paper.entity.LookAnchor anchor) {
         float[] r = rotationTo(p, x, y, z, anchor);
-        p.setProp(SoulEntities.prop.YAW, Location.normalizeYaw(r[0]), "Player.lookAt");
-        p.setProp(SoulEntities.prop.PITCH, Location.normalizePitch(r[1]), "Player.lookAt");
+        p.setProp(SoulEntities.PROP_YAW, Location.normalizeYaw(r[0]), "Player.lookAt");
+        p.setProp(SoulEntities.PROP_PITCH, Location.normalizePitch(r[1]), "Player.lookAt");
     }
 
     /**
-     * A teleport with Paper's flags: an entity carrying passengers moves only when they stay
-     * ({@code RETAIN_PASSENGERS}); a rider leaves its vehicle unless {@code RETAIN_VEHICLE}.
+     * A teleport with Paper's flags: the relative ones keep parts of the motion. The entity
+     * states change nothing any more: what rides the entity always comes along, and the entity
+     * always leaves its vehicle.
      */
     @Override
     default boolean teleport(
             Location location,
             org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
             io.papermc.paper.entity.TeleportFlag... flags) {
-        Set<io.papermc.paper.entity.TeleportFlag> set = Set.of(flags);
-        if (!set.contains(io.papermc.paper.entity.TeleportFlag.EntityState.RETAIN_PASSENGERS)
-                && !getPassengers().isEmpty()) {
-            return false;
-        }
-        if (!set.contains(io.papermc.paper.entity.TeleportFlag.EntityState.RETAIN_VEHICLE) && isInsideVehicle()) {
-            leaveVehicle();
-        }
-        return teleport(location, cause);
+        return ((VEntityCommon) this).teleport(location, cause, Teleports.bits(flags));
     }
 
     // ----- Teams and allies

@@ -367,6 +367,7 @@ def main():
     ap.add_argument("--port", type=int, default=30900)
     ap.add_argument("--start-timeout", type=int, default=300)
     args = ap.parse_args()
+    pt.run_gate()
     args.cases = args.cases.split(",")
     args.steps = [int(n) for n in args.steps.split(",") if n]
     for c in args.cases:

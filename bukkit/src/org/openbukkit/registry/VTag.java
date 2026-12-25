@@ -28,7 +28,8 @@ public final class VTag<T extends Keyed> implements Tag<T> {
     private final String registry;
     private final NamespacedKey key;
     private final Class<T> type;
-    private final Set<T> values;
+    /** Null until the data packs are loaded, for a tag asked for before them. */
+    private volatile Set<T> values;
 
     private VTag(String registry, NamespacedKey key, Class<T> type, Set<T> values) {
         this.registry = registry;
@@ -65,13 +66,37 @@ public final class VTag<T extends Keyed> implements Tag<T> {
     }
 
     private static List<String> lines(String registry, String tag) {
+        List<String> out = new ArrayList<>();
+        return read(registry, tag, out) == SoulCore.STATUS_OK ? out : null;
+    }
+
+    /** Reads the tag names of a registry ({@code tag} empty) or a tag's entries into {@code out}; the status. */
+    private static int read(String registry, String tag, List<String> out) {
         var s = Native.scratch();
         MemorySegment registryName = s.str(registry);
-        if (tag.isEmpty()) {
-            return Native.strings(sink -> SoulData.registry_tags(Native.plugin, registryName, sink));
+        MemorySegment tagName = tag.isEmpty() ? null : s.str(tag);
+        int status = Native.forEach(
+                sink -> tagName == null
+                        ? SoulData.registry_tags(Native.plugin, registryName, sink)
+                        : SoulData.tag_entries(Native.plugin, registryName, tagName, sink),
+                item -> out.add(Native.string(item)));
+        if (status == SoulCore.STATUS_WRONG_PHASE) {
+            beforePacks = true;
         }
-        MemorySegment tagName = s.str(tag);
-        return Native.strings(sink -> SoulData.tag_entries(Native.plugin, registryName, tagName, sink));
+        return status;
+    }
+
+    /** Whether a tag was read before the server loaded its data packs (plugins load before them). */
+    private static volatile boolean beforePacks;
+
+    /**
+     * Whether a tag was read before the data packs loaded since the last call: Paper has them
+     * when plugins load, so such a plugin loads again once they are there.
+     */
+    public static boolean readBeforePacks() {
+        boolean was = beforePacks;
+        beforePacks = false;
+        return was;
     }
 
     /** The entry ids of a server tag ({@code minecraft:block}, {@code minecraft:logs}); empty for an unknown one. */
@@ -84,11 +109,17 @@ public final class VTag<T extends Keyed> implements Tag<T> {
 
     /** Whether a server tag (e.g. {@code minecraft:curse} of {@code minecraft:enchantment}) holds an entry. */
     static boolean has(String registry, String tag, NamespacedKey entry) {
-        return MEMBERS.computeIfAbsent(registry + "#" + tag, k -> {
-                    List<String> l = lines(registry, tag);
-                    return l == null ? java.util.Set.of() : java.util.Set.copyOf(l);
-                })
-                .contains(entry.toString());
+        String key = registry + "#" + tag;
+        java.util.Set<String> members = MEMBERS.get(key);
+        if (members == null) {
+            List<String> l = lines(registry, tag);
+            if (l == null && beforePacks) {
+                return false; // not kept: the tag comes with the data packs
+            }
+            members = l == null ? java.util.Set.of() : java.util.Set.copyOf(l);
+            MEMBERS.put(key, members);
+        }
+        return members.contains(entry.toString());
     }
 
     /** {@code Server.getTag}: null for an unknown registry or tag. */
@@ -100,10 +131,22 @@ public final class VTag<T extends Keyed> implements Tag<T> {
         if (cached != null) {
             return (Tag<T>) cached;
         }
-        List<String> entries = lines(registry, key.toString());
-        if (entries == null) {
+        List<String> entries = new ArrayList<>();
+        int status = read(registry, key.toString(), entries);
+        if (status == SoulCore.STATUS_WRONG_PHASE) {
+            // Before the data packs (plugins load before them here, after them on Paper): a tag
+            // whose entries come with them, so org.bukkit.Tag's constants are not null for good.
+            return new VTag<>(registry, key, type, null);
+        }
+        if (status != SoulCore.STATUS_OK) {
             return null;
         }
+        Tag<T> tag = new VTag<>(registry, key, type, values(entries, type));
+        CACHE.putIfAbsent(cacheKey, tag);
+        return tag;
+    }
+
+    private static <T> Set<T> values(List<String> entries, Class<T> type) {
         Set<T> values = new LinkedHashSet<>();
         for (String e : entries) {
             T v = value(e, type);
@@ -111,9 +154,7 @@ public final class VTag<T extends Keyed> implements Tag<T> {
                 values.add(v);
             }
         }
-        Tag<T> tag = new VTag<>(registry, key, type, Collections.unmodifiableSet(values));
-        CACHE.putIfAbsent(cacheKey, tag);
-        return tag;
+        return Collections.unmodifiableSet(values);
     }
 
     /** {@code Server.getTags}: every tag of a registry. */
@@ -158,12 +199,23 @@ public final class VTag<T extends Keyed> implements Tag<T> {
 
     @Override
     public boolean isTagged(T item) {
-        return values.contains(item);
+        return getValues().contains(item);
     }
 
+    /** The entries; for a tag asked for before the data packs, empty until they are loaded. */
     @Override
     public Set<T> getValues() {
-        return values;
+        Set<T> v = values;
+        if (v == null) {
+            List<String> entries = new ArrayList<>();
+            int status = read(registry, key.toString(), entries);
+            if (status == SoulCore.STATUS_WRONG_PHASE) {
+                return Set.of();
+            }
+            v = status == SoulCore.STATUS_OK ? values(entries, type) : Set.of();
+            values = v;
+        }
+        return v;
     }
 
     @Override

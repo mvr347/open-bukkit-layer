@@ -74,8 +74,8 @@ public abstract class VBossBar implements KeyedBossBar {
         int st = SoulBossBars.create(
                 Native.plugin,
                 s.str(key.toString()),
-                s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.text_format.JSON));
-        if (st == SoulCore.status.INVALID_ARGUMENT) {
+                s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON));
+        if (st == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException("Boss bar " + key + " already exists");
         }
         Ctx.check(st, "create boss bar");
@@ -167,7 +167,7 @@ public abstract class VBossBar implements KeyedBossBar {
                 SoulBossBars.set_name(
                         Native.plugin,
                         s.str(key.toString()),
-                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.text_format.JSON)),
+                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON)),
                 "boss bar set_name");
     }
 

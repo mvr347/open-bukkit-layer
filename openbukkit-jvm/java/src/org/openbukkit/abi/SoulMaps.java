@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -16,20 +17,14 @@ public final class SoulMaps {
     public static final int VERSION_MAJOR = 1;
     public static final int VERSION_MINOR = 0;
 
-    /** Constants map_flag. */
-    public static final class map_flag {
-        private map_flag() {}
-        public static final int TRACKING_POSITION = 1;
-        public static final int UNLIMITED_TRACKING = 2;
-        public static final int LOCKED = 4;
-    }
+    // Constants map_flag.
+    public static final int MAP_FLAG_TRACKING_POSITION = 1;
+    public static final int MAP_FLAG_UNLIMITED_TRACKING = 2;
+    public static final int MAP_FLAG_LOCKED = 4;
 
-    /** Constants map_limits. */
-    public static final class map_limits {
-        private map_limits() {}
-        public static final int COLORS = 16384;
-        public static final int MAX_SCALE = 4;
-    }
+    // Constants map_limits.
+    public static final int MAP_LIMITS_COLORS = 16384;
+    public static final int MAP_LIMITS_MAX_SCALE = 4;
 
     /** Record MapInfo: layout, size and field offsets. */
     public static final class MapInfo {

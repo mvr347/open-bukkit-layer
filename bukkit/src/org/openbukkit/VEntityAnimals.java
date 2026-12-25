@@ -128,7 +128,7 @@ final class VEntityAnimals {
 
         @Override
         default void setHive(Location at) {
-            setPos(this, "hive_pos", at, "a bee's hive");
+            setPos(this, "hive_pos", at);
         }
 
         @Override
@@ -138,7 +138,7 @@ final class VEntityAnimals {
 
         @Override
         default void setFlower(Location at) {
-            setPos(this, "flower_pos", at, "a bee's flower");
+            setPos(this, "flower_pos", at);
         }
 
         @Override
@@ -317,7 +317,7 @@ final class VEntityAnimals {
 
         @Override
         default void setHome(Location at) {
-            setPos(this, "home_pos", VEntityKinds.notNull(at, "Home"), "a turtle's home");
+            setPos(this, "home_pos", VEntityKinds.notNull(at, "Home"));
         }
 
         @Override

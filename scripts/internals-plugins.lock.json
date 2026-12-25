@@ -682,9 +682,9 @@
   },
   "Axiom Paper Plugin": {
     "source": "modrinth:evkiwA7V",
-    "url": "https://cdn.modrinth.com/data/evkiwA7V/versions/V2yAy4up/AxiomPaper-6.0.1-for-MC26.3.jar",
-    "version": "6.0.1+26.3",
-    "sha256": "8f3c478c4c7d5e3e9864cb0c5cc848a6663c06864ea5761edad246eba4f40752",
+    "url": "https://cdn.modrinth.com/data/evkiwA7V/versions/dnXlEWzF/AxiomPaper-6.0.1-for-MC26.4.jar",
+    "version": "6.0.1+26.4",
+    "sha256": "cc06a129299b3e2691636c89ea0dd17f2ebb42a60aba244fe8cc05099d850f0d",
     "downloads": 292363,
     "rank": 161,
     "plugin": "AxiomPaper"

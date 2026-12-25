@@ -40,7 +40,7 @@ final class VDragonBattle implements DragonBattle {
         MemorySegment out = Native.scratch().alloc(SoulWorlds.DragonFightInfo.SIZE);
         out.set(JAVA_INT, SoulWorlds.DragonFightInfo.size, (int) SoulWorlds.DragonFightInfo.SIZE);
         int status = SoulWorlds.dragon_fight(Ctx.current(), Api.world(world.id), out);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "World.getEnderDragonBattle");
@@ -93,7 +93,7 @@ final class VDragonBattle implements DragonBattle {
     @Override
     public boolean generateEndPortal(boolean withPortals) {
         return act(
-                SoulWorlds.dragon_fight_action.GENERATE_PORTAL, withPortals ? 1 : 0, "DragonBattle.generateEndPortal");
+                SoulWorlds.DRAGON_FIGHT_ACTION_GENERATE_PORTAL, withPortals ? 1 : 0, "DragonBattle.generateEndPortal");
     }
 
     @Override
@@ -104,20 +104,20 @@ final class VDragonBattle implements DragonBattle {
     @Override
     public void setPreviouslyKilled(boolean previouslyKilled) {
         act(
-                SoulWorlds.dragon_fight_action.SET_PREVIOUSLY_KILLED,
+                SoulWorlds.DRAGON_FIGHT_ACTION_SET_PREVIOUSLY_KILLED,
                 previouslyKilled ? 1 : 0,
                 "DragonBattle.setPreviouslyKilled");
     }
 
     @Override
     public void initiateRespawn() {
-        act(SoulWorlds.dragon_fight_action.INITIATE_RESPAWN, 0, "DragonBattle.initiateRespawn");
+        act(SoulWorlds.DRAGON_FIGHT_ACTION_INITIATE_RESPAWN, 0, "DragonBattle.initiateRespawn");
     }
 
     /** The server takes the four crystals on the exit portal, as the game's own respawn does. */
     @Override
     public boolean initiateRespawn(Collection<EnderCrystal> crystals) {
-        return act(SoulWorlds.dragon_fight_action.INITIATE_RESPAWN, 0, "DragonBattle.initiateRespawn");
+        return act(SoulWorlds.DRAGON_FIGHT_ACTION_INITIATE_RESPAWN, 0, "DragonBattle.initiateRespawn");
     }
 
     @Override
@@ -132,12 +132,12 @@ final class VDragonBattle implements DragonBattle {
         if (phase == null || phase == RespawnPhase.NONE) {
             throw new IllegalArgumentException("Invalid respawn phase provided: " + phase);
         }
-        return act(SoulWorlds.dragon_fight_action.SET_RESPAWN_PHASE, phase.ordinal(), "DragonBattle.setRespawnPhase");
+        return act(SoulWorlds.DRAGON_FIGHT_ACTION_SET_RESPAWN_PHASE, phase.ordinal(), "DragonBattle.setRespawnPhase");
     }
 
     @Override
     public void resetCrystals() {
-        act(SoulWorlds.dragon_fight_action.RESET_CRYSTALS, 0, "DragonBattle.resetCrystals");
+        act(SoulWorlds.DRAGON_FIGHT_ACTION_RESET_CRYSTALS, 0, "DragonBattle.resetCrystals");
     }
 
     /** The gateways placed so far. */
@@ -148,7 +148,7 @@ final class VDragonBattle implements DragonBattle {
 
     @Override
     public boolean spawnNewGateway() {
-        return act(SoulWorlds.dragon_fight_action.SPAWN_GATEWAY, 0, "DragonBattle.spawnNewGateway");
+        return act(SoulWorlds.DRAGON_FIGHT_ACTION_SPAWN_GATEWAY, 0, "DragonBattle.spawnNewGateway");
     }
 
     @Override

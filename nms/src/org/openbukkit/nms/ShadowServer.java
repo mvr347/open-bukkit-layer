@@ -33,14 +33,51 @@ final class ShadowServer extends DedicatedServer {
         return Nms.host().isServerThread();
     }
 
-    /** Where Mojang's packet handlers check their thread ({@code PacketUtils.ensureRunningOnSameThread}). */
+    /**
+     * Where Mojang's packet handlers check their thread ({@code PacketUtils.ensureRunningOnSameThread}).
+     * While plugins placed players ({@link FakePlayers}), every handler asks {@code
+     * scheduleIfPossible}: what a plugin feeds a placed player's listener (a bot's clicks) is its
+     * client's input and goes to Soulshale, which handles it with the player's real inventory and
+     * world; the rest runs at once as before.
+     */
     private static final net.minecraft.network.PacketProcessor PROCESSOR =
             new net.minecraft.network.PacketProcessor(null) {
                 @Override
                 public boolean isSameThread() {
-                    return Nms.host().isServerThread();
+                    boolean server = Nms.host().isServerThread();
+                    return server && (!FakePlayers.any() || DIRECT.get()[0]);
+                }
+
+                @Override
+                public <T extends net.minecraft.network.PacketListener & net.minecraft.network.PacketProcessor.Handler>
+                        void scheduleIfPossible(T listener, net.minecraft.network.protocol.Packet<? super T> packet) {
+                    if (listener instanceof net.minecraft.server.network.ServerGamePacketListenerImpl game
+                            && FakePlayers.input(game.player, packet)) {
+                        return;
+                    }
+                    if (Nms.host().isServerThread()) {
+                        handleNow(listener, packet);
+                        return;
+                    }
+                    super.scheduleIfPossible(listener, packet);
                 }
             };
+
+    /** The server thread runs a packet handler at once ({@link #handleNow}). */
+    private static final ThreadLocal<boolean[]> DIRECT = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** Runs Mojang's handler of a packet now, on the server thread ({@link ShadowMenus}). */
+    static <T extends net.minecraft.network.PacketListener> void handleNow(
+            T listener, net.minecraft.network.protocol.Packet<? super T> packet) {
+        boolean[] direct = DIRECT.get();
+        boolean was = direct[0];
+        direct[0] = true;
+        try {
+            packet.handle(listener);
+        } finally {
+            direct[0] = was;
+        }
+    }
 
     @Override
     public net.minecraft.network.PacketProcessor packetProcessor() {
@@ -155,7 +192,7 @@ final class ShadowServer extends DedicatedServer {
      * ids, raids, world border) are Soulshale's files, which a second writer would overwrite.
      */
     private static final class PluginDataStorage extends net.minecraft.world.level.storage.SavedDataStorage {
-        PluginDataStorage(java.nio.file.Path dir, net.minecraft.core.HolderLookup.Provider registries) {
+        PluginDataStorage(java.nio.file.Path dir, net.minecraft.core.HolderGetter.Provider registries) {
             super(dir, LAZY_FIXER, registries);
         }
 
@@ -305,6 +342,33 @@ final class ShadowServer extends DedicatedServer {
         }
     }
 
+    /**
+     * server.properties as the server started with it ({@link ShadowSettings}; BlockReports reads
+     * {@code enforceSecureProfile}). Soulshale reads its settings itself: a value a plugin changes
+     * here does not reach it.
+     */
+    @Override
+    public net.minecraft.server.dedicated.DedicatedServerProperties getProperties() {
+        return settings().getProperties();
+    }
+
+    /** {@code DedicatedServer.settings}, set when the server starts ({@link Nms}), else now. */
+    private ShadowSettings settings() {
+        Object settings = Fields.get(this, DedicatedServer.class, "settings");
+        if (settings instanceof ShadowSettings s) {
+            return s;
+        }
+        synchronized (this) {
+            settings = Fields.get(this, DedicatedServer.class, "settings");
+            if (settings instanceof ShadowSettings s) {
+                return s;
+            }
+            ShadowSettings s = new ShadowSettings(java.nio.file.Path.of("server.properties"));
+            Fields.set(this, DedicatedServer.class, "settings", s);
+            return s;
+        }
+    }
+
     /** Vanilla's default of {@code sync-chunk-writes}: Soulshale writes its chunks itself. */
     @Override
     public boolean forceSynchronousWrites() {
@@ -330,7 +394,7 @@ final class ShadowServer extends DedicatedServer {
 
     @Override
     public net.minecraft.server.ServerAdvancementManager getAdvancements() {
-        return Nms.resources().getAdvancements();
+        return Nms.advancements();
     }
 
     private volatile net.minecraft.world.clock.ServerClockManager clocks;
@@ -372,13 +436,13 @@ final class ShadowServer extends DedicatedServer {
 
     @Override
     public RecipeManager getRecipeManager() {
-        return Nms.resources().getRecipeManager();
+        return Nms.recipes();
     }
 
-    /** Mojang's command dispatcher of the full server resources (BetterHud registers its commands there while it loads). */
+    /** Mojang's own command dispatcher (BetterHud registers its commands there while it loads). */
     @Override
     public net.minecraft.commands.Commands getCommands() {
-        return Nms.resources().getCommands();
+        return Nms.commands();
     }
 
     @Override
@@ -435,6 +499,12 @@ final class ShadowServer extends DedicatedServer {
         return overworld();
     }
 
+    /** The overworld's rules: there is no server-wide copy ({@link ShadowGameRules}). */
+    @Override
+    public net.minecraft.world.level.gamerules.GameRules getGameRules() {
+        return overworld().getGameRules();
+    }
+
     @Override
     public net.minecraft.world.level.storage.LevelData.RespawnData getRespawnData() {
         return overworld().getLevelData().getRespawnData();
@@ -462,23 +532,16 @@ final class ShadowServer extends DedicatedServer {
             synchronized (this) {
                 if (services == null) {
                     File dir = new File(System.getProperty("openbukkit.jvm.dir", "."));
-                    services = Services.create(MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY), dir);
+                    services = Services.create(
+                            MinecraftServicesDiscoveryService.create(
+                                    Proxy.NO_PROXY,
+                                    net.minecraft.SharedConstants.getCurrentVersion()
+                                            .id()),
+                            dir);
                 }
                 s = services;
             }
         }
         return s;
-    }
-
-    private volatile net.minecraft.server.dedicated.DedicatedServerProperties dedicatedProps;
-
-    @Override
-    public net.minecraft.server.dedicated.DedicatedServerProperties getProperties() {
-        net.minecraft.server.dedicated.DedicatedServerProperties p = dedicatedProps;
-        if (p == null) {
-            p = net.minecraft.server.dedicated.DedicatedServerProperties.fromFile(java.nio.file.Path.of("server.properties"));
-            dedicatedProps = p;
-        }
-        return p;
     }
 }

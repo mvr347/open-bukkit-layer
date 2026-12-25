@@ -55,10 +55,11 @@ final class VEntityProjectiles {
         VEntityKinds.register(AreaEffectCloud.class, KAreaEffectCloud.class);
     }
 
-    /** Sets an owner (an entity's UUID) of a projectile or cloud; null only while it has none. */
+    /** Sets an owner (an entity's UUID) of a projectile or cloud; null for none. */
     static void owner(Entity e, String key, Object source, String what) {
         if (source == null) {
-            VEntityKinds.noRemove(e, key, what);
+            VBlockSources.setShooter(e.getUniqueId(), null);
+            VEntityKinds.clear(e, key);
             return;
         }
         if (source instanceof org.bukkit.projectiles.BlockProjectileSource block) {
@@ -200,7 +201,7 @@ final class VEntityProjectiles {
             if (item == null || item.isEmpty()) {
                 throw new IllegalArgumentException("The item cannot be empty");
             }
-            merge(this, "item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "item", item);
         }
 
         @Override
@@ -220,7 +221,7 @@ final class VEntityProjectiles {
 
         @Override
         default void setWeapon(ItemStack weapon) {
-            merge(this, "weapon", VEntityKinds.itemNbt(weapon));
+            VEntityKinds.setItem(this, "weapon", weapon);
         }
 
         @Override
@@ -262,7 +263,7 @@ final class VEntityProjectiles {
             if (item == null || item.isEmpty()) {
                 throw new IllegalArgumentException("The item cannot be empty");
             }
-            merge(this, "Item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "Item", item);
         }
     }
 
@@ -347,7 +348,7 @@ final class VEntityProjectiles {
 
         @Override
         default void setDisplayItem(ItemStack item) {
-            merge(this, "Item", VEntityKinds.itemNbt(item));
+            VEntityKinds.setItem(this, "Item", item);
         }
     }
 
@@ -385,6 +386,12 @@ final class VEntityProjectiles {
 
         @Override
         default void setTarget(Entity target) {
+            if (VEntityKinds.live(this, VEntityMobState.DETAILS)
+                    && (target == null || getWorld().equals(target.getWorld()))) {
+                // The bullet turns to it now.
+                VEntityMobState.setEntity(this, VEntityMobState.BULLET_TARGET, target, "ShulkerBullet.setTarget");
+                return;
+            }
             owner(this, "Target", target, "a shulker bullet's target");
         }
 
@@ -413,7 +420,7 @@ final class VEntityProjectiles {
         @Override
         default void setCurrentMovementDirection(BlockFace face) {
             if (face == null) {
-                VEntityKinds.noRemove(this, "Dir", "a shulker bullet's direction");
+                VEntityKinds.clear(this, "Dir");
                 return;
             }
             merge(this, "Dir", directionId(face));
@@ -452,11 +459,10 @@ final class VEntityProjectiles {
 
         @Override
         default void setItem(ItemStack item) {
-            merge(
+            VEntityKinds.setItem(
                     this,
                     "FireworksItem",
-                    VEntityKinds.itemNbt(
-                            item == null || item.isEmpty() ? ItemStack.of(Material.FIREWORK_ROCKET) : item));
+                    item == null || item.isEmpty() ? ItemStack.of(Material.FIREWORK_ROCKET) : item);
         }
     }
 
@@ -536,7 +542,7 @@ final class VEntityProjectiles {
         @Override
         default void setOwnerUniqueId(UUID owner) {
             if (owner == null) {
-                VEntityKinds.noRemove(this, "Owner", "a cloud's owner");
+                VEntityKinds.clear(this, "Owner");
                 return;
             }
             merge(this, "Owner", VEntityKinds.uuidNbt(owner));

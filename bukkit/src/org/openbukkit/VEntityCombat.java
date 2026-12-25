@@ -69,7 +69,7 @@ final class VEntityCombat {
         @Override
         default TriState getFrictionState() {
             return switch ((int)
-                    NativeProps.prop(this, SoulEntities.prop.FRICTION_STATE, "Frictional.getFrictionState")) {
+                    NativeProps.prop(this, SoulEntities.PROP_FRICTION_STATE, "Frictional.getFrictionState")) {
                 case 0 -> TriState.FALSE;
                 case 1 -> TriState.TRUE;
                 default -> TriState.NOT_SET;
@@ -84,7 +84,7 @@ final class VEntityCombat {
                 case TRUE -> 1;
                 case NOT_SET -> -1;
             };
-            NativeProps.setProp(this, SoulEntities.prop.FRICTION_STATE, v, "Frictional.setFrictionState");
+            NativeProps.setProp(this, SoulEntities.PROP_FRICTION_STATE, v, "Frictional.setFrictionState");
         }
     }
 
@@ -93,13 +93,13 @@ final class VEntityCombat {
         @Override
         default int getPossibleExperienceReward() {
             return (int) NativeProps.actInt(
-                    this, SoulEntities.entity_action.XP_REWARD, 0, "Mob.getPossibleExperienceReward");
+                    this, SoulEntities.ENTITY_ACTION_XP_REWARD, 0, "Mob.getPossibleExperienceReward");
         }
 
         /** Vanilla's {@code isSunBurnTick} without the burning: daylight on the mob's eyes, not in water or snow. */
         @Override
         default boolean isInDaylight() {
-            return NativeProps.actInt(this, SoulEntities.entity_action.IN_DAYLIGHT, 0, "Mob.isInDaylight") != 0;
+            return NativeProps.actInt(this, SoulEntities.ENTITY_ACTION_IN_DAYLIGHT, 0, "Mob.isInDaylight") != 0;
         }
     }
 
@@ -204,7 +204,7 @@ final class VEntityCombat {
         @Override
         public List<CombatEntry> getCombatEntries() {
             String snbt = NativeProps.actText(
-                    entity, SoulEntities.entity_action.COMBAT_ENTRIES, "CombatTracker.getCombatEntries");
+                    entity, SoulEntities.ENTITY_ACTION_COMBAT_ENTRIES, "CombatTracker.getCombatEntries");
             List<CombatEntry> out = new ArrayList<>();
             if (Snbt.parse(snbt.isEmpty() ? "[]" : snbt) instanceof List<?> l) {
                 for (Object o : l) {
@@ -224,7 +224,7 @@ final class VEntityCombat {
             }
             NativeProps.act(
                     entity,
-                    SoulEntities.entity_action.COMBAT_SET_ENTRIES,
+                    SoulEntities.ENTITY_ACTION_COMBAT_SET_ENTRIES,
                     append ? 1 : 0,
                     null,
                     Snbt.write(list),
@@ -247,7 +247,7 @@ final class VEntityCombat {
         public CombatEntry computeMostSignificantFall() {
             long index = NativeProps.actInt(
                     entity,
-                    SoulEntities.entity_action.COMBAT_SIGNIFICANT_FALL,
+                    SoulEntities.ENTITY_ACTION_COMBAT_SIGNIFICANT_FALL,
                     0,
                     "CombatTracker.computeMostSignificantFall");
             List<CombatEntry> entries = index < 0 ? List.of() : getCombatEntries();
@@ -256,30 +256,30 @@ final class VEntityCombat {
 
         @Override
         public boolean isInCombat() {
-            return NativeProps.prop(entity, SoulEntities.prop.COMBAT_IN, "CombatTracker.isInCombat") != 0;
+            return NativeProps.prop(entity, SoulEntities.PROP_COMBAT_IN, "CombatTracker.isInCombat") != 0;
         }
 
         @Override
         public boolean isTakingDamage() {
-            return NativeProps.prop(entity, SoulEntities.prop.COMBAT_TAKING_DAMAGE, "CombatTracker.isTakingDamage")
+            return NativeProps.prop(entity, SoulEntities.PROP_COMBAT_TAKING_DAMAGE, "CombatTracker.isTakingDamage")
                     != 0;
         }
 
         @Override
         public int getCombatDuration() {
-            return (int) NativeProps.prop(entity, SoulEntities.prop.COMBAT_DURATION, "CombatTracker.getCombatDuration");
+            return (int) NativeProps.prop(entity, SoulEntities.PROP_COMBAT_DURATION, "CombatTracker.getCombatDuration");
         }
 
         @Override
         public int getLastDamageTime() {
             return (int) NativeProps.prop(
-                    entity, SoulEntities.prop.COMBAT_LAST_DAMAGE_TIME, "CombatTracker.getLastDamageTime");
+                    entity, SoulEntities.PROP_COMBAT_LAST_DAMAGE_TIME, "CombatTracker.getLastDamageTime");
         }
 
         @Override
         public Component getDeathMessage() {
             String json = NativeProps.actText(
-                    entity, SoulEntities.entity_action.COMBAT_DEATH_MESSAGE, "CombatTracker.getDeathMessage");
+                    entity, SoulEntities.ENTITY_ACTION_COMBAT_DEATH_MESSAGE, "CombatTracker.getDeathMessage");
             return json.isEmpty()
                     ? Component.empty()
                     : GsonComponentSerializer.gson().deserialize(json);
@@ -288,14 +288,14 @@ final class VEntityCombat {
         @Override
         public void resetCombatState() {
             NativeProps.act(
-                    entity, SoulEntities.entity_action.COMBAT_RESET, 0, null, null, "CombatTracker.resetCombatState");
+                    entity, SoulEntities.ENTITY_ACTION_COMBAT_RESET, 0, null, null, "CombatTracker.resetCombatState");
         }
 
         @Override
         public FallLocationType calculateFallLocationType() {
             return fall(NativeProps.actText(
                     entity,
-                    SoulEntities.entity_action.COMBAT_FALL_LOCATION,
+                    SoulEntities.ENTITY_ACTION_COMBAT_FALL_LOCATION,
                     "CombatTracker.calculateFallLocationType"));
         }
     }

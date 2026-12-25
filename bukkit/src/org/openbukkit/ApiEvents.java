@@ -53,6 +53,15 @@ final class ApiEvents {
         return killed != null && entity != null && killed.equals(entity.getUniqueId());
     }
 
+    /** The death sound of {@code victim}: not played for a silent one, an armour stand or a plugin's kill. */
+    static void deathSound(org.bukkit.event.entity.EntityDeathEvent event, org.bukkit.entity.LivingEntity victim) {
+        event.setDeathSound(victim.getDeathSound());
+        event.setDeathSoundCategory(victim.getSoundCategory());
+        event.setDeathSoundVolume(1.0f);
+        event.setShouldPlayDeathSound(
+                !victim.isSilent() && !(victim instanceof org.bukkit.entity.ArmorStand) && !killing(victim));
+    }
+
     /** Fires {@code event}; false when it is cancelled. */
     static boolean call(Event event) {
         Layer.server.pluginManager.callEvent(event);
@@ -60,30 +69,6 @@ final class ApiEvents {
     }
 
     // ----- Potion effects
-
-    /** A plugin adds an effect; false when the event is cancelled. */
-    static boolean potionAdded(Entity entity, PotionEffect before, PotionEffect effect) {
-        if (!(entity instanceof LivingEntity living)
-                || entity instanceof Player
-                || !Events.listens(EntityPotionEffectEvent.class)) {
-            return true;
-        }
-        boolean override = before != null
-                && (effect.getAmplifier() > before.getAmplifier()
-                        || effect.getAmplifier() == before.getAmplifier() && longer(effect, before));
-        return call(new EntityPotionEffectEvent(
-                living,
-                before,
-                effect,
-                null,
-                EntityPotionEffectEvent.Cause.PLUGIN,
-                before == null ? EntityPotionEffectEvent.Action.ADDED : EntityPotionEffectEvent.Action.CHANGED,
-                override));
-    }
-
-    private static boolean longer(PotionEffect a, PotionEffect b) {
-        return !b.isInfinite() && (a.isInfinite() || a.getDuration() > b.getDuration());
-    }
 
     /** A plugin removes an effect; false when the event is cancelled. */
     static boolean potionRemoved(Entity entity, PotionEffect before) {
@@ -130,31 +115,84 @@ final class ApiEvents {
         }
     });
 
-    static void removing(Entity entity, Runnable remove) {
+    /** The entity this thread's plugin call removes, until its removal events ran. */
+    private static final ThreadLocal<Entity> REMOVING = new ThreadLocal<>();
+
+    /**
+     * A plugin removes {@code entity} with {@code remove}: Paper's removal events run before the
+     * exit events of its passengers, so when the server's own event arrives within the call, else
+     * (a queued removal) after it. {@code keep} makes the entity answer from its last state once
+     * the server has it no more: before the events of a queued removal, whose listeners read it.
+     */
+    static void removing(Entity entity, Runnable remove, Runnable keep) {
         synchronized (REMOVED_NOW) {
             REMOVED_NOW.add(entity.getUniqueId());
         }
+        Entity outer = REMOVING.get();
+        REMOVING.set(entity);
         try {
             remove.run();
+            boolean announce = REMOVING.get() == entity;
+            keep.run();
+            if (announce) {
+                removed(entity);
+            }
         } catch (RuntimeException | Error failure) {
             removedNow(entity);
             throw failure;
+        } finally {
+            REMOVING.set(outer);
         }
     }
 
-    /** A plugin removes {@code entity}: Paper's removal events now, cause {@code PLUGIN}. */
-    static void removed(Entity entity) {
-        VEntityBody.removed(entity, SoulEvents.remove_cause.PLUGIN);
-        if (Events.listens(EntityRemoveFromWorldEvent.class)) {
-            call(new EntityRemoveFromWorldEvent(entity, entity.getWorld()));
+    /** The server removes {@code entity} for a plugin's call: false when no call handles its events. */
+    static boolean removedByCall(Entity entity) {
+        if (!removedNow(entity)) {
+            return false;
         }
+        Entity called = REMOVING.get();
+        if (called != null && called.getUniqueId().equals(entity.getUniqueId())) {
+            REMOVING.remove();
+            removed(called);
+        }
+        return true;
+    }
+
+    /** The entity whose removal events a plugin's removal fires on this thread now. */
+    private static final ThreadLocal<Entity> ANNOUNCING = new ThreadLocal<>();
+
+    /** Whether a listener of the removal events of {@code entity} is called now: it goes already. */
+    static boolean announcing(Entity entity) {
+        return entity.equals(ANNOUNCING.get());
+    }
+
+    /** A plugin removes {@code entity}: Paper's removal events now, cause {@code PLUGIN}. */
+    private static void removed(Entity entity) {
+        VEntityBody.removed(entity, SoulEvents.REMOVE_CAUSE_PLUGIN);
+        Entity outer = ANNOUNCING.get();
+        ANNOUNCING.set(entity);
+        try {
+            if (!(entity instanceof VEntity v && v.unadded) && Events.listens(EntityRemoveFromWorldEvent.class)) {
+                call(new EntityRemoveFromWorldEvent(entity, entity.getWorld()));
+            }
+            if (Events.listens(EntityRemoveEvent.class)) {
+                call(new EntityRemoveEvent(entity, EntityRemoveEvent.Cause.PLUGIN));
+            }
+        } finally {
+            ANNOUNCING.set(outer);
+        }
+    }
+
+    /** A plugin removes {@code entity}, which is in no world (not yet, or no more): Paper's {@code EntityRemoveEvent} alone. */
+    static void removedOutsideWorld(Entity entity) {
+        VEntityBody.removed(entity, SoulEvents.REMOVE_CAUSE_PLUGIN);
         if (Events.listens(EntityRemoveEvent.class)) {
             call(new EntityRemoveEvent(entity, EntityRemoveEvent.Cause.PLUGIN));
         }
     }
 
     /** Whether a plugin call handles the removal events of {@code entity} (once). */
-    static boolean removedNow(Entity entity) {
+    private static boolean removedNow(Entity entity) {
         synchronized (REMOVED_NOW) {
             return REMOVED_NOW.remove(entity.getUniqueId());
         }

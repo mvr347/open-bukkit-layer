@@ -34,6 +34,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
+import org.openbukkit.registry.SoundHolders;
 
 /**
  * More of Paper's data component values (food, cooldowns, weapons, contents, books, lodestones,
@@ -199,11 +200,9 @@ public final class VMoreComponents {
                     .forEach(x -> keys.add(TypedKey.create(RegistryKey.ENTITY_TYPE, String.valueOf(x))));
             allowed = RegistrySet.keySet(RegistryKey.ENTITY_TYPE, keys);
         }
-        Key sound = key(m.get("equip_sound"));
-        Key shear = key(m.get("shearing_sound"));
         return new Equip(
                 slot(m.get("slot")),
-                sound == null ? Key.key("item.armor.equip_generic") : sound,
+                SoundHolders.read(m.get("equip_sound")),
                 key(m.get("asset_id")),
                 key(m.get("camera_overlay")),
                 allowed,
@@ -212,7 +211,7 @@ public final class VMoreComponents {
                 flag(m.get("damage_on_hurt"), true),
                 flag(m.get("equip_on_interact"), false),
                 flag(m.get("can_be_sheared"), false),
-                shear == null ? Key.key("item.shears.snip") : shear);
+                SoundHolders.read(m.get("shearing_sound")));
     }
 
     /** The component (parsed SNBT) of one of these values; null for another value. */
@@ -317,7 +316,9 @@ public final class VMoreComponents {
     private static Map<String, Object> equippable(Equippable e) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("slot", slot(e.slot()));
-        m.put("equip_sound", e.equipSound().asString());
+        if (e.equipSound() != null) {
+            m.put("equip_sound", SoundHolders.write(e.equipSound()));
+        }
         if (e.assetId() != null) {
             m.put("asset_id", e.assetId().asString());
         }
@@ -338,7 +339,9 @@ public final class VMoreComponents {
         m.put("damage_on_hurt", e.damageOnHurt());
         m.put("equip_on_interact", e.equipOnInteract());
         m.put("can_be_sheared", e.canBeSheared());
-        m.put("shearing_sound", e.shearSound().asString());
+        if (e.shearSound() != null) {
+            m.put("shearing_sound", SoundHolders.write(e.shearSound()));
+        }
         return m;
     }
 
@@ -428,7 +431,7 @@ public final class VMoreComponents {
 
     public record Equip(
             EquipmentSlot slot,
-            Key equipSound,
+            org.bukkit.Sound equipSound,
             Key assetId,
             Key cameraOverlay,
             RegistryKeySet<EntityType> allowedEntities,
@@ -437,7 +440,7 @@ public final class VMoreComponents {
             boolean damageOnHurt,
             boolean equipOnInteract,
             boolean canBeSheared,
-            Key shearSound)
+            org.bukkit.Sound shearSound)
             implements Equippable {
         @Override
         public Equippable.Builder toBuilder() {
@@ -448,7 +451,7 @@ public final class VMoreComponents {
     /** The builder of {@link Equip}. */
     public static final class EquipBuilder implements Equippable.Builder {
         private final EquipmentSlot slot;
-        private Key equipSound;
+        private org.bukkit.Sound equipSound;
         private Key assetId;
         private Key cameraOverlay;
         private RegistryKeySet<EntityType> allowed;
@@ -457,7 +460,7 @@ public final class VMoreComponents {
         private boolean damageOnHurt;
         private boolean equipOnInteract;
         private boolean canBeSheared;
-        private Key shearSound;
+        private org.bukkit.Sound shearSound;
 
         public EquipBuilder(Equip e) {
             slot = e.slot();
@@ -477,7 +480,7 @@ public final class VMoreComponents {
         public EquipBuilder(EquipmentSlot slot) {
             this(new Equip(
                     slot,
-                    Key.key("item.armor.equip_generic"),
+                    SoundHolders.named("minecraft:item.armor.equip_generic"),
                     null,
                     null,
                     null,
@@ -486,11 +489,11 @@ public final class VMoreComponents {
                     true,
                     false,
                     false,
-                    Key.key("item.shears.snip")));
+                    SoundHolders.named("minecraft:item.shears.snip")));
         }
 
         @Override
-        public Equippable.Builder equipSound(Key k) {
+        public Equippable.Builder equipSound(org.bukkit.Sound k) {
             equipSound = k;
             return this;
         }
@@ -544,7 +547,7 @@ public final class VMoreComponents {
         }
 
         @Override
-        public Equippable.Builder shearSound(Key k) {
+        public Equippable.Builder shearSound(org.bukkit.Sound k) {
             shearSound = k;
             return this;
         }

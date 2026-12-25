@@ -18,10 +18,12 @@ import net.kyori.adventure.util.TriState;
 import org.bukkit.Color;
 import org.bukkit.Sound;
 import org.bukkit.SoundGroup;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.map.MapPalette;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.VoxelShape;
 import org.openbukkit.abi.SoulCore;
@@ -43,7 +45,7 @@ final class BlockFacts {
     }
 
     private static final Map<Integer, Facts> FACTS = new ConcurrentHashMap<>();
-    private static final Facts NONE = new Facts(0, 0, 0, SoulData.push_reaction.NORMAL, 0, null);
+    private static final Facts NONE = new Facts(0, 0, 0, SoulData.PUSH_REACTION_NORMAL, 0, null);
 
     /** The facts of a state id; empty facts for an unknown state. */
     static Facts of(int state) {
@@ -54,7 +56,7 @@ final class BlockFacts {
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulData.BlockStateInfo.SIZE);
         out.set(JAVA_INT, SoulData.BlockStateInfo.size, (int) SoulData.BlockStateInfo.SIZE);
-        if (SoulData.block_state_info(Native.plugin, state, out) != SoulCore.status.OK) {
+        if (SoulData.block_state_info(Native.plugin, state, out) != SoulCore.STATUS_OK) {
             return NONE;
         }
         int[] keys = {
@@ -77,11 +79,12 @@ final class BlockFacts {
         return new Facts(flags, light, mapColor, push, destroySpeed, sound);
     }
 
-    private static Sound sound(int key) {
-        return key == SoulCore.key.NONE ? null : VEntityKinds.registry(RegistryKey.SOUND_EVENT, Api.keyName(key));
+    /** The sound of a host key; null for none. */
+    static Sound sound(int key) {
+        return key == SoulCore.KEY_NONE ? null : VEntityKinds.registry(RegistryKey.SOUND_EVENT, Api.keyName(key));
     }
 
-    /** A block sound type ({@code SoundType}) as Bukkit's and Paper's sound groups. */
+    /** A block sound type ({@code SoundType}) as Bukkit's sound group. */
     record Sounds(
             float volume,
             float pitch,
@@ -90,38 +93,7 @@ final class BlockFacts {
             Sound placeSound,
             Sound hitSound,
             Sound fallSound)
-            implements SoundGroup, com.destroystokyo.paper.block.BlockSoundGroup {
-        /** Paper's older form ({@code Block.getSoundGroup}): the sounds without volume and pitch. */
-        com.destroystokyo.paper.block.BlockSoundGroup paper() {
-            Sounds s = this;
-            return new com.destroystokyo.paper.block.BlockSoundGroup() {
-                @Override
-                public Sound getBreakSound() {
-                    return s.breakSound;
-                }
-
-                @Override
-                public Sound getStepSound() {
-                    return s.stepSound;
-                }
-
-                @Override
-                public Sound getPlaceSound() {
-                    return s.placeSound;
-                }
-
-                @Override
-                public Sound getHitSound() {
-                    return s.hitSound;
-                }
-
-                @Override
-                public Sound getFallSound() {
-                    return s.fallSound;
-                }
-            };
-        }
-
+            implements SoundGroup {
         @Override
         public float getVolume() {
             return volume;
@@ -161,9 +133,9 @@ final class BlockFacts {
     /** Bukkit's piston reaction of a state's {@code PushReaction}. */
     static PistonMoveReaction pistonReaction(int state) {
         return switch (of(state).pushReaction) {
-            case SoulData.push_reaction.DESTROY -> PistonMoveReaction.BREAK;
-            case SoulData.push_reaction.BLOCK -> PistonMoveReaction.BLOCK;
-            case SoulData.push_reaction.PUSH_ONLY -> PistonMoveReaction.PUSH_ONLY;
+            case SoulData.PUSH_REACTION_DESTROY -> PistonMoveReaction.BREAK;
+            case SoulData.PUSH_REACTION_BLOCK -> PistonMoveReaction.BLOCK;
+            case SoulData.PUSH_REACTION_PUSH_ONLY -> PistonMoveReaction.PUSH_ONLY;
             default -> PistonMoveReaction.MOVE;
         };
     }
@@ -227,6 +199,47 @@ final class BlockFacts {
             }
         }
         return speed;
+    }
+
+    /** {@code BlockState.getDestroyProgress} of a player from its values ({@code Player.getDestroySpeed}). */
+    static float breakSpeed(org.bukkit.entity.Player player, int state) {
+        float hardness = of(state).destroySpeed();
+        if (hardness == -1.0f) {
+            return 0.0f;
+        }
+        ItemStack tool = player.getInventory().getItemInMainHand();
+        float speed = destroySpeed(tool, state, false);
+        if (speed > 1.0f) {
+            speed += attribute(player, Attribute.MINING_EFFICIENCY, 0.0);
+        }
+        int haste =
+                Math.max(amplifier(player, PotionEffectType.HASTE), amplifier(player, PotionEffectType.CONDUIT_POWER));
+        if (haste >= 0) {
+            speed *= 1.0f + (haste + 1) * 0.2f;
+        }
+        int fatigue = amplifier(player, PotionEffectType.MINING_FATIGUE);
+        if (fatigue >= 0) {
+            speed *= (float) Math.pow(0.3, fatigue + 1);
+        }
+        speed *= attribute(player, Attribute.BLOCK_BREAK_SPEED, 1.0);
+        if (player.isUnderWater()) {
+            speed *= attribute(player, Attribute.SUBMERGED_MINING_SPEED, 0.2);
+        }
+        if (!player.isOnGround()) {
+            speed /= 5.0f;
+        }
+        return speed / hardness / (preferredTool(tool, state) ? 30 : 100);
+    }
+
+    private static float attribute(org.bukkit.entity.Player player, Attribute attribute, double initial) {
+        var instance = VEntity.attributeQuiet(player, attribute);
+        return (float) (instance == null ? initial : instance.getValue());
+    }
+
+    /** The amplifier of an effect the player has, -1 without it. */
+    private static int amplifier(org.bukkit.entity.Player player, PotionEffectType type) {
+        var effect = player.getPotionEffect(type);
+        return effect == null ? -1 : effect.getAmplifier();
     }
 
     /** What an enchantment at {@code level} adds to {@code mining_efficiency} (its {@code attributes} effects). */
@@ -295,18 +308,18 @@ final class BlockFacts {
 
     /** Bukkit's {@code isPreferredTool}: the state drops without a correct tool or {@code tool} is one. */
     static boolean preferredTool(ItemStack tool, int state) {
-        return !of(state).has(SoulData.block_state_flag.REQUIRES_TOOL) || correctTool(tool, state);
+        return !of(state).has(SoulData.BLOCK_STATE_FLAG_REQUIRES_TOOL) || correctTool(tool, state);
     }
 
     /** The ABI face of a block face; -1 for other faces ({@code SELF}, diagonals). */
     static int face(BlockFace face) {
         return switch (face) {
-            case DOWN -> SoulCore.face.DOWN;
-            case UP -> SoulCore.face.UP;
-            case NORTH -> SoulCore.face.NORTH;
-            case SOUTH -> SoulCore.face.SOUTH;
-            case WEST -> SoulCore.face.WEST;
-            case EAST -> SoulCore.face.EAST;
+            case DOWN -> SoulCore.FACE_DOWN;
+            case UP -> SoulCore.FACE_UP;
+            case NORTH -> SoulCore.FACE_NORTH;
+            case SOUTH -> SoulCore.FACE_SOUTH;
+            case WEST -> SoulCore.FACE_WEST;
+            case EAST -> SoulCore.FACE_EAST;
             default -> -1;
         };
     }

@@ -1,0 +1,19 @@
+# The native and the WebAssembly plugin of scripts/plugin-apis-test.sh, both from src/lib.rs. The
+# script puts in what @...@ stands for: a checkout of soulshale-wasm and the plugin SDK it uses.
+[package]
+name = "apis-peer"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soulshale-plugin = @SDK@
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+soulshale-wasm-guest = { path = "@WASM@/crates/guest" }
+
+[workspace]

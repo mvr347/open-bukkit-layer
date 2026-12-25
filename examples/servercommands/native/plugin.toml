@@ -1,0 +1,6 @@
+# The native side of scripts/server-commands-test.sh.
+id = "command-taker"
+name = "Command Taker"
+version = "1.0.0"
+api = "1.0"
+library = "command_taker"

@@ -150,7 +150,7 @@ public final class PaperCommands {
         if (BootstrapEvents.handles(c.type)) {
             if (PluginPacks.finished()) {
                 Native.log(
-                        SoulCore.log_level.WARN,
+                        SoulCore.LOG_LEVEL_WARN,
                         plugin.getName() + " registered a handler of " + c.type
                                 + " after the bootstrap: it never runs");
             } else {
@@ -226,8 +226,8 @@ public final class PaperCommands {
                     // reload goes unreported there; at the start it stops the server.
                     Native.log(
                             cause == ReloadableRegistrarEvent.Cause.RELOAD
-                                    ? SoulCore.log_level.DEBUG
-                                    : SoulCore.log_level.ERROR,
+                                    ? SoulCore.LOG_LEVEL_DEBUG
+                                    : SoulCore.LOG_LEVEL_ERROR,
                             "Command registration of " + r.plugin.getName() + " failed: " + Native.trace(t));
                 }
             }
@@ -276,7 +276,7 @@ public final class PaperCommands {
                     r.config.handler.run(event);
                 } catch (Throwable t) {
                     Native.log(
-                            SoulCore.log_level.ERROR,
+                            SoulCore.LOG_LEVEL_ERROR,
                             "Lifecycle handler of " + r.plugin.getName() + " for " + name + " failed: "
                                     + Native.trace(t));
                 }
@@ -300,7 +300,6 @@ public final class PaperCommands {
         if (context == null) {
             var server = (net.minecraft.server.MinecraftServer) NmsMode.server();
             context = net.minecraft.commands.CommandBuildContext.simple(
-                    server.registryAccess(),
                     server.getWorldData().enabledFeatures());
             buildContext = context;
         }
@@ -322,11 +321,20 @@ public final class PaperCommands {
         /** The source of a sender; in NMS mode Mojang's source as well, as on Paper (command libraries rely on it). */
         static CommandSourceStack of(CommandSender sender) {
             Entity e = sender instanceof Entity entity ? entity : null;
-            Location at = e != null
-                    ? e.getLocation()
-                    : Layer.server.getWorlds().isEmpty()
-                            ? null
-                            : Layer.server.getWorlds().getFirst().getSpawnLocation();
+            Location at;
+            try {
+                at = e != null
+                        ? e.getLocation()
+                        : Layer.server.getWorlds().isEmpty()
+                                ? null
+                                : Layer.server.getWorlds().getFirst().getSpawnLocation();
+            } catch (IllegalStateException notOwned) {
+                // an event of a command that owns no world (an unknown command, /difficulty): where
+                // the layer last saw the entity, the world's spawn as last read
+                at = e instanceof VEntityBase v
+                        ? v.lastSeen()
+                        : ((VWorld) Layer.server.getWorlds().getFirst()).lastSpawn();
+            }
             return of(sender, at);
         }
 
@@ -449,6 +457,32 @@ public final class PaperCommands {
         };
         Layer.server.commandMap.register(namespace, command);
         return Set.copyOf(names);
+    }
+
+    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /**
+     * Registers a command added to Mojang's tree ({@code Commands.upstreamDispatcher}, NMS mode) for
+     * the plugin whose code adds it. Its nodes take Mojang's source, which {@link Source#of} gives then.
+     */
+    @SuppressWarnings("unchecked")
+    static void registerUpstream(Object node) {
+        VPluginClassLoader loader =
+                WALKER.walk(frames -> frames.map(f -> f.getDeclaringClass().getClassLoader())
+                        .filter(VPluginClassLoader.class::isInstance)
+                        .map(VPluginClassLoader.class::cast)
+                        .findFirst()
+                        .orElse(null));
+        Plugin plugin = loader == null ? null : loader.getPlugin();
+        if (plugin != null) {
+            registerWithFlags(
+                    plugin,
+                    plugin.getPluginMeta(),
+                    (LiteralCommandNode<CommandSourceStack>) node,
+                    null,
+                    List.of(),
+                    Set.of());
+        }
     }
 
     /** Registers a {@link BasicCommand} of {@code plugin} as a Bukkit command of the command map. */

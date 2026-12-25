@@ -11,6 +11,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.event.Event;
@@ -34,38 +35,38 @@ final class WorldStateEvents {
     private WorldStateEvents() {}
 
     static void kinds(Map<Class<? extends Event>, Integer> m) {
-        m.put(ChunkLoadEvent.class, SoulEvents.event.CHUNK_LOAD);
-        m.put(ChunkUnloadEvent.class, SoulEvents.event.CHUNK_UNLOAD);
-        m.put(WorldSaveEvent.class, SoulEvents.event.WORLD_SAVE);
-        m.put(WeatherChangeEvent.class, SoulEvents.event.WEATHER_CHANGE);
-        m.put(ThunderChangeEvent.class, SoulEvents.event.WEATHER_CHANGE);
-        m.put(WorldUnloadEvent.class, SoulEvents.event.WORLD_UNLOAD);
-        m.put(org.bukkit.event.world.ChunkPopulateEvent.class, SoulEvents.event.CHUNK_LOAD);
-        m.put(org.bukkit.event.world.EntitiesUnloadEvent.class, SoulEvents.event.CHUNK_UNLOAD);
-        m.put(org.bukkit.event.world.EntitiesLoadEvent.class, SoulEvents.event.CHUNK_LOAD);
-        m.put(org.bukkit.event.world.TimeSkipEvent.class, SoulEvents.event.TIME_SKIP);
-        m.put(org.bukkit.event.world.ClockTimeSkipEvent.class, SoulEvents.event.TIME_SKIP);
-        m.put(PortalCreateEvent.class, SoulEvents.event.PORTAL_CREATE);
-        m.put(StructuresLocateEvent.class, SoulEvents.event.STRUCTURES_LOCATE);
+        m.put(ChunkLoadEvent.class, SoulEvents.EVENT_CHUNK_LOAD);
+        m.put(ChunkUnloadEvent.class, SoulEvents.EVENT_CHUNK_UNLOAD);
+        m.put(WorldSaveEvent.class, SoulEvents.EVENT_WORLD_SAVE);
+        m.put(WeatherChangeEvent.class, SoulEvents.EVENT_WEATHER_CHANGE);
+        m.put(ThunderChangeEvent.class, SoulEvents.EVENT_WEATHER_CHANGE);
+        m.put(WorldUnloadEvent.class, SoulEvents.EVENT_WORLD_UNLOAD);
+        m.put(org.bukkit.event.world.ChunkPopulateEvent.class, SoulEvents.EVENT_CHUNK_LOAD);
+        m.put(org.bukkit.event.world.EntitiesUnloadEvent.class, SoulEvents.EVENT_CHUNK_UNLOAD);
+        m.put(org.bukkit.event.world.EntitiesLoadEvent.class, SoulEvents.EVENT_CHUNK_LOAD);
+        m.put(org.bukkit.event.world.TimeSkipEvent.class, SoulEvents.EVENT_TIME_SKIP);
+        m.put(org.bukkit.event.world.ClockTimeSkipEvent.class, SoulEvents.EVENT_TIME_SKIP);
+        m.put(PortalCreateEvent.class, SoulEvents.EVENT_PORTAL_CREATE);
+        m.put(StructuresLocateEvent.class, SoulEvents.EVENT_STRUCTURES_LOCATE);
     }
 
     static Events.State create(int kind, MemorySegment h) {
         return switch (kind) {
-            case SoulEvents.event.CHUNK_LOAD, SoulEvents.event.CHUNK_UNLOAD ->
+            case SoulEvents.EVENT_CHUNK_LOAD, SoulEvents.EVENT_CHUNK_UNLOAD ->
                 chunk(kind, h.reinterpret(SoulEvents.ChunkEvent.SIZE));
-            case SoulEvents.event.WORLD_SAVE, SoulEvents.event.WORLD_UNLOAD ->
+            case SoulEvents.EVENT_WORLD_SAVE, SoulEvents.EVENT_WORLD_UNLOAD ->
                 worldEvent(kind, h.reinterpret(SoulEvents.WorldEvent.SIZE));
-            case SoulEvents.event.WEATHER_CHANGE -> weather(h.reinterpret(SoulEvents.WeatherChangeEvent.SIZE));
-            case SoulEvents.event.PORTAL_CREATE -> portal(h.reinterpret(SoulEvents.PortalCreateEvent.SIZE));
-            case SoulEvents.event.TIME_SKIP -> timeSkip(h.reinterpret(SoulEvents.TimeSkipEvent.SIZE));
-            case SoulEvents.event.STRUCTURES_LOCATE ->
+            case SoulEvents.EVENT_WEATHER_CHANGE -> weather(h.reinterpret(SoulEvents.WeatherChangeEvent.SIZE));
+            case SoulEvents.EVENT_PORTAL_CREATE -> portal(h.reinterpret(SoulEvents.PortalCreateEvent.SIZE));
+            case SoulEvents.EVENT_TIME_SKIP -> timeSkip(h.reinterpret(SoulEvents.TimeSkipEvent.SIZE));
+            case SoulEvents.EVENT_STRUCTURES_LOCATE ->
                 structuresLocate(h.reinterpret(SoulEvents.StructuresLocateEvent.SIZE));
             default -> null;
         };
     }
 
     private static Events.State chunk(int kind, MemorySegment e) {
-        boolean load = kind == SoulEvents.event.CHUNK_LOAD;
+        boolean load = kind == SoulEvents.EVENT_CHUNK_LOAD;
         VWorld w = world(e, SoulEvents.ChunkEvent.world);
         boolean generated = e.get(JAVA_INT, SoulEvents.ChunkEvent.generated) != 0;
         if (w == null
@@ -113,13 +114,7 @@ final class WorldStateEvents {
 
     /** The world clock of a world for time skip events (the world's own). */
     static io.papermc.paper.world.WorldClock clock(VWorld w) {
-        org.bukkit.NamespacedKey key = w.getKey();
-        return new io.papermc.paper.world.WorldClock() {
-            @Override
-            public org.bukkit.NamespacedKey getKey() {
-                return key;
-            }
-        };
+        return new org.openbukkit.registry.KeyedClock(w.getKey());
     }
 
     private static Events.State timeSkip(MemorySegment e) {
@@ -130,8 +125,8 @@ final class WorldStateEvents {
             return null;
         }
         var reason = switch (e.get(JAVA_INT, SoulEvents.TimeSkipEvent.reason)) {
-            case SoulEvents.time_skip_reason.COMMAND -> org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.COMMAND;
-            case SoulEvents.time_skip_reason.CUSTOM -> org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.CUSTOM;
+            case SoulEvents.TIME_SKIP_REASON_COMMAND -> org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.COMMAND;
+            case SoulEvents.TIME_SKIP_REASON_CUSTOM -> org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.CUSTOM;
             default -> org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.NIGHT_SKIP;
         };
         long ticks = e.get(java.lang.foreign.ValueLayout.JAVA_LONG, SoulEvents.TimeSkipEvent.ticks);
@@ -168,6 +163,7 @@ final class WorldStateEvents {
             }
         }
         List<Structure> before = List.copyOf(structures);
+        StructuresLocateEvent.Result[] written = {null};
         var event = new StructuresLocateEvent(
                 w,
                 new org.bukkit.Location(w, origin[0], origin[1], origin[2]),
@@ -175,31 +171,40 @@ final class WorldStateEvents {
                 e.get(JAVA_INT, SoulEvents.StructuresLocateEvent.radius),
                 e.get(JAVA_INT, SoulEvents.StructuresLocateEvent.find_unexplored) != 0);
         return EventStates.Fire.of(e, event, () -> {
-            e.set(JAVA_INT, SoulEvents.StructuresLocateEvent.radius, event.getRadius());
-            e.set(JAVA_INT, SoulEvents.StructuresLocateEvent.find_unexplored, event.shouldFindUnexplored() ? 1 : 0);
-            if (!event.getStructures().equals(before)) {
-                StringBuilder ids = new StringBuilder();
-                for (Structure st : event.getStructures()) {
-                    ids.append(ids.isEmpty() ? "" : " ").append(st.getKey());
-                }
-                Events.setText(
-                        e.get(ADDRESS, SoulEvents.StructuresLocateEvent.structures_out),
-                        ids.toString(),
-                        SoulCore.text_format.PLAIN);
-            }
-            StructuresLocateEvent.Result result = event.getResult();
-            e.set(JAVA_INT, SoulEvents.StructuresLocateEvent.found, result == null ? 0 : 1);
-            if (result != null) {
-                long at = SoulEvents.StructuresLocateEvent.result;
-                e.set(JAVA_INT, at + SoulCore.BlockPos.x, result.pos().blockX());
-                e.set(JAVA_INT, at + SoulCore.BlockPos.y, result.pos().blockY());
-                e.set(JAVA_INT, at + SoulCore.BlockPos.z, result.pos().blockZ());
-                e.set(
-                        JAVA_INT,
-                        SoulEvents.StructuresLocateEvent.result_structure,
-                        Api.key(result.structure().getKey().toString()));
-            }
-        });
+                    e.set(JAVA_INT, SoulEvents.StructuresLocateEvent.radius, event.getRadius());
+                    e.set(
+                            JAVA_INT,
+                            SoulEvents.StructuresLocateEvent.find_unexplored,
+                            event.shouldFindUnexplored() ? 1 : 0);
+                    if (!event.getStructures().equals(before)) {
+                        StringBuilder ids = new StringBuilder();
+                        for (Structure st : event.getStructures()) {
+                            ids.append(ids.isEmpty() ? "" : " ").append(st.getKey());
+                        }
+                        Events.setText(
+                                e.get(ADDRESS, SoulEvents.StructuresLocateEvent.structures_out),
+                                ids.toString(),
+                                SoulCore.TEXT_FORMAT_PLAIN);
+                    }
+                    StructuresLocateEvent.Result result = event.getResult();
+                    if (Objects.equals(result, written[0])) {
+                        return;
+                    }
+                    written[0] = result;
+                    e.set(JAVA_INT, SoulEvents.StructuresLocateEvent.found, result == null ? 0 : 1);
+                    if (result != null) {
+                        long at = SoulEvents.StructuresLocateEvent.result;
+                        e.set(JAVA_INT, at + SoulCore.BlockPos.x, result.pos().blockX());
+                        e.set(JAVA_INT, at + SoulCore.BlockPos.y, result.pos().blockY());
+                        e.set(JAVA_INT, at + SoulCore.BlockPos.z, result.pos().blockZ());
+                        e.set(
+                                JAVA_INT,
+                                SoulEvents.StructuresLocateEvent.result_structure,
+                                Api.key(result.structure().getKey().toString()));
+                    }
+                })
+                .followsFlag(SoulEvents.StructuresLocateEvent.find_unexplored, event::setFindUnexplored)
+                .follows(JAVA_INT, SoulEvents.StructuresLocateEvent.radius, v -> event.setRadius((int) v));
     }
 
     private static Structure structure(String key) {
@@ -220,13 +225,10 @@ final class WorldStateEvents {
         org.bukkit.entity.Entity entity = id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0
                 ? null
                 : WorldEvents.entity(w, id, null);
-        org.bukkit.block.BlockState corner = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.PortalCreateEvent.pos))
-                .getState();
-        corner.setType(org.bukkit.Material.NETHER_PORTAL);
         return EventStates.Fire.of(
                 e,
                 new PortalCreateEvent(
-                        new java.util.ArrayList<>(java.util.List.of(corner)),
+                        portalBlocks(e, w),
                         w,
                         entity,
                         entity == null
@@ -234,9 +236,37 @@ final class WorldStateEvents {
                                 : PortalCreateEvent.CreateReason.NETHER_PAIR));
     }
 
+    /**
+     * Every block the portal sets with its new state (events 1.39: a traveller's exit portal
+     * with platform and frame, the portal blocks of a lit frame); an older server's corner only.
+     */
+    private static java.util.List<org.bukkit.block.BlockState> portalBlocks(MemorySegment e, VWorld w) {
+        java.util.List<org.bukkit.block.BlockState> out = new java.util.ArrayList<>();
+        int n = e.get(JAVA_INT, SoulCore.EventHeader.size) < SoulEvents.PortalCreateEvent.states + SoulCore.Items.SIZE
+                ? 0
+                : Math.min(
+                        WorldEvents.count(e, SoulEvents.PortalCreateEvent.blocks),
+                        WorldEvents.count(e, SoulEvents.PortalCreateEvent.states));
+        if (n == 0) {
+            org.bukkit.block.BlockState corner = WorldEvents.block(
+                            w, WorldEvents.pos(e, SoulEvents.PortalCreateEvent.pos))
+                    .getState();
+            corner.setType(org.bukkit.Material.NETHER_PORTAL);
+            out.add(corner);
+            return out;
+        }
+        MemorySegment blocks = WorldEvents.items(e, SoulEvents.PortalCreateEvent.blocks, SoulCore.BlockPos.SIZE);
+        MemorySegment states = WorldEvents.items(e, SoulEvents.PortalCreateEvent.states, JAVA_INT.byteSize());
+        for (int i = 0; i < n; i++) {
+            int[] p = WorldEvents.pos(blocks, i * SoulCore.BlockPos.SIZE);
+            out.add(VBlockState.create(w, p[0], p[1], p[2], states.getAtIndex(JAVA_INT, i)));
+        }
+        return out;
+    }
+
     private static Events.State worldEvent(int kind, MemorySegment e) {
         VWorld w = world(e, SoulEvents.WorldEvent.world);
-        boolean save = kind == SoulEvents.event.WORLD_SAVE;
+        boolean save = kind == SoulEvents.EVENT_WORLD_SAVE;
         if (w == null || !Events.listens(save ? WorldSaveEvent.class : WorldUnloadEvent.class)) {
             return null;
         }
@@ -250,19 +280,19 @@ final class WorldStateEvents {
         }
         int to = e.get(JAVA_INT, SoulEvents.WeatherChangeEvent.to);
         int from = e.get(JAVA_INT, SoulEvents.WeatherChangeEvent.from);
-        boolean rainNow = to != SoulWorlds.weather.CLEAR;
-        boolean thunderNow = to == SoulWorlds.weather.THUNDER;
-        boolean thunderBefore = from == SoulWorlds.weather.THUNDER;
+        boolean rainNow = to != SoulWorlds.WEATHER_CLEAR;
+        boolean thunderNow = to == SoulWorlds.WEATHER_THUNDER;
+        boolean thunderBefore = from == SoulWorlds.WEATHER_THUNDER;
         boolean command = false;
         if (NativeProps.hasEventCauses()) {
             // the thunder flag itself: it is kept while it does not rain
             int thunder = e.get(JAVA_INT, SoulEvents.WeatherChangeEvent.thunder);
-            thunderBefore = (thunder & SoulEvents.weather_thunder.BEFORE) != 0;
-            thunderNow = (thunder & SoulEvents.weather_thunder.NOW) != 0;
-            command = e.get(JAVA_INT, SoulEvents.WeatherChangeEvent.cause) == SoulEvents.weather_cause.COMMAND;
+            thunderBefore = (thunder & SoulEvents.WEATHER_THUNDER_BEFORE) != 0;
+            thunderNow = (thunder & SoulEvents.WEATHER_THUNDER_NOW) != 0;
+            command = e.get(JAVA_INT, SoulEvents.WeatherChangeEvent.cause) == SoulEvents.WEATHER_CAUSE_COMMAND;
         }
         List<Event> events = new ArrayList<>();
-        if (rainNow != (from != SoulWorlds.weather.CLEAR) && Events.listens(WeatherChangeEvent.class)) {
+        if (rainNow != (from != SoulWorlds.WEATHER_CLEAR) && Events.listens(WeatherChangeEvent.class)) {
             events.add(new WeatherChangeEvent(
                     w, rainNow, command ? WeatherChangeEvent.Cause.COMMAND : WeatherChangeEvent.Cause.NATURAL));
         }

@@ -5,7 +5,6 @@ import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
-import io.netty.channel.ChannelPipeline;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,7 +36,8 @@ import net.minecraft.world.level.GameType;
  * Soulshale's players and entities, created on first use and refreshed from Soulshale when a
  * plugin asks for one again (at most every {@value #REFRESH_NANOS} ns). Soulshale stays the only
  * source of truth: a mirror is a view, and what a plugin changes in it has no effect except
- * through the hand-over points (packets on its connection, blocks, kicks).
+ * through the hand-over points (packets on its connection, blocks, kicks, and what {@link
+ * EntityEdits} hands over: an entity's place, data and riding).
  */
 final class Mirrors {
     private Mirrors() {}
@@ -48,6 +49,10 @@ final class Mirrors {
     private static final Map<UUID, PlayerMirror> PLAYERS = new ConcurrentHashMap<>();
     private static final Map<Integer, Entity> BY_ID = new ConcurrentHashMap<>();
     private static final Map<UUID, Entity> ENTITIES = new ConcurrentHashMap<>();
+    /** Adopted entities whose spawn the server queued: their network id comes once it is added ({@link #numbered}). */
+    private static final java.util.Set<UUID> UNNUMBERED = ConcurrentHashMap.newKeySet();
+    /** The players of {@link #register} that Soulshale is placing. */
+    private static final java.util.Set<UUID> PLACING = ConcurrentHashMap.newKeySet();
 
     /** The mirror of an online player, refreshed; null when the player is offline. */
     static ServerPlayer player(UUID uuid) {
@@ -58,7 +63,10 @@ final class Mirrors {
         }
         NmsHost.Player info = Nms.host().player(uuid);
         if (info == null) {
-            quit(uuid);
+            // A plugin's player Soulshale is placing stays its mirror until it is online.
+            if (!PLACING.contains(uuid)) {
+                quit(uuid);
+            }
             return null;
         }
         if (m == null) {
@@ -78,8 +86,12 @@ final class Mirrors {
 
     /** Forgets a player who left. */
     static void quit(UUID uuid) {
+        LoginConnections.Login login = LoginConnections.forget(uuid);
         PlayerMirror m = PLAYERS.remove(uuid);
         if (m == null) {
+            if (login != null) {
+                login.channel().close();
+            }
             return;
         }
         ServerPlayer p = m.player;
@@ -90,13 +102,85 @@ final class Mirrors {
         if (p.level() instanceof ShadowLevel level) {
             level.playerList().remove(p);
         }
+        FakePlayers.quit(uuid);
+        if (p.connection == null) {
+            return;
+        }
         Connection connection =
                 (Connection) Fields.get(p.connection, ServerCommonPacketListenerImpl.class, "connection");
-        ((io.netty.channel.Channel) Fields.get(connection, Connection.class, "channel")).close();
+        io.netty.channel.Channel channel = connection == null
+                ? null
+                : (io.netty.channel.Channel) Fields.get(connection, Connection.class, "channel");
+        if (channel != null) {
+            channel.close();
+        }
+    }
+
+    /**
+     * A plugin's own player that Soulshale is about to place ({@link FakePlayers#place}): its
+     * mirror from now on, refreshed on its next use.
+     */
+    static void register(ServerPlayer player, Connection connection) {
+        PlayerMirror m = new PlayerMirror(player, new long[] {System.nanoTime() - 2 * REFRESH_NANOS});
+        if (PLAYERS.putIfAbsent(player.getUUID(), m) != null) {
+            throw new IllegalStateException("A player with the UUID " + player.getUUID() + " is online");
+        }
+        PLACING.add(player.getUUID());
+        // Paper's placeNewPlayer gives the player its packet listener on the plugin's connection.
+        if (player.connection == null) {
+            ShadowListener listener = listener(player);
+            if (connection != null) {
+                Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", connection);
+            } else {
+                ShadowConnection own = new ShadowConnection(player.getUUID());
+                LoginConnections.open(own, new VirtualChannel(player.getUUID(), (String) null));
+                Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", own);
+                own.setupInboundProtocol(Nms.serverbound(), listener);
+            }
+        }
+        PaperMembers.valid(player, true);
+        watchAttributes(player);
+        ShadowAbilities.install(player);
+        add(player);
+    }
+
+    /** The player of {@link #register} is placed (or not): its mirror is an online player's from now on. */
+    static void placed(ServerPlayer player) {
+        PLACING.remove(player.getUUID());
+    }
+
+    /** Takes back {@link #register} of a player Soulshale did not place. */
+    static void forget(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        PLACING.remove(uuid);
+        PlayerMirror m = PLAYERS.get(uuid);
+        if (m == null || m.player != player || !PLAYERS.remove(uuid, m)) {
+            return;
+        }
+        BY_ID.remove(player.getId(), player);
+        PaperMembers.valid(player, false);
+        Nms.server().getPlayerList().getPlayers().remove(player);
+        Nms.server().getPlayerList().getPlayersByUUID().remove(uuid, player);
+        if (player.level() instanceof ShadowLevel level) {
+            level.playerList().remove(player);
+        }
+    }
+
+    /** The next use of a player's mirror reads the player again. */
+    static void stale(UUID uuid) {
+        PlayerMirror m = PLAYERS.get(uuid);
+        if (m != null) {
+            m.refreshed[0] = System.nanoTime() - 2 * REFRESH_NANOS;
+        }
     }
 
     static Entity byNetworkId(int id) {
         return BY_ID.get(id);
+    }
+
+    /** Whether an entity is the mirror of a player or entity (not one a plugin made for packets only). */
+    static boolean isMirror(Entity e) {
+        return byUuid(e.getUUID()) == e;
     }
 
     static Entity byUuid(UUID uuid) {
@@ -155,7 +239,9 @@ final class Mirrors {
     /** The mirror of a non-player entity; null for a type Mojang's code cannot create here. */
     static Entity entity(NmsHost.Entity info) {
         Entity e = ENTITIES.get(info.uuid());
-        if (e != null && e.getId() != info.entityId()) {
+        if (e != null && e.getId() != info.entityId() && UNNUMBERED.contains(info.uuid())) {
+            renumber(e, info.entityId());
+        } else if (e != null && e.getId() != info.entityId()) {
             removed(info.uuid());
             e = null;
         }
@@ -175,17 +261,47 @@ final class Mirrors {
             } else {
                 BY_ID.put(info.entityId(), e);
                 PaperMembers.valid(e, true);
+                ShadowEntityManager.watch(e);
             }
         }
         if (e.level() instanceof ShadowLevel level && !level.dimensionName().equals(info.dimension())) {
             Fields.set(e, Entity.class, "level", Nms.level(info.dimension()));
         }
-        e.snapTo(info.x(), info.y(), info.z(), info.yaw(), info.pitch());
+        EntityEdits.place(e, info);
         return e;
+    }
+
+    /** A mirror as the host names an entity. */
+    static NmsHost.Entity info(Entity e) {
+        return new NmsHost.Entity(
+                e.getUUID(),
+                EntityType.getKey(e.getType()).toString(),
+                e.getId(),
+                ((ShadowLevel) e.level()).dimensionName(),
+                e.getX(),
+                e.getY(),
+                e.getZ(),
+                e.getYRot(),
+                e.getXRot());
+    }
+
+    /** An adopted entity of a queued spawn was added with its network id: its mirror takes it. */
+    static void numbered(UUID uuid, int entityId) {
+        Entity e = ENTITIES.get(uuid);
+        if (e != null && UNNUMBERED.remove(uuid)) {
+            renumber(e, entityId);
+        }
+    }
+
+    private static void renumber(Entity e, int entityId) {
+        BY_ID.remove(e.getId(), e);
+        e.setId(entityId);
+        BY_ID.put(entityId, e);
     }
 
     /** Forgets an entity that was removed; its riders' mirrors no longer ride it. */
     static void removed(UUID uuid) {
+        UNNUMBERED.remove(uuid);
         Entity e = ENTITIES.remove(uuid);
         if (e != null) {
             BY_ID.remove(e.getId(), e);
@@ -201,9 +317,14 @@ final class Mirrors {
     static void adopt(Entity e, NmsHost.Entity info) {
         BY_ID.remove(e.getId(), e);
         e.setUUID(info.uuid());
-        e.setId(info.entityId());
+        if (info.entityId() > 0) {
+            e.setId(info.entityId());
+        } else {
+            // A queued spawn: the plugin's own id until the server added it.
+            UNNUMBERED.add(info.uuid());
+        }
         ENTITIES.put(info.uuid(), e);
-        BY_ID.put(info.entityId(), e);
+        BY_ID.put(e.getId(), e);
         PaperMembers.valid(e, true);
     }
 
@@ -213,6 +334,29 @@ final class Mirrors {
         p.setId(info.entityId());
         PaperMembers.valid(p, true);
         watchAttributes(p);
+        ShadowAbilities.install(p);
+        ShadowListener listener = listener(p);
+        TapChannel tap = Taps.channel(info.uuid());
+        if (tap != null) {
+            // A tapped connection: the plugins' handlers sit on its channel since the handshake.
+            Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", tap.connection);
+            Fields.set(tap.connection, Connection.class, "packetListener", listener);
+            return p;
+        }
+        // The connection of the player's login when it is listed (plugins may have added their
+        // handlers to it), else one of its own.
+        LoginConnections.Login login = LoginConnections.get(info.uuid());
+        ShadowConnection connection = login != null ? login.connection() : new ShadowConnection(info.uuid());
+        if (login == null) {
+            LoginConnections.open(connection, new VirtualChannel(info.uuid(), (String) null));
+        }
+        Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", connection);
+        connection.setupInboundProtocol(Nms.serverbound(), listener);
+        return p;
+    }
+
+    /** A mirror's packet listener ({@code ServerPlayer.connection}), without its connection yet. */
+    private static ShadowListener listener(ServerPlayer p) {
         ShadowListener listener = Fields.allocate(ShadowListener.class);
         Fields.set(listener, ServerCommonPacketListenerImpl.class, "server", Nms.server());
         Fields.set(listener, ServerGamePacketListenerImpl.class, "player", p);
@@ -222,26 +366,7 @@ final class Mirrors {
             Fields.set(listener, ServerGamePacketListenerImpl.class, counter, new TickThrottler(0, Integer.MAX_VALUE));
         }
         p.connection = listener;
-        TapChannel tap = Taps.channel(info.uuid());
-        if (tap != null) {
-            // A tapped connection: the plugins' handlers sit on its channel since the handshake.
-            Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", tap.connection);
-            Fields.set(tap.connection, Connection.class, "packetListener", listener);
-            return p;
-        }
-        ShadowConnection connection = new ShadowConnection(info.uuid());
-        VirtualChannel channel = new VirtualChannel(info.uuid(), null);
-        ChannelPipeline pipeline = channel.pipeline();
-        Connection.configureSerialization(pipeline, PacketFlow.SERVERBOUND, false, null);
-        connection.configurePacketHandler(pipeline);
-        VirtualChannel.loop().register(channel).syncUninterruptibly();
-        // The register future completes before channelActive (which sets Connection.channel)
-        // runs in the same loop task: wait for a task queued after it.
-        channel.eventLoop().submit(() -> {}).syncUninterruptibly();
-        connection.setupOutboundProtocol(Nms.clientbound());
-        Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", connection);
-        connection.setupInboundProtocol(Nms.serverbound(), listener);
-        return p;
+        return listener;
     }
 
     /**
@@ -250,16 +375,35 @@ final class Mirrors {
      * moves them to a tapped channel ({@link #tapped}).
      */
     static java.util.Set<UUID> pluginChannels() {
-        java.util.Set<UUID> out = java.util.Set.of();
+        java.util.Set<UUID> out = new java.util.HashSet<>();
         for (Map.Entry<UUID, PlayerMirror> e : PLAYERS.entrySet()) {
-            if (channel(e.getValue().player) instanceof VirtualChannel v && v.isActive() && v.pluginHandlers()) {
-                if (out.isEmpty()) {
-                    out = new java.util.HashSet<>();
-                }
+            if (pluginChannel(e.getValue())) {
                 out.add(e.getKey());
             }
         }
-        return out;
+        LoginConnections.withPluginHandlers(out);
+        return out.isEmpty() ? java.util.Set.of() : out;
+    }
+
+    /** Whether the player's mirror's own channel has a plugin's handler ({@link #pluginChannels}). */
+    static boolean pluginChannel(UUID uuid) {
+        PlayerMirror m = PLAYERS.get(uuid);
+        return m != null && pluginChannel(m);
+    }
+
+    private static boolean pluginChannel(PlayerMirror m) {
+        return channel(m.player) instanceof VirtualChannel v && v.isActive() && v.pluginHandlers();
+    }
+
+    /** The tapped channel a player's mirror has; null without a mirror or when it is not tapped. */
+    static TapChannel tap(UUID uuid) {
+        PlayerMirror m = PLAYERS.get(uuid);
+        return m != null
+                        && m.player.connection != null
+                        && Fields.get(m.player.connection, ServerCommonPacketListenerImpl.class, "connection")
+                                instanceof TapChannel.TapConnection t
+                ? t.channel
+                : null;
     }
 
     private static io.netty.channel.Channel channel(ServerPlayer p) {
@@ -274,18 +418,29 @@ final class Mirrors {
      */
     static java.util.List<String> tapped(UUID uuid, TapChannel tap) {
         PlayerMirror m = PLAYERS.get(uuid);
-        if (m == null || !(channel(m.player) instanceof VirtualChannel own)) {
+        LoginConnections.Login login = LoginConnections.forget(uuid);
+        VirtualChannel own;
+        if (m != null && channel(m.player) instanceof VirtualChannel mirrored) {
+            own = mirrored;
+            ServerGamePacketListenerImpl listener = m.player.connection;
+            Fields.set(tap.connection, Connection.class, "packetListener", listener);
+            Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", tap.connection);
+        } else if (m == null && login != null) {
+            // No mirror yet: it takes the tapped connection when it is created.
+            own = login.channel();
+        } else {
             return java.util.List.of();
         }
-        ServerGamePacketListenerImpl listener = m.player.connection;
-        Fields.set(tap.connection, Connection.class, "packetListener", listener);
-        Fields.set(listener, ServerCommonPacketListenerImpl.class, "connection", tap.connection);
-        return own.moveHandlers(
+        java.util.List<String> moved = own.moveHandlers(
                 tap,
                 task -> tap.loop.call(() -> {
                     task.run();
                     return null;
                 }));
+        if (m == null) {
+            own.close();
+        }
+        return moved;
     }
 
     /** The player's profile as the server has it: its name and properties (the skin in {@code textures}). */
@@ -371,13 +526,44 @@ final class Mirrors {
             p.setId(info.entityId());
             BY_ID.put(p.getId(), p);
         }
-        p.snapTo(info.x(), info.y(), info.z(), info.yaw(), info.pitch());
-        p.setYHeadRot(info.yaw());
-        Fields.set(p.gameMode, ServerPlayerGameMode.class, "gameModeForPlayer", GameType.byId(info.gameMode()));
+        if (!FakePlayers.refresh(p, info)) {
+            p.snapTo(info.x(), info.y(), info.z(), info.yaw(), info.pitch());
+            p.setYHeadRot(info.yaw());
+        }
+        GameType mode = GameType.byId(info.gameMode());
+        if (mode != p.gameMode.getGameModeForPlayer()) {
+            Fields.set(p.gameMode, ServerPlayerGameMode.class, "gameModeForPlayer", mode);
+            // As Mojang's updatePlayerAbilities: menus ask it before they copy a stack to the cursor.
+            p.getAbilities().instabuild = mode == GameType.CREATIVE;
+        }
         Fields.setInt(p.connection, ServerCommonPacketListenerImpl.class, "latency", info.ping());
         // The client's view distance (ServerPlayer.requestedViewDistance(), as Mojang's updateOptions sets it)
         Fields.setInt(p, ServerPlayer.class, "requestedViewDistance", info.viewDistance());
+        // What the client reported (its skin parts and main hand in the entity data, which GSit
+        // copies to the NPC it shows lying), as Mojang's updateOptions sets it.
+        if (info.client() != null && !info.client().equals(p.clientInformation())) {
+            p.updateOptions(info.client());
+        }
+        // The shared invisible flag and the glowing tag, set past setInvisible and setGlowingTag,
+        // which would hand them back to Soulshale.
+        Fields.set(p, Entity.class, "hasGlowingTag", info.glowingTag());
+        SynchedEntityData data = p.getEntityData();
+        byte flags = data.get(SHARED_FLAGS);
+        byte now = (byte) ((flags & ~(1 << FLAG_INVISIBLE | 1 << FLAG_GLOWING))
+                | (info.invisible() ? 1 << FLAG_INVISIBLE : 0)
+                | (info.glowingTag() ? 1 << FLAG_GLOWING : 0));
+        if (now != flags) {
+            data.set(SHARED_FLAGS, now);
+        }
     }
+
+    /** Mojang's {@code Entity.DATA_SHARED_FLAGS_ID} and its invisible and glowing bits. */
+    @SuppressWarnings("unchecked")
+    private static final EntityDataAccessor<Byte> SHARED_FLAGS =
+            (EntityDataAccessor<Byte>) Fields.get(null, Entity.class, "DATA_SHARED_FLAGS_ID");
+
+    private static final int FLAG_INVISIBLE = 5;
+    private static final int FLAG_GLOWING = 6;
 
     /** Every online player's mirror (created where missing), as {@code PlayerList.getPlayers()} shows them. */
     static List<ServerPlayer> all() {

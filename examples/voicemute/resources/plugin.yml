@@ -1,0 +1,9 @@
+name: OpenBukkitVoiceMute
+version: 1.0.0
+main: org.openbukkit.examples.voicemute.VoiceMutePlugin
+api-version: '1.21'
+depend: [voicechat]
+description: Test helper of scripts/scenario-test.sh. Mutes one player through Simple Voice Chat's plugin API; /voicemute speaks a frame of two players through the server's voice chat events and tells which were dropped.
+commands:
+  voicemute:
+    description: Tells which players' voice frames were dropped.

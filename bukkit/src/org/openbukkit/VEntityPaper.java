@@ -229,13 +229,15 @@ final class VEntityPaper {
     public interface KIncendiary extends Explosive {
         @Override
         default boolean isIncendiary() {
-            double v = VEntityPaper.get(this, INCENDIARY, -1);
+            // Servers before entities 1.27 know no choice of a TNT minecart.
+            boolean cart = this instanceof org.bukkit.entity.minecart.ExplosiveMinecart;
+            double v = cart && !NativeProps.hasEntities27() ? -1 : VEntityPaper.get(this, INCENDIARY, -1);
             if (v >= 0) {
                 return v != 0;
             }
             // Vanilla's choice: no fire from TNT, a ghast's fireball as mobs may grief, a small
             // fireball unless a mob shot it and mobs may not grief.
-            if (this instanceof TNTPrimed) {
+            if (this instanceof TNTPrimed || cart) {
                 return false;
             }
             boolean griefing = !(getWorld() instanceof VWorld w && "false".equals(w.ruleText("mob_griefing")));

@@ -89,6 +89,23 @@ public final class PaperBridge {
     }
 
     /**
+     * {@code Entity.setInvisible(invisible)} after Mojang's own: on a mirror, Soulshale's entity
+     * gets the flag, as Paper's entity would (GSit hides a player it shows lying as an NPC).
+     */
+    public static void invisible(Object entity, boolean invisible) {
+        if (Mirrors.isMirror((net.minecraft.world.entity.Entity) entity)) {
+            Nms.host().setInvisible(entity, invisible);
+        }
+    }
+
+    /** {@code Entity.setGlowingTag(glowing)} after Mojang's own: on a mirror, Soulshale's entity gets the tag. */
+    public static void glowingTag(Object entity, boolean glowing) {
+        if (Mirrors.isMirror((net.minecraft.world.entity.Entity) entity)) {
+            Nms.host().setGlowingTag(entity, glowing);
+        }
+    }
+
+    /**
      * Paper's {@code ServerGamePacketListenerImpl.handleCommand(command)}: the player runs the
      * command (with or without its slash) as if the client sent it, command events included.
      */
@@ -99,10 +116,16 @@ public final class PaperBridge {
 
     /**
      * Paper's {@code ServerGamePacketListenerImpl.chat(message, signed, async)}: the player says
-     * the message as if the client sent it (chat events, then everyone gets it).
+     * the message as if the client sent it (chat events, then everyone gets it). With {@code
+     * async} on any thread, without it refused off the main thread.
      */
-    public static void chat(Object listener, Object message) {
-        ((org.bukkit.entity.Player) craftPlayer(listener)).chat((String) message);
+    public static void chat(Object listener, Object message, boolean async) {
+        Object player = craftPlayer(listener);
+        if (async) {
+            Nms.host().say(player, (String) message);
+        } else {
+            ((org.bukkit.entity.Player) player).chat((String) message);
+        }
     }
 
     /**
@@ -183,7 +206,7 @@ public final class PaperBridge {
     }
 
     /**
-     * {@code BlockEntity.loadWithComponents(input)} has changed a block entity: it keeps Bukkit's
+     * {@code BlockEntity.loadWithComponents(input)} or {@code loadCustomOnly} has changed a block entity: it keeps Bukkit's
      * persistent data ({@code PublicBukkitValues}) of {@code input}; one of a shadow level goes
      * back to Soulshale.
      */
@@ -194,6 +217,23 @@ public final class PaperBridge {
                 ((net.minecraft.world.level.storage.ValueInput) input)
                         .read(BukkitValues.KEY, net.minecraft.nbt.CompoundTag.CODEC)
                         .orElse(null));
+        if (blockEntity.getLevel() instanceof ShadowLevel level) {
+            level.saveBlockEntity(blockEntity);
+        }
+    }
+
+    /**
+     * The parts of {@code ClientboundLevelChunkPacketData(chunk)} when the server has them ready:
+     * heightmaps, section data and block entities; null when Mojang's constructor reads the chunk.
+     */
+    public static Object[] chunkPacketData(Object chunk) {
+        ChunkPacketData data = chunk instanceof ShadowChunk shadow ? shadow.packetData() : null;
+        return data == null ? null : new Object[] {data.heightmaps(), data.sections(), data.blockEntities()};
+    }
+
+    /** A block entity took the data of an item ({@code applyComponents}): one of a shadow level goes to Soulshale. */
+    public static void blockEntityApplied(Object entity) {
+        var blockEntity = (net.minecraft.world.level.block.entity.BlockEntity) entity;
         if (blockEntity.getLevel() instanceof ShadowLevel level) {
             level.saveBlockEntity(blockEntity);
         }
@@ -300,6 +340,11 @@ public final class PaperBridge {
         ShadowInventories.touch((net.minecraft.world.entity.player.Player) player, false);
     }
 
+    /** A method of a player's {@code Inventory} is about to read or change its slots. */
+    public static void usedInventory(Object player) {
+        ShadowInventories.used((net.minecraft.world.entity.player.Player) player);
+    }
+
     /** {@code Player.getEnderChestInventory()} is about to return a player's ender chest. */
     public static void enderChest(Object player) {
         ShadowInventories.touch((net.minecraft.world.entity.player.Player) player, true);
@@ -380,13 +425,12 @@ public final class PaperBridge {
         return PaperChunks.nibbles((net.minecraft.world.level.chunk.ChunkAccess) chunk, true);
     }
 
-    /** {@code ChunkAccess.setNoiseBiome(quartX, quartY, quartZ, biome)} ({@link PaperChunks#setNoiseBiome}). */
+    /** {@code ChunkAccess.setBiome(x, y, z, biome)} ({@link PaperChunks#setBiome}). */
     @SuppressWarnings("unchecked")
-    public static void setNoiseBiome(Object chunk, int quartX, int quartY, int quartZ, Object biome) {
-        PaperChunks.setNoiseBiome(
-                (net.minecraft.world.level.chunk.ChunkAccess) chunk, quartX, quartY, quartZ, (net.minecraft.core.Holder<
-                                net.minecraft.world.level.biome.Biome>)
-                        biome);
+    public static void setBiome(Object chunk, int x, int y, int z, Object biome) {
+        PaperChunks.setBiome((net.minecraft.world.level.chunk.ChunkAccess) chunk, x, y, z, (net.minecraft.core.Holder<
+                        net.minecraft.world.level.biome.Biome>)
+                biome);
     }
 
     /** {@code ChunkHolder.getFullChunkNow()}. */
@@ -397,9 +441,5 @@ public final class PaperBridge {
     /** {@code PalettedContainerFactory.biomeContainerRWCodec()}. */
     public static Object biomeContainerRWCodec(Object factory) {
         return PaperChunks.biomeContainerRWCodec((net.minecraft.world.level.chunk.PalettedContainerFactory) factory);
-    }
-
-    public static io.papermc.paper.configuration.WorldConfiguration paperConfig() {
-        return new io.papermc.paper.configuration.WorldConfiguration();
     }
 }

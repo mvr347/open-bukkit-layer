@@ -14,7 +14,16 @@ import org.openbukkit.jvm.Native;
 public final class Materials {
     private Materials() {}
 
-    private static Material[] byState = new Material[0];
+    /**
+     * The materials of the state ids below its length, filled as they are asked for. Final and of
+     * a fixed length, so that the hot path reads neither the field nor the length again; a
+     * Minecraft version has fewer states than this.
+     */
+    private static final Material[] BY_STATE = new Material[1 << 15];
+
+    /** The materials of state ids from {@code BY_STATE.length} on (more states than expected). */
+    private static Material[] beyond = new Material[0];
+
     private static final int[] STATE = new int[Material.values().length];
 
     static {
@@ -47,14 +56,20 @@ public final class Materials {
 
     /** The material of a block state id. */
     public static Material of(int state) {
-        Material[] table = byState;
-        if (state >= 0 && state < table.length && table[state] != null) {
-            return table[state];
+        if (state >= 0 && state < BY_STATE.length) {
+            Material m = BY_STATE[state];
+            if (m != null) {
+                return m;
+            }
         }
         return slow(state);
     }
 
     private static synchronized Material slow(int state) {
+        int over = state - BY_STATE.length;
+        if (over >= 0 && over < beyond.length && beyond[over] != null) {
+            return beyond[over];
+        }
         Native.scratch();
         String name = Native.readString(buf -> SoulBlocks.state_text(Native.plugin, state, buf));
         if (name == null) {
@@ -66,10 +81,14 @@ public final class Materials {
         if (m == null) {
             m = Material.AIR;
         }
-        if (state >= byState.length) {
-            byState = Arrays.copyOf(byState, Math.max(state + 1, byState.length * 2));
+        if (state >= 0 && state < BY_STATE.length) {
+            BY_STATE[state] = m;
+        } else if (over >= 0) {
+            if (over >= beyond.length) {
+                beyond = Arrays.copyOf(beyond, Math.max(over + 1, beyond.length * 2));
+            }
+            beyond[over] = m;
         }
-        byState[state] = m;
         return m;
     }
 
@@ -84,11 +103,11 @@ public final class Materials {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         int status = SoulBlocks.parse_state(Native.plugin, s.str(block.getKey().toString()), out);
-        if (status != SoulCore.status.OK && !block.isBlock()) {
+        if (status != SoulCore.STATUS_OK && !block.isBlock()) {
             // Paper's answer for a material that is no block; on an older server also new blocks.
             String message = block + " is not a block on this server (Minecraft " + VServer.MINECRAFT + ")";
             if (NO_BLOCK.add(block)) {
-                Native.log(SoulCore.log_level.WARN, message);
+                Native.log(SoulCore.LOG_LEVEL_WARN, message);
             }
             throw new IllegalArgumentException(message);
         }

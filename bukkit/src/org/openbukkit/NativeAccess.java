@@ -7,10 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.bukkit.World;
@@ -33,92 +30,13 @@ public final class NativeAccess {
     }
 
     private static boolean notLoaded(int status) {
-        return status == SoulCore.status.NOT_LOADED || status == SoulCore.status.NOT_FOUND;
+        return status == SoulCore.STATUS_NOT_LOADED || status == SoulCore.STATUS_NOT_FOUND;
     }
 
-    /** Writes of events fired while a world ticks, per world, in the order they were made. */
-    private static final Map<Integer, List<Runnable>> DEFERRED = new HashMap<>();
-
-    /**
-     * Whether a write that the running callback may not make (an event fired while its world
-     * ticks, which only reads the world: WorldEdit's brush in PlayerInteractEvent) was queued for
-     * the world's next tick. All writes queued in one tick run there in one task, in order.
-     */
-    private static boolean deferred(World world, int status, Runnable write) {
-        if (status != SoulCore.status.WRONG_OWNER || Ctx.current().address() == 0) {
-            return false;
-        }
-        int id = ((VWorld) world).id;
-        List<Runnable> queue = DEFERRED.get(id);
-        if (queue == null) {
-            queue = new ArrayList<>();
-            DEFERRED.put(id, queue);
-            Layer.server.scheduler.onWorld(id, () -> {
-                for (Runnable r : DEFERRED.remove(id)) {
-                    try {
-                        r.run();
-                    } catch (RuntimeException e) {
-                        Native.log(SoulCore.log_level.WARN, "Deferred world write failed: " + Native.trace(e));
-                    }
-                }
-            });
-        }
-        queue.add(write);
-        return true;
-    }
-
-    /** {@link #deferred} for the layer's other world writes. */
-    static boolean defer(World world, int status, Runnable write) {
-        return deferred(world, status, write);
-    }
-
-    /** {@link #deferred} of a write to a block's container or block entity; the event running now learns of it. */
-    static boolean deferBlock(World world, int x, int y, int z, int status, Runnable write) {
-        boolean queued = deferred(world, status, write);
-        if (queued && Events.depth > 0) {
-            EVENT_WRITES.get().add(new org.bukkit.Location(world, x, y, z));
-        }
-        return queued;
-    }
-
-    /** The blocks whose container or block entity a plugin wrote in the event running on this thread, the writes queued after it. */
-    private static final ThreadLocal<List<org.bukkit.Location>> EVENT_WRITES = ThreadLocal.withInitial(ArrayList::new);
-
-    /** An event that moves items starts: the writes queued by an earlier one concern it no more. */
-    static void eventStarts() {
-        EVENT_WRITES.get().clear();
-    }
-
-    /**
-     * Whether a plugin wrote the container at {@code at} (a double chest's other half counts) in
-     * the running event, queued after it: an event that moves its items (a click, a hopper's
-     * move) must not happen then, else it moves the stacks as they were and the write undoes or
-     * doubles them.
-     */
-    static boolean eventWrote(org.bukkit.Location at) {
-        if (at == null) {
-            return false;
-        }
-        for (org.bukkit.Location w : EVENT_WRITES.get()) {
-            if (w.getWorld() == at.getWorld()
-                    && w.getBlockY() == at.getBlockY()
-                    && Math.abs(w.getBlockX() - at.getBlockX()) + Math.abs(w.getBlockZ() - at.getBlockZ()) <= 1) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Loads a chunk now, as Bukkit's block and chunk access does (the owner waits); false when it
-     * cannot (outside a callback, another owner's world).
-     */
+    /** Loads a chunk now, as Bukkit's block and chunk access does (the owner waits); false when it cannot. */
     static boolean loadChunk(int world, int x, int z) {
-        if (Ctx.current().equals(MemorySegment.NULL)) {
-            return false;
-        }
         var s = Native.scratchKept();
-        return SoulChunks.load(Ctx.current(), s.world(Api.handle(world)), x, z) == SoulCore.status.OK;
+        return SoulChunks.load(Ctx.current(), s.world(Api.handle(world)), x, z) == SoulCore.STATUS_OK;
     }
 
     static void requireChunk(World world, int x, int z) {
@@ -128,18 +46,26 @@ public final class NativeAccess {
     }
 
     /** Physics listeners can inspect the six neighbours of each updated neighbour. The
-     * read-only callback cannot load chunks, so do it on the writer at chunk edges. */
-    static boolean preparePhysics(VWorld world, int x, int z) {
+     * read-only callback cannot load chunks, so do it on the writer at chunk edges. A neighbour
+     * chunk that cannot load (outside the world) does not stop the change: Paper sets the block
+     * and updates its neighbours there too. Answers the {@code set_mode} bits of the change:
+     * a server with blocks 1.13 loads them within the set call. */
+    static int preparePhysics(VWorld world, int x, int z) {
         int dx = edge(x);
         int dz = edge(z);
         if ((dx == 0 && dz == 0) || !Events.listens(org.bukkit.event.block.BlockPhysicsEvent.class)) {
-            return true;
+            return 0;
+        }
+        // A chunk in its load event counts as loaded here (VChunk.state), not on the server.
+        if (SoulBlocks.hostMinor() >= 13 && world.loadEventChunk == VWorld.NO_CHUNK) {
+            return SoulBlocks.SET_MODE_LOAD_EDGE_CHUNKS;
         }
         int cx = x >> 4;
         int cz = z >> 4;
-        return (dx == 0 || ready(world, cx + dx, cz))
-                && (dz == 0 || ready(world, cx, cz + dz))
-                && (!corner(x) || !corner(z) || ready(world, cx + dx, cz + dz));
+        if (dx != 0) ready(world, cx + dx, cz);
+        if (dz != 0) ready(world, cx, cz + dz);
+        if (dx != 0 && dz != 0 && corner(x) && corner(z)) ready(world, cx + dx, cz + dz);
+        return 0;
     }
 
     private static int edge(int coordinate) {
@@ -151,20 +77,26 @@ public final class NativeAccess {
         return (coordinate & 15) == 0 || (coordinate & 15) == 15;
     }
 
-    private static boolean ready(VWorld world, int x, int z) {
-        return world.isChunkLoaded(x, z)
-                || SoulChunks.load(Ctx.current(), world.nativeWorld(), x, z) == SoulCore.status.OK;
+    private static void ready(VWorld world, int x, int z) {
+        if (!world.isChunkLoaded(x, z)) {
+            SoulChunks.load(Ctx.current(), world.nativeWorld(), x, z);
+        }
     }
 
     /** The block state id, or -1 outside the world. */
     public static int state(World world, int x, int y, int z) {
+        int again = BlockCache.again((VWorld) world, x, y, z);
+        if (again >= 0) {
+            return again;
+        }
         if (x < -30000000 || x >= 30000000 || z < -30000000 || z >= 30000000) return -1;
+        int shown = BlockCache.shown((VWorld) world, x, y, z);
+        if (shown >= 0) {
+            return shown;
+        }
         int cached = BlockCache.state((VWorld) world, x, y, z);
         if (cached >= 0) {
             return cached;
-        }
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> state(world, x, y, z));
         }
         if (y < world.getMinHeight() || y >= world.getMaxHeight()) return -1;
         var s = Native.scratch();
@@ -194,7 +126,8 @@ public final class NativeAccess {
     }
 
     private static boolean setState(World world, int x, int y, int z, int state, boolean physics, int bits) {
-        if (physics && !preparePhysics((VWorld) world, x, z)) return false;
+        if (physics) PaperRefusals.blockPlace(state, () -> state(world, x, y, z));
+        int load = physics ? preparePhysics((VWorld) world, x, z) : 0;
         var s = Native.scratch();
         MemorySegment changed = s.alloc(4);
         int status = SoulBlocks.set(
@@ -202,27 +135,57 @@ public final class NativeAccess {
                 world(s, world),
                 s.pos(x, y, z),
                 state,
-                (physics ? SoulBlocks.set_mode.UPDATE : SoulBlocks.set_mode.NO_PHYSICS) | bits,
+                (physics ? SoulBlocks.SET_MODE_UPDATE : SoulBlocks.SET_MODE_NO_PHYSICS) | bits | load,
                 changed);
-        if (notLoaded(status) || status == SoulCore.status.WRONG_OWNER) return false;
+        if (notLoaded(status) || status == SoulCore.STATUS_WRONG_OWNER) return false;
         Ctx.check(status, "block write");
         return changed.get(JAVA_INT, 0) != 0 || state(world, x, y, z) == state;
     }
 
     /** Replaces a block now without dropping container contents. Only an actual change succeeds. */
     public static boolean replaceState(World world, int x, int y, int z, int state, boolean physics) {
-        if (physics && !preparePhysics((VWorld) world, x, z)) return false;
+        if (physics) PaperRefusals.blockPlace(state, () -> state(world, x, y, z));
+        int load = physics ? preparePhysics((VWorld) world, x, z) : 0;
         var s = Native.scratch();
         MemorySegment changed = s.alloc(4);
-        int mode = (physics ? SoulBlocks.set_mode.UPDATE : SoulBlocks.set_mode.NO_PHYSICS)
-                | NativeProps.skipBlockEntityDrops();
+        int mode = (physics ? SoulBlocks.SET_MODE_UPDATE : SoulBlocks.SET_MODE_NO_PHYSICS)
+                | NativeProps.skipBlockEntityDrops()
+                | load;
         int status = SoulBlocks.set(Ctx.current(), world(s, world), s.pos(x, y, z), state, mode, changed);
-        if (notLoaded(status) || status == SoulCore.status.WRONG_OWNER) {
+        if (notLoaded(status) || status == SoulCore.STATUS_WRONG_OWNER) {
             return false;
         }
         Ctx.check(status, "block replacement");
         return changed.get(JAVA_INT, 0) != 0;
     }
+
+    /**
+     * {@code Level.setBlock} with Vanilla's update flags as they are (blocks 1.15), loading the
+     * chunk when needed; whether the block changed.
+     */
+    static boolean setBlock(VWorld world, int x, int y, int z, int state, int flags) {
+        // UPDATE_NEIGHBORS, or the shapes around it (no UPDATE_KNOWN_SHAPE)
+        boolean physics = (flags & 1) != 0 || (flags & 16) == 0;
+        if (physics) PaperRefusals.blockPlace(state, () -> state(world, x, y, z));
+        int load = physics ? preparePhysics(world, x, z) : 0;
+        int mode = SoulBlocks.SET_MODE_VANILLA_FLAGS | (flags & VANILLA_FLAGS) << 16 | load;
+        for (boolean loaded = false; ; loaded = true) {
+            var s = Native.scratch();
+            MemorySegment changed = s.alloc(4);
+            int status = SoulBlocks.set(Ctx.current(), world(s, world), s.pos(x, y, z), state, mode, changed);
+            if (notLoaded(status) && !loaded && loadChunk(world.id, x >> 4, z >> 4)) {
+                continue;
+            }
+            if (notLoaded(status) || status == SoulCore.STATUS_WRONG_OWNER) {
+                return false;
+            }
+            Ctx.check(status, "block write");
+            return changed.get(JAVA_INT, 0) != 0;
+        }
+    }
+
+    /** All of {@code Block}'s update flags. */
+    private static final int VANILLA_FLAGS = 0x3ff;
 
     /** The text of a block state id, e.g. {@code minecraft:oak_log[axis=y]}; null for an unknown id. */
     public static String stateName(int state) {
@@ -253,7 +216,7 @@ public final class NativeAccess {
     public static int stateId(String name) {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
-        if (SoulBlocks.parse_state(Native.plugin, s.str(name), out) != SoulCore.status.OK) {
+        if (SoulBlocks.parse_state(Native.plugin, s.str(name), out) != SoulCore.STATUS_OK) {
             return -1;
         }
         return out.get(JAVA_INT, 0);
@@ -318,18 +281,18 @@ public final class NativeAccess {
         var s = Native.scratch();
         MemorySegment info = s.alloc(SoulData.EntityTypeInfo.SIZE);
         info.set(JAVA_INT, SoulData.EntityTypeInfo.size, (int) SoulData.EntityTypeInfo.SIZE);
-        if (SoulData.entity_type(Native.plugin, key, info) != SoulCore.status.OK) {
+        if (SoulData.entity_type(Native.plugin, key, info) != SoulCore.STATUS_OK) {
             return null;
         }
         return switch (info.get(JAVA_INT, SoulData.EntityTypeInfo.category)) {
-            case SoulData.mob_category.MONSTER -> org.bukkit.entity.SpawnCategory.MONSTER;
-            case SoulData.mob_category.CREATURE -> org.bukkit.entity.SpawnCategory.ANIMAL;
-            case SoulData.mob_category.AMBIENT -> org.bukkit.entity.SpawnCategory.AMBIENT;
-            case SoulData.mob_category.AXOLOTLS -> org.bukkit.entity.SpawnCategory.AXOLOTL;
-            case SoulData.mob_category.UNDERGROUND_WATER_CREATURE ->
+            case SoulData.MOB_CATEGORY_MONSTER -> org.bukkit.entity.SpawnCategory.MONSTER;
+            case SoulData.MOB_CATEGORY_CREATURE -> org.bukkit.entity.SpawnCategory.ANIMAL;
+            case SoulData.MOB_CATEGORY_AMBIENT -> org.bukkit.entity.SpawnCategory.AMBIENT;
+            case SoulData.MOB_CATEGORY_AXOLOTLS -> org.bukkit.entity.SpawnCategory.AXOLOTL;
+            case SoulData.MOB_CATEGORY_UNDERGROUND_WATER_CREATURE ->
                 org.bukkit.entity.SpawnCategory.WATER_UNDERGROUND_CREATURE;
-            case SoulData.mob_category.WATER_CREATURE -> org.bukkit.entity.SpawnCategory.WATER_ANIMAL;
-            case SoulData.mob_category.WATER_AMBIENT -> org.bukkit.entity.SpawnCategory.WATER_AMBIENT;
+            case SoulData.MOB_CATEGORY_WATER_CREATURE -> org.bukkit.entity.SpawnCategory.WATER_ANIMAL;
+            case SoulData.MOB_CATEGORY_WATER_AMBIENT -> org.bukkit.entity.SpawnCategory.WATER_AMBIENT;
             default -> org.bukkit.entity.SpawnCategory.MISC;
         };
     }
@@ -343,7 +306,7 @@ public final class NativeAccess {
         var s = Native.scratch();
         MemorySegment info = s.alloc(SoulData.BlockTypeInfo.SIZE);
         info.set(JAVA_INT, SoulData.BlockTypeInfo.size, (int) SoulData.BlockTypeInfo.SIZE);
-        return SoulData.block_type(Native.plugin, block, info) == SoulCore.status.OK ? info : null;
+        return SoulData.block_type(Native.plugin, block, info) == SoulCore.STATUS_OK ? info : null;
     }
 
     /** A block type's numbers: {@code {hardness, blast resistance, friction}}; null for an unknown block. */
@@ -375,7 +338,7 @@ public final class NativeAccess {
         var s = Native.scratch();
         MemorySegment sink = Native.sink(s);
         int status = SoulChunks.capture_nbt(Native.plugin, handle, sink);
-        if (status == SoulCore.status.NOT_FOUND) return null;
+        if (status == SoulCore.STATUS_NOT_FOUND) return null;
         Ctx.check(status, "Chunk capture NBT");
         byte[] bytes = Native.sunkBytes();
         if (bytes.length == 0) throw new IllegalStateException("Empty chunk capture");
@@ -384,14 +347,11 @@ public final class NativeAccess {
 
     /** The block entity at a position as SNBT ({@code /data get block}), null without one. */
     public static String blockEntity(World world, int x, int y, int z) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> blockEntity(world, x, y, z));
-        }
         var s = Native.scratch();
         int[] status = new int[1];
         String nbt = Native.readString(
                 buf -> status[0] = SoulBlocks.entity_nbt(Ctx.current(), world(s, world), s.pos(x, y, z), buf));
-        if (status[0] != SoulCore.status.NOT_FOUND) {
+        if (status[0] != SoulCore.STATUS_NOT_FOUND) {
             Ctx.check(status[0], "block entity read");
         }
         return nbt;
@@ -399,7 +359,7 @@ public final class NativeAccess {
 
     /** Merges SNBT into the block entity at a position ({@code /data merge block}); false without one. */
     public static boolean mergeBlockEntity(World world, int x, int y, int z, String snbt) {
-        return mergeBlockEntityNow(world, x, y, z, snbt) == SoulCore.status.OK;
+        return mergeBlockEntityNow(world, x, y, z, snbt) == SoulCore.STATUS_OK;
     }
 
     /** The block entity at a position as binary NBT (a named root compound), null without one. */
@@ -423,18 +383,20 @@ public final class NativeAccess {
 
     /** The block entity at a position as a compound (binary NBT where the server has it), empty without one. */
     static Map<String, Object> blockEntityData(World world, int x, int y, int z) {
-        if (Ctx.asyncTask())
-            return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> blockEntityData(world, x, y, z));
         int state = state(world, x, y, z);
         if (state < 0
                 || !(Materials.of(state).asBlockType() instanceof org.openbukkit.registry.VBlockType t
                         && t.hasBlockEntity())) return new java.util.LinkedHashMap<>();
-        return readTile(world, x, y, z);
+        return tileOrEmpty(world, x, y, z);
+    }
+
+    static Map<String, Object> tileOrEmpty(World world, int x, int y, int z) {
+        var data = NativeBatch.blockEntity(world, x, y, z);
+        return data != null ? data : Snbt.compound(blockEntity(world, x, y, z));
     }
 
     static Map<String, Object> readTile(World world, int x, int y, int z) {
-        var data = NativeBatch.blockEntity(world, x, y, z);
-        if (data == null) data = Snbt.compound(blockEntity(world, x, y, z));
+        var data = tileOrEmpty(world, x, y, z);
         if (!(data.get("id") instanceof String id) || id.isBlank())
             throw new IllegalStateException("Missing block entity data");
         return data;
@@ -446,7 +408,7 @@ public final class NativeAccess {
         if (status == NativeBatch.MISSING) {
             return mergeBlockEntity(world, x, y, z, Snbt.write(data));
         }
-        return status == SoulCore.status.OK;
+        return status == SoulCore.STATUS_OK;
     }
 
     private static int mergeBlockEntityNow(World world, int x, int y, int z, String snbt) {
@@ -456,10 +418,6 @@ public final class NativeAccess {
 
     /** The biome at a position, e.g. {@code minecraft:plains}. */
     public static String biome(World world, int x, int y, int z) {
-        if (Ctx.asyncTask() && world instanceof VWorld w) {
-            // a plugin's async task: read on the world, as Paper answers there
-            return Layer.server.scheduler.onWorldAndWait(w.id, () -> biome(world, x, y, z));
-        }
         VWorld owner = (VWorld) world;
         if (!owner.isChunkLoaded(x >> 4, z >> 4) && !loadChunk(owner.id, x >> 4, z >> 4)) {
             throw new IllegalStateException("Block.getBiome: chunk is unavailable");
@@ -479,14 +437,11 @@ public final class NativeAccess {
         if (key == 0) {
             return false;
         }
-        if (Ctx.asyncTask() && world instanceof VWorld w) {
-            return Layer.server.scheduler.onWorldAndWait(w.id, () -> setBiome(world, x0, y0, z0, x1, y1, z1, biome));
-        }
         VWorld owner = (VWorld) world;
         if (x0 == x1 && z0 == z1 && !owner.isChunkLoaded(x0 >> 4, z0 >> 4) && !loadChunk(owner.id, x0 >> 4, z0 >> 4)) {
             return false;
         }
-        return setBiomeNow(world, x0, y0, z0, x1, y1, z1, key) == SoulCore.status.OK;
+        return setBiomeNow(world, x0, y0, z0, x1, y1, z1, key) == SoulCore.STATUS_OK;
     }
 
     private static int setBiomeNow(World world, int x0, int y0, int z0, int x1, int y1, int z1, int key) {
@@ -511,16 +466,23 @@ public final class NativeAccess {
         }
         var state = VWorldGaps.Unspawned.state(entity);
         if (state != null) return Snbt.write(state.snapshot());
-        if (entity instanceof VEntity v) v.checkSession();
-        int world = VEntityTraits.asyncWorld(entity);
-        if (world >= 0) {
-            // a plugin's async task: read on the entity's world, as Paper answers there
-            return Layer.server.scheduler.onWorldAndWait(world, () -> entityData(entity));
-        }
+        VPlayerProps player = entity instanceof VPlayerProps p ? p : null;
+        if (player != null && player.finalNbt() instanceof String last) return last;
+        if (entity instanceof VEntity v) v.checkReadable();
         var s = Native.scratch();
         int[] status = new int[1];
         String data = Native.readString(
                 buf -> status[0] = SoulEntities.nbt(Ctx.current(), s.uuid(entity.getUniqueId()), buf));
+        if (status[0] == SoulCore.STATUS_NOT_FOUND && player != null && player.finalNbt() instanceof String last) {
+            return last; // the read waited for the world while the player quit
+        }
+        if (status[0] == SoulCore.STATUS_NOT_FOUND
+                && entity instanceof VEntity v
+                && v.queuedSpawn() instanceof java.util.Map<String, Object> spawn
+                && (spawn.containsKey("Air") || spawn.containsKey("Item"))) {
+            // a copy (its whole data) or a dropped item the server adds after this callback
+            return Snbt.write(spawn);
+        }
         Ctx.check(status[0], "Entity data");
         return data;
     }
@@ -544,7 +506,7 @@ public final class NativeAccess {
                 WorldEvents.PLUGIN_SPAWN.remove();
             }
         }
-        if (spawned.status() == SoulCore.status.OK) {
+        if (spawned.status() == SoulCore.STATUS_OK) {
             return VEntity.create((VWorld) world, spawned.uuid());
         }
         return null;
@@ -567,6 +529,7 @@ public final class NativeAccess {
     }
 
     private static Spawned spawnNow(World world, int kind, double x, double y, double z, String snbt) {
+        PaperRefusals.ENTITY_ADD.check();
         var s = Native.scratch();
         MemorySegment spec = s.alloc(SoulEntities.SpawnSpec.SIZE);
         spec.fill((byte) 0);
@@ -578,7 +541,17 @@ public final class NativeAccess {
         MemorySegment.copy(s.str(snbt == null ? "" : snbt), 0, spec, SoulEntities.SpawnSpec.nbt, SoulCore.Str.SIZE);
         MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
         int status = SoulEntities.spawn(Ctx.current(), world(s, world), spec, out);
-        return new Spawned(status, status == SoulCore.status.OK ? Native.uuid(out) : null);
+        return new Spawned(status, status == SoulCore.STATUS_OK ? Native.uuid(out) : null);
+    }
+
+    /** {@code Bukkit.getEntity}, also of an entity whose spawn event runs. */
+    public static Entity entity(UUID id) {
+        return Layer.server.known(id);
+    }
+
+    /** The entity with a network id in {@code world}, null when there is none; from any thread. */
+    public static Entity entity(World world, int networkId) {
+        return ((VWorld) world).known(networkId);
     }
 
     /**

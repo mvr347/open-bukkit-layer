@@ -389,9 +389,14 @@ public final class VFolia {
             this.entity = entity;
         }
 
+        /** Paper retires the scheduler of a removed entity, not of one that is not in a world yet. */
+        private boolean gone() {
+            return entity instanceof VEntity e && !(e instanceof VPlayer) ? e.removed() : !entity.isValid();
+        }
+
         @Override
         public boolean execute(Plugin plugin, Runnable run, Runnable retired, long delay) {
-            if (!entity.isValid()) {
+            if (gone()) {
                 return false;
             }
             runDelayed(plugin, t -> run.run(), retired, Math.max(delay, 1));
@@ -431,7 +436,7 @@ public final class VFolia {
 
         private ScheduledTask schedule(
                 Plugin plugin, Consumer<ScheduledTask> body, Runnable retired, long delay, long period) {
-            if (!entity.isValid()) {
+            if (gone()) {
                 return null;
             }
             FTask task = new FTask(plugin, period > 0);
@@ -452,7 +457,11 @@ public final class VFolia {
                                 list.running(listed);
                             }
                             try {
-                                if (entity.isValid()) {
+                                if (VWorldGaps.Unspawned.isUnspawned(entity)) {
+                                    // as Paper: in no world it does not tick
+                                    return;
+                                }
+                                if (!gone()) {
                                     body.accept(t);
                                 } else {
                                     task.retire();

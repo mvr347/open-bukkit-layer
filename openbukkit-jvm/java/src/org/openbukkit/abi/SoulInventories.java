@@ -3,28 +3,26 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.inventories 1.6: its constants, records and functions. */
+/** Interface soulshale.inventories 1.12: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulInventories {
     private SoulInventories() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 6;
+    public static final int VERSION_MINOR = 12;
 
-    /** Constants holder. */
-    public static final class holder {
-        private holder() {}
-        public static final int ENTITY = 1;
-        public static final int BLOCK = 2;
-        public static final int BLOCK_ENTITY = 3;
-        public static final int CONTAINER = 4;
-        public static final int MENU = 5;
-    }
+    // Constants holder.
+    public static final int HOLDER_ENTITY = 1;
+    public static final int HOLDER_BLOCK = 2;
+    public static final int HOLDER_BLOCK_ENTITY = 3;
+    public static final int HOLDER_CONTAINER = 4;
+    public static final int HOLDER_MENU = 5;
 
     /** Record Holder: layout, size and field offsets. */
     public static final class Holder {
@@ -87,10 +85,23 @@ public final class SoulInventories {
             JAVA_LONG.withName("stack")).withName("SlotItem");
     }
 
+    /** Record SlotContent: layout, size and field offsets. */
+    public static final class SlotContent {
+        private SlotContent() {}
+        public static final long SIZE = 16;
+        public static final long item = 0;
+        public static final long count = 4;
+        public static final long stack = 8;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("item"),
+            JAVA_INT.withName("count"),
+            JAVA_LONG.withName("stack")).withName("SlotContent");
+    }
+
     /** Record MenuSpec: layout, size and field offsets. */
     public static final class MenuSpec {
         private MenuSpec() {}
-        public static final long SIZE = 104;
+        public static final long SIZE = 112;
         public static final long size = 0;
         public static final long menu_type = 8;
         public static final long title = 24;
@@ -99,6 +110,7 @@ public final class SoulInventories {
         public static final long bound = 72;
         public static final long block = 76;
         public static final long offers = 88;
+        public static final long placeless = 104;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -108,7 +120,9 @@ public final class SoulInventories {
             JAVA_LONG.withName("container"),
             JAVA_INT.withName("bound"),
             SoulCore.BlockPos.LAYOUT.withName("block"),
-            SoulCore.Str.LAYOUT.withName("offers")).withName("MenuSpec");
+            SoulCore.Str.LAYOUT.withName("offers"),
+            JAVA_INT.withName("placeless"),
+            MemoryLayout.paddingLayout(4)).withName("MenuSpec");
     }
 
     /** Record MerchantMenuInfo: layout, size and field offsets. */
@@ -144,7 +158,7 @@ public final class SoulInventories {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.inventories";
     public static final int MAJOR = 1;
-    public static final int MINOR = 6;
+    public static final int MINOR = 12;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -166,12 +180,14 @@ public final class SoulInventories {
     }
     /** inventories.slot [read(holder)] -> ItemStack (normal). */
     public static int slot(MemorySegment ctx, MemorySegment holder, MemorySegment slot, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.slot");
         Native.bump();
         try {
             return (int) H_slot.H.invokeExact(ctx, holder, slot, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -181,12 +197,14 @@ public final class SoulInventories {
     }
     /** inventories.set_slot [write(holder)] (normal). */
     public static int set_slot(MemorySegment ctx, MemorySegment holder, MemorySegment slot, long stack) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_slot");
         Native.bump();
         try {
             return (int) H_set_slot.H.invokeExact(ctx, holder, slot, stack);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -196,12 +214,14 @@ public final class SoulInventories {
     }
     /** inventories.give [write(player)] (normal). */
     public static int give(MemorySegment ctx, MemorySegment player, long stack) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.give");
         Native.bump();
         try {
             return (int) H_give.H.invokeExact(ctx, player, stack);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -211,12 +231,14 @@ public final class SoulInventories {
     }
     /** inventories.open_menu [write(player)] -> u32 (normal). */
     public static int open_menu(MemorySegment ctx, MemorySegment player, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.open_menu");
         Native.bump();
         try {
             return (int) H_open_menu.H.invokeExact(ctx, player, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -226,12 +248,14 @@ public final class SoulInventories {
     }
     /** inventories.menu_slot [read(player)] -> ItemStack (normal). */
     public static int menu_slot(MemorySegment ctx, MemorySegment player, int slot, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.menu_slot");
         Native.bump();
         try {
             return (int) H_menu_slot.H.invokeExact(ctx, player, slot, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -241,12 +265,14 @@ public final class SoulInventories {
     }
     /** inventories.set_menu_slot [write(player)] (normal). */
     public static int set_menu_slot(MemorySegment ctx, MemorySegment player, int slot, long stack) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_menu_slot");
         Native.bump();
         try {
             return (int) H_set_menu_slot.H.invokeExact(ctx, player, slot, stack);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -256,12 +282,14 @@ public final class SoulInventories {
     }
     /** inventories.close_menu [write(player)] (normal). */
     public static int close_menu(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.close_menu");
         Native.bump();
         try {
             return (int) H_close_menu.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -346,12 +374,14 @@ public final class SoulInventories {
     }
     /** inventories.set_menu_title [write(player)] (normal). */
     public static int set_menu_title(MemorySegment ctx, MemorySegment player, MemorySegment title) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_menu_title");
         Native.bump();
         try {
             return (int) H_set_menu_title.H.invokeExact(ctx, player, title);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -361,12 +391,14 @@ public final class SoulInventories {
     }
     /** inventories.menu_cursor [read(player)] -> ItemStack (normal). */
     public static int menu_cursor(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.menu_cursor");
         Native.bump();
         try {
             return (int) H_menu_cursor.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -376,12 +408,14 @@ public final class SoulInventories {
     }
     /** inventories.set_menu_cursor [write(player)] (normal). */
     public static int set_menu_cursor(MemorySegment ctx, MemorySegment player, long stack) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_menu_cursor");
         Native.bump();
         try {
             return (int) H_set_menu_cursor.H.invokeExact(ctx, player, stack);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -391,12 +425,14 @@ public final class SoulInventories {
     }
     /** inventories.menu_data [read(player)] -> i32 (normal). */
     public static int menu_data(MemorySegment ctx, MemorySegment player, int index, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.menu_data");
         Native.bump();
         try {
             return (int) H_menu_data.H.invokeExact(ctx, player, index, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -406,12 +442,14 @@ public final class SoulInventories {
     }
     /** inventories.set_menu_data [write(player)] (normal). */
     public static int set_menu_data(MemorySegment ctx, MemorySegment player, int index, int value) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_menu_data");
         Native.bump();
         try {
             return (int) H_set_menu_data.H.invokeExact(ctx, player, index, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -421,12 +459,14 @@ public final class SoulInventories {
     }
     /** inventories.anvil_text [read(player)] -> Str (normal). */
     public static int anvil_text(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.anvil_text");
         Native.bump();
         try {
             return (int) H_anvil_text.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -436,12 +476,14 @@ public final class SoulInventories {
     }
     /** inventories.anvil [read(player)] -> AnvilState (normal). */
     public static int anvil(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.anvil");
         Native.bump();
         try {
             return (int) H_anvil.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -451,12 +493,14 @@ public final class SoulInventories {
     }
     /** inventories.set_anvil [write(player)] (normal). */
     public static int set_anvil(MemorySegment ctx, MemorySegment player, MemorySegment state) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_anvil");
         Native.bump();
         try {
             return (int) H_set_anvil.H.invokeExact(ctx, player, state);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -466,12 +510,14 @@ public final class SoulInventories {
     }
     /** inventories.menu_recipe [read(player)] -> Key (normal). */
     public static int menu_recipe(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.menu_recipe");
         Native.bump();
         try {
             return (int) H_menu_recipe.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -481,12 +527,14 @@ public final class SoulInventories {
     }
     /** inventories.merchant [read(player)] -> MerchantMenuInfo (normal). */
     public static int merchant(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.merchant");
         Native.bump();
         try {
             return (int) H_merchant.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -496,12 +544,14 @@ public final class SoulInventories {
     }
     /** inventories.menu_offers [read(player)] -> Str (normal). */
     public static int menu_offers(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.menu_offers");
         Native.bump();
         try {
             return (int) H_menu_offers.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -511,12 +561,14 @@ public final class SoulInventories {
     }
     /** inventories.broadcast_changes [write(player)] (normal). */
     public static int broadcast_changes(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.broadcast_changes");
         Native.bump();
         try {
             return (int) H_broadcast_changes.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -526,12 +578,14 @@ public final class SoulInventories {
     }
     /** inventories.move_slot [write(holder)] -> u32 (normal). */
     public static int move_slot(MemorySegment ctx, MemorySegment holder, MemorySegment from, MemorySegment to, int count, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.move_slot");
         Native.bump();
         try {
             return (int) H_move_slot.H.invokeExact(ctx, holder, from, to, count, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -541,12 +595,14 @@ public final class SoulInventories {
     }
     /** inventories.swap_slots [write(holder)] (normal). */
     public static int swap_slots(MemorySegment ctx, MemorySegment holder, MemorySegment a, MemorySegment b) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.swap_slots");
         Native.bump();
         try {
             return (int) H_swap_slots.H.invokeExact(ctx, holder, a, b);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -556,12 +612,14 @@ public final class SoulInventories {
     }
     /** inventories.take_into [write(holder)] -> u32 (normal). */
     public static int take_into(MemorySegment ctx, MemorySegment holder, MemorySegment slot, long container, int container_slot, int count, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.take_into");
         Native.bump();
         try {
             return (int) H_take_into.H.invokeExact(ctx, holder, slot, container, container_slot, count, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -571,12 +629,14 @@ public final class SoulInventories {
     }
     /** inventories.holder_size [read(holder)] -> u32 (normal). */
     public static int holder_size(MemorySegment ctx, MemorySegment holder, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.holder_size");
         Native.bump();
         try {
             return (int) H_holder_size.H.invokeExact(ctx, holder, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -586,12 +646,14 @@ public final class SoulInventories {
     }
     /** inventories.slots [read(holder)] (normal). */
     public static int slots(MemorySegment ctx, MemorySegment holder, int first, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.slots");
         Native.bump();
         try {
             return (int) H_slots.H.invokeExact(ctx, holder, first, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -601,12 +663,14 @@ public final class SoulInventories {
     }
     /** inventories.set_slots [write(holder)] (normal). */
     public static int set_slots(MemorySegment ctx, MemorySegment holder, int first, MemorySegment stacks) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_slots");
         Native.bump();
         try {
             return (int) H_set_slots.H.invokeExact(ctx, holder, first, stacks);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -616,12 +680,14 @@ public final class SoulInventories {
     }
     /** inventories.offers [read(holder)] -> Each<MerchantOffer> (normal). */
     public static int offers(MemorySegment ctx, MemorySegment holder, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.offers");
         Native.bump();
         try {
             return (int) H_offers.H.invokeExact(ctx, holder, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -631,9 +697,145 @@ public final class SoulInventories {
     }
     /** inventories.set_offers [write(holder)] (normal). */
     public static int set_offers(MemorySegment ctx, MemorySegment holder, MemorySegment offers) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_offers");
         Native.bump();
         try {
             return (int) H_set_offers.H.invokeExact(ctx, holder, offers);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_holder_max_stack {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.holder_max_stack", 264, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS), false);
+    }
+    /** inventories.holder_max_stack [read(holder)] -> u32 (normal). */
+    public static int holder_max_stack(MemorySegment ctx, MemorySegment holder, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.holder_max_stack");
+        Native.bump();
+        try {
+            return (int) H_holder_max_stack.H.invokeExact(ctx, holder, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_holder_max_stack {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.set_holder_max_stack", 272, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT), false);
+    }
+    /** inventories.set_holder_max_stack [write(holder)] (normal). */
+    public static int set_holder_max_stack(MemorySegment ctx, MemorySegment holder, int max) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_holder_max_stack");
+        Native.bump();
+        try {
+            return (int) H_set_holder_max_stack.H.invokeExact(ctx, holder, max);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_slot_contents {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.slot_contents", 280, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, SoulCore.Items.LAYOUT), false);
+    }
+    /** inventories.slot_contents [read(holder)] (normal). */
+    public static int slot_contents(MemorySegment ctx, MemorySegment holder, int first, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.slot_contents");
+        Native.bump();
+        try {
+            return (int) H_slot_contents.H.invokeExact(ctx, holder, first, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_slot_contents {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.set_slot_contents", 288, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, SoulCore.Items.LAYOUT), false);
+    }
+    /** inventories.set_slot_contents [write(holder)] (normal). */
+    public static int set_slot_contents(MemorySegment ctx, MemorySegment holder, int first, MemorySegment contents) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.set_slot_contents");
+        Native.bump();
+        try {
+            return (int) H_set_slot_contents.H.invokeExact(ctx, holder, first, contents);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_player_stamps {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.player_stamps", 296, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** inventories.player_stamps [read(player)] (normal). */
+    public static int player_stamps(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.player_stamps");
+        Native.bump();
+        try {
+            return (int) H_player_stamps.H.invokeExact(ctx, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_rolled_slot_contents {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.rolled_slot_contents", 304, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, SoulCore.Items.LAYOUT), false);
+    }
+    /** inventories.rolled_slot_contents [read(holder)] (normal). */
+    public static int rolled_slot_contents(MemorySegment ctx, MemorySegment holder, int first, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.rolled_slot_contents");
+        Native.bump();
+        try {
+            return (int) H_rolled_slot_contents.H.invokeExact(ctx, holder, first, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_roll_loot {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.roll_loot", 312, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** inventories.roll_loot [write(holder)] -> Bool (normal). */
+    public static int roll_loot(MemorySegment ctx, MemorySegment holder, int first, int count, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("inventories.roll_loot");
+        Native.bump();
+        try {
+            return (int) H_roll_loot.H.invokeExact(ctx, holder, first, count, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_container_max_stack {
+        static final MethodHandle H = Native.link(T.TABLE, "inventories.set_container_max_stack", 320, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_INT), false);
+    }
+    /** inventories.set_container_max_stack [global] (normal). */
+    public static int set_container_max_stack(int plugin, long container, int max) {
+        Native.bump();
+        try {
+            return (int) H_set_container_max_stack.H.invokeExact(plugin, container, max);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

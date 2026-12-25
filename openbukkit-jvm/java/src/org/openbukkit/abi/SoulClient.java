@@ -3,122 +3,88 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.client 1.1: its constants, records and functions. */
+/** Interface soulshale.client 1.2: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulClient {
     private SoulClient() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 1;
+    public static final int VERSION_MINOR = 2;
 
-    /** Constants animation. */
-    public static final class animation {
-        private animation() {}
-        public static final int SWING_MAIN_HAND = 0;
-        public static final int SWING_OFF_HAND = 1;
-        public static final int WAKE_UP = 2;
-        public static final int CRITICAL_HIT = 3;
-        public static final int MAGIC_CRITICAL_HIT = 4;
-        public static final int HURT = 5;
-        public static final int PICKUP = 6;
-        public static final int ENTITY_EVENT = 7;
-    }
+    // Constants animation.
+    public static final int ANIMATION_SWING_MAIN_HAND = 0;
+    public static final int ANIMATION_SWING_OFF_HAND = 1;
+    public static final int ANIMATION_WAKE_UP = 2;
+    public static final int ANIMATION_CRITICAL_HIT = 3;
+    public static final int ANIMATION_MAGIC_CRITICAL_HIT = 4;
+    public static final int ANIMATION_HURT = 5;
+    public static final int ANIMATION_PICKUP = 6;
+    public static final int ANIMATION_ENTITY_EVENT = 7;
 
-    /** Constants screen. */
-    public static final class screen {
-        private screen() {}
-        public static final int CREDITS = 0;
-        public static final int DEMO = 1;
-        public static final int ELDER_GUARDIAN = 2;
-        public static final int ELDER_GUARDIAN_SILENT = 3;
-    }
+    // Constants screen.
+    public static final int SCREEN_CREDITS = 0;
+    public static final int SCREEN_DEMO = 1;
+    public static final int SCREEN_ELDER_GUARDIAN = 2;
+    public static final int SCREEN_ELDER_GUARDIAN_SILENT = 3;
 
-    /** Constants look_anchor. */
-    public static final class look_anchor {
-        private look_anchor() {}
-        public static final int FEET = 0;
-        public static final int EYES = 1;
-    }
+    // Constants look_anchor.
+    public static final int LOOK_ANCHOR_FEET = 0;
+    public static final int LOOK_ANCHOR_EYES = 1;
 
-    /** Constants look_flag. */
-    public static final class look_flag {
-        private look_flag() {}
-        public static final int AT_ENTITY = 1;
-    }
+    // Constants look_flag.
+    public static final int LOOK_FLAG_AT_ENTITY = 1;
 
-    /** Constants level_event_flag. */
-    public static final class level_event_flag {
-        private level_event_flag() {}
-        public static final int GLOBAL = 1;
-    }
+    // Constants level_event_flag.
+    public static final int LEVEL_EVENT_FLAG_GLOBAL = 1;
 
-    /** Constants bar_flag. */
-    public static final class bar_flag {
-        private bar_flag() {}
-        public static final int DARKEN_SCREEN = 1;
-        public static final int PLAY_MUSIC = 2;
-        public static final int CREATE_FOG = 4;
-    }
+    // Constants bar_flag.
+    public static final int BAR_FLAG_DARKEN_SCREEN = 1;
+    public static final int BAR_FLAG_PLAY_MUSIC = 2;
+    public static final int BAR_FLAG_CREATE_FOG = 4;
 
-    /** Constants team_flag. */
-    public static final class team_flag {
-        private team_flag() {}
-        public static final int FRIENDLY_FIRE = 1;
-        public static final int SEE_FRIENDLY_INVISIBLES = 2;
-    }
+    // Constants team_flag.
+    public static final int TEAM_FLAG_FRIENDLY_FIRE = 1;
+    public static final int TEAM_FLAG_SEE_FRIENDLY_INVISIBLES = 2;
 
-    /** Constants tab_flag. */
-    public static final class tab_flag {
-        private tab_flag() {}
-        public static final int LISTED = 1;
-        public static final int SHOW_HAT = 2;
-    }
+    // Constants tab_flag.
+    public static final int TAB_FLAG_LISTED = 1;
+    public static final int TAB_FLAG_SHOW_HAT = 2;
 
-    /** Constants map_update_flag. */
-    public static final class map_update_flag {
-        private map_update_flag() {}
-        public static final int LOCKED = 1;
-        public static final int COLORS = 2;
-        public static final int CURSORS = 4;
-    }
+    // Constants map_update_flag.
+    public static final int MAP_UPDATE_FLAG_LOCKED = 1;
+    public static final int MAP_UPDATE_FLAG_COLORS = 2;
+    public static final int MAP_UPDATE_FLAG_CURSORS = 4;
 
-    /** Constants completion_action. */
-    public static final class completion_action {
-        private completion_action() {}
-        public static final int ADD = 0;
-        public static final int REMOVE = 1;
-        public static final int SET = 2;
-    }
+    // Constants completion_action.
+    public static final int COMPLETION_ACTION_ADD = 0;
+    public static final int COMPLETION_ACTION_REMOVE = 1;
+    public static final int COMPLETION_ACTION_SET = 2;
 
-    /** Constants server_link. */
-    public static final class server_link {
-        private server_link() {}
-        public static final int REPORT_BUG = 0;
-        public static final int COMMUNITY_GUIDELINES = 1;
-        public static final int SUPPORT = 2;
-        public static final int STATUS = 3;
-        public static final int FEEDBACK = 4;
-        public static final int COMMUNITY = 5;
-        public static final int WEBSITE = 6;
-        public static final int FORUMS = 7;
-        public static final int NEWS = 8;
-        public static final int ANNOUNCEMENTS = 9;
-        public static final int CUSTOM = -1;
-    }
+    // Constants server_link.
+    public static final int SERVER_LINK_REPORT_BUG = 0;
+    public static final int SERVER_LINK_COMMUNITY_GUIDELINES = 1;
+    public static final int SERVER_LINK_SUPPORT = 2;
+    public static final int SERVER_LINK_STATUS = 3;
+    public static final int SERVER_LINK_FEEDBACK = 4;
+    public static final int SERVER_LINK_COMMUNITY = 5;
+    public static final int SERVER_LINK_WEBSITE = 6;
+    public static final int SERVER_LINK_FORUMS = 7;
+    public static final int SERVER_LINK_NEWS = 8;
+    public static final int SERVER_LINK_ANNOUNCEMENTS = 9;
+    public static final int SERVER_LINK_CUSTOM = -1;
 
-    /** Constants client_limits. */
-    public static final class client_limits {
-        private client_limits() {}
-        public static final int MAX_HANDLES = 4096;
-        public static final int MAX_COOKIE = 5120;
-        public static final int MAX_LINKS = 64;
-        public static final int MAX_NAMES = 4096;
-    }
+    // Constants client_limits.
+    public static final int CLIENT_LIMITS_MAX_HANDLES = 4096;
+    public static final int CLIENT_LIMITS_MAX_COOKIE = 5120;
+    public static final int CLIENT_LIMITS_MAX_LINKS = 64;
+    public static final int CLIENT_LIMITS_MAX_NAMES = 4096;
+    public static final int CLIENT_LIMITS_MAX_ENTITY_VIEWS = 1024;
 
     /** Record BarSpec: layout, size and field offsets. */
     public static final class BarSpec {
@@ -411,7 +377,7 @@ public final class SoulClient {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.client";
     public static final int MAJOR = 1;
-    public static final int MINOR = 1;
+    public static final int MINOR = 2;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1066,6 +1032,21 @@ public final class SoulClient {
         Native.bump();
         try {
             return (int) H_request_cookie.H.invokeExact(plugin, player, key);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_entity_view {
+        static final MethodHandle H = Native.link(T.TABLE, "client.entity_view", 352, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, JAVA_INT, SoulCore.Bytes.LAYOUT), false);
+    }
+    /** client.entity_view [global] (normal). */
+    public static int entity_view(int plugin, MemorySegment viewer, int entity, MemorySegment nbt) {
+        Native.bump();
+        try {
+            return (int) H_entity_view.H.invokeExact(plugin, viewer, entity, nbt);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

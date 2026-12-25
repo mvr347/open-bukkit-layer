@@ -17,6 +17,12 @@ public abstract class VServerWorlds extends VServerAccess {
 
     volatile List<VWorld> worlds = List.of();
 
+    /** Worlds whose {@code WORLD_UNLOAD} ran: still listed, until the server has unloaded them. */
+    private volatile List<VWorld> leaving = List.of();
+
+    /** Whether {@link #discoverWorlds} ran: worlds loaded before are found there. */
+    private boolean discovered;
+
     VPluginManager pluginManager;
 
     /** Reads the worlds from the host (once the worlds exist). */
@@ -26,18 +32,100 @@ public abstract class VServerWorlds extends VServerAccess {
         for (long handle : handles) {
             if (handle == -1) continue;
             WorldApi.Info info = WorldApi.infoOf(handle);
-            if ((info.flags() & SoulWorlds.world_flag.LOADED) == 0) continue;
+            if ((info.flags() & SoulWorlds.WORLD_FLAG_LOADED) == 0) continue;
             int id = Native.index(handle);
             while (next.size() <= id) next.add(null);
             String key = info.dimension();
-            boolean extra = (info.flags() & SoulWorlds.world_flag.EXTRA) != 0;
+            boolean extra = (info.flags() & SoulWorlds.WORLD_FLAG_EXTRA) != 0;
             try {
-                next.set(id, (VWorld) VWorld.NEW.invokeExact(handle, key, VWorld.defaultName(key, extra)));
+                next.set(id, (VWorld) VWorld.NEW.invokeExact(handle, key, WorldNames.unique(key, extra, next)));
             } catch (Throwable t) {
                 throw Native.rethrow(t);
             }
         }
         Api.publishWorlds(handles);
+        worlds = next;
+        discovered = true;
+    }
+
+    /**
+     * The server loaded a world ({@code WORLD_LOAD}). One another plugin of the server created
+     * (native or WebAssembly) is listed now, with the events Paper fires for a loaded world; one of
+     * {@link #createWorld} is listed already. Not at its {@code WORLD_INIT}: until it is loaded, the
+     * server answers no calls for it on other threads, and it may still fail.
+     */
+    void loaded(long handle, String key) {
+        int id = Native.index(handle);
+        VWorld listed = world(id);
+        if (!discovered || (listed != null && listed.handle == handle)) {
+            return;
+        }
+        boolean extra = (WorldApi.infoOf(handle).flags() & SoulWorlds.WORLD_FLAG_EXTRA) != 0;
+        VWorld world;
+        try {
+            world = (VWorld) VWorld.NEW.invokeExact(handle, key, WorldNames.unique(key, extra, current()));
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        }
+        Api.refreshWorlds();
+        list(id, world);
+        Generators.created(world);
+        pluginManager.callEvent(new org.bukkit.event.world.WorldInitEvent(world));
+        if (world(id) == world) {
+            pluginManager.callEvent(new org.bukkit.event.world.WorldLoadEvent(world));
+        }
+    }
+
+    /**
+     * The server is about to unload a world ({@code WORLD_UNLOAD}), whoever asked for it. A
+     * listener may still cancel it and saving may fail, and no event tells how it ended: the
+     * world leaves the list with the first question after it is gone, at the latest in the next tick.
+     */
+    void unloading(long handle) {
+        VWorld world = world(Native.index(handle));
+        if (world == null || world.handle != handle) {
+            return;
+        }
+        synchronized (this) {
+            List<VWorld> next = new ArrayList<>(leaving);
+            next.add(world);
+            leaving = next;
+        }
+        ((VServer) this).scheduler.onMain(() -> {
+            current();
+            synchronized (this) {
+                List<VWorld> next = new ArrayList<>(leaving);
+                next.remove(world);
+                leaving = next;
+            }
+        });
+    }
+
+    /** {@link #worlds} without those the server unloaded meanwhile. */
+    private List<VWorld> current() {
+        for (VWorld w : leaving) {
+            if (!WorldApi.loaded(w.handle)) {
+                forget(w);
+            }
+        }
+        return worlds;
+    }
+
+    /** Takes an unloaded world off the list, unless its place has a newer one. */
+    private void forget(VWorld world) {
+        Api.forgetWorld(world.handle);
+        synchronized (this) {
+            if (world(world.id) == world) {
+                list(world.id, null);
+            }
+        }
+    }
+
+    /** Sets the world listed at index {@code id} (null: none). */
+    private synchronized void list(int id, VWorld world) {
+        List<VWorld> next = new ArrayList<>(worlds);
+        while (next.size() <= id) next.add(null);
+        next.set(id, world);
         worlds = next;
     }
 
@@ -50,8 +138,9 @@ public abstract class VServerWorlds extends VServerAccess {
 
     @Override
     public List<World> getWorlds() {
-        List<World> out = new ArrayList<>(worlds.size());
-        for (VWorld w : worlds) {
+        List<VWorld> current = current();
+        List<World> out = new ArrayList<>(current.size());
+        for (VWorld w : current) {
             if (w != null) {
                 out.add(w);
             }
@@ -79,8 +168,9 @@ public abstract class VServerWorlds extends VServerAccess {
         if (keyed) {
             name = WorldNames.paperName(key, name, existing);
         }
-        if (!Ctx.mine()) {
-            throw new IllegalStateException("Server.createWorld requires an exclusive callback");
+        PaperRefusals.syncEvent("WorldInitEvent");
+        if (creator.environment() == World.Environment.CUSTOM) {
+            throw new IllegalArgumentException("Illegal dimension (" + creator.environment() + ")");
         }
         org.bukkit.generator.ChunkGenerator chunkGenerator = creator.generator();
         org.bukkit.generator.BiomeProvider biomeProvider = creator.biomeProvider();
@@ -104,8 +194,12 @@ public abstract class VServerWorlds extends VServerAccess {
                                     : "the server has no named world generators")
                             + "; the server's generator is used");
         }
+        // As Paper: the world type is one of the Overworld, the Nether and the End have only their
+        // normal terrain. A world created before keeps the generator its folder holds.
+        org.bukkit.WorldType type =
+                creator.environment() == World.Environment.NORMAL ? creator.type() : org.bukkit.WorldType.NORMAL;
         if (generator == null) {
-            generator = switch (creator.type()) {
+            generator = switch (type) {
                 case FLAT -> "flat";
                 case AMPLIFIED -> "amplified";
                 case LARGE_BIOMES -> "large_biomes";
@@ -113,16 +207,16 @@ public abstract class VServerWorlds extends VServerAccess {
             };
         }
         int environment = switch (creator.environment()) {
-            case NETHER -> SoulWorlds.environment.NETHER;
-            case THE_END -> SoulWorlds.environment.THE_END;
-            default -> SoulWorlds.environment.NORMAL;
+            case NETHER -> SoulWorlds.ENVIRONMENT_NETHER;
+            case THE_END -> SoulWorlds.ENVIRONMENT_THE_END;
+            default -> SoulWorlds.ENVIRONMENT_NORMAL;
         };
         // before the record: asking the plugin may use this thread's scratch
         String dimensionType = WorldStems.dimensionType(name, chunkGenerator);
         long handle;
         VWorld initialized;
-        // Its own memory, not the thread's scratch: the WorldInitEvent of a plugin-generated
-        // world runs plugins while the server creates it (initCreated).
+        // Its own memory, not the thread's scratch: the WorldInitEvent runs plugins while the
+        // server creates the world (initCreated).
         try (java.lang.foreign.Arena arena = java.lang.foreign.Arena.ofConfined()) {
             MemorySegment spec = arena.allocate(SoulWorlds.WorldCreate.SIZE, 8);
             spec.set(java.lang.foreign.ValueLayout.JAVA_INT, SoulWorlds.WorldCreate.size, (int)
@@ -134,18 +228,18 @@ public abstract class VServerWorlds extends VServerAccess {
             // As Paper: a plugin generator's Vanilla parts are those of the creator's world type
             int base = chunkGenerator == null
                     ? 0
-                    : switch (creator.type()) {
-                        case FLAT -> SoulWorlds.world_create_flag.FLAT_BASE;
-                        case AMPLIFIED -> SoulWorlds.world_create_flag.AMPLIFIED_BASE;
-                        case LARGE_BIOMES -> SoulWorlds.world_create_flag.LARGE_BIOMES_BASE;
+                    : switch (type) {
+                        case FLAT -> SoulWorlds.WORLD_CREATE_FLAG_FLAT_BASE;
+                        case AMPLIFIED -> SoulWorlds.WORLD_CREATE_FLAG_AMPLIFIED_BASE;
+                        case LARGE_BIOMES -> SoulWorlds.WORLD_CREATE_FLAG_LARGE_BIOMES_BASE;
                         default -> 0;
                     };
             spec.set(
                     java.lang.foreign.ValueLayout.JAVA_INT,
                     SoulWorlds.WorldCreate.flags,
-                    SoulWorlds.world_create_flag.SEED
+                    SoulWorlds.WORLD_CREATE_FLAG_SEED
                             | base
-                            | (creator.generateStructures() ? 0 : SoulWorlds.world_create_flag.NO_STRUCTURES));
+                            | (creator.generateStructures() ? 0 : SoulWorlds.WORLD_CREATE_FLAG_NO_STRUCTURES));
             if (dimensionType != null) {
                 str(arena, spec, SoulWorlds.WorldCreate.dimension_type, dimensionType);
             }
@@ -172,7 +266,7 @@ public abstract class VServerWorlds extends VServerAccess {
                         java.lang.foreign.ValueLayout.JAVA_INT,
                         SoulWorlds.WorldCreate.flags,
                         spec.get(java.lang.foreign.ValueLayout.JAVA_INT, SoulWorlds.WorldCreate.flags)
-                                | SoulWorlds.world_create_flag.SPAWN);
+                                | SoulWorlds.WORLD_CREATE_FLAG_SPAWN);
             }
             MemorySegment out = arena.allocate(SoulCore.WorldHandle.SIZE, 8);
             Creating creating = new Creating(creator, key, name, dimensionType, new VWorld[1]);
@@ -180,6 +274,12 @@ public abstract class VServerWorlds extends VServerAccess {
             try {
                 Ctx.check(SoulWorlds.open(Ctx.current(), spec, out), "Server.createWorld");
                 initialized = creating.initialized[0];
+            } catch (RuntimeException failed) {
+                VWorld listed = creating.initialized[0];
+                if (listed != null && world(listed.id) == listed) {
+                    list(listed.id, null); // it did not open
+                }
+                throw failed;
             } finally {
                 CREATING.remove();
             }
@@ -187,22 +287,24 @@ public abstract class VServerWorlds extends VServerAccess {
         }
         int id = Native.index(handle);
         Api.refreshWorlds();
-        WorldApi.Info info = WorldApi.info(id);
+        // From a world's callback the server opens the world in its next global phase.
+        WorldApi.Info info = WorldApi.infoOf(handle);
         if (!key.equals(info.dimension())) {
             throw new IllegalStateException("Server.createWorld: unexpected dimension");
         }
         VWorld world = initialized == null ? createdWorld(handle, key, name, creator, dimensionType) : initialized;
         if (world.handle != handle)
             throw new IllegalStateException("Server.createWorld: world changed during initialization");
-        List<VWorld> next = new ArrayList<>(worlds);
-        while (next.size() <= id) next.add(null);
-        next.set(id, world);
-        worlds = next;
+        list(id, world);
         if (initialized == null) {
             pluginManager.callEvent(new org.bukkit.event.world.WorldInitEvent(world));
         }
         if (world(id) != world) return null;
         Generators.created(world);
+        if (initialized != null) {
+            // As Paper: a created world spawns monsters whatever its WorldInitEvent set.
+            world.setSpawnFlags(true, world.getAllowAnimals());
+        }
         if (world(id) != world) return null;
         pluginManager.callEvent(new org.bukkit.event.world.WorldLoadEvent(world));
         return world(id) == world ? world : null;
@@ -251,14 +353,23 @@ public abstract class VServerWorlds extends VServerAccess {
         return c != null && c.key.equals(dimension) ? c.name : null;
     }
 
+    /** The environment of the world {@link #createWorld} is creating on this thread, if its key is {@code dimension}; null otherwise. */
+    World.Environment creatingEnvironment(String dimension) {
+        Creating c = CREATING.get();
+        return c != null && c.key.equals(dimension) ? c.creator.environment() : null;
+    }
+
     /**
-     * The server built the generator of a world (a plugin's): when it is the one {@link
-     * #createWorld} is creating, its {@code WorldInitEvent} fires
-     * now, before its first chunk, as on Paper (Iris installs its generator then). Plugins run
-     * while the server is inside the call that creates the world: without the callback's
-     * context, whose call is still running.
+     * The server built a world: when it is the one {@link #createWorld} is creating, its {@code
+     * WorldInitEvent} fires now, before its first chunk, as on Paper (Iris installs its generator
+     * then). Plugins run while the server is inside the call that creates the world.
+     *
+     * @param lent whether this is the server's event of the built world ({@link WorldInit}), whose
+     *     context has it. Otherwise a host before events 1.47 has only built the plugin's
+     *     generator: plugins run without the callback's context, whose call is still running, and
+     *     the world answers nothing but its spawn.
      */
-    void initCreated(String dimension) {
+    void initCreated(String dimension, boolean lent) {
         Creating c = CREATING.get();
         if (c == null || !c.key.equals(dimension)) {
             return;
@@ -274,11 +385,23 @@ public abstract class VServerWorlds extends VServerAccess {
         }
         VWorld world = createdWorld(handle, c.key, c.name, c.creator, c.dimensionType);
         c.initialized[0] = world;
-        MemorySegment ctx = Ctx.current();
+        // As on Paper: Bukkit.getWorld finds it from its WorldInitEvent and generator on, from any
+        // thread (PlotSquared looks its world up by name while generating its chunks)
+        Api.refreshWorlds();
+        list(world.id, world);
+        if (lent) {
+            // What the generator set while there was no world comes before the event's settings.
+            Generators.created(world);
+            pluginManager.callEvent(new org.bukkit.event.world.WorldInitEvent(world));
+            return;
+        }
+        MemorySegment ctx = Ctx.callback();
         Ctx.set(MemorySegment.NULL);
+        Ctx.initializing(true);
         try {
             pluginManager.callEvent(new org.bukkit.event.world.WorldInitEvent(world));
         } finally {
+            Ctx.initializing(false);
             Ctx.set(ctx);
         }
     }
@@ -296,7 +419,7 @@ public abstract class VServerWorlds extends VServerAccess {
             long handle, String key, String name, org.bukkit.WorldCreator creator, String dimensionType) {
         try {
             VWorld world = (VWorld) VWorld.NEW.invokeExact(handle, key, name);
-            world.worldType = creator.type();
+            world.createdFlat = creator.type() == org.bukkit.WorldType.FLAT;
             world.structures = creator.generateStructures();
             if (dimensionType != null) {
                 world.environment(creator.environment());
@@ -314,20 +437,14 @@ public abstract class VServerWorlds extends VServerAccess {
 
     @Override
     public boolean unloadWorld(World world, boolean save) {
-        if (!(world instanceof VWorld loaded)
-                || !Ctx.mine()
-                || world(loaded.id) != loaded) {
+        if (!(world instanceof VWorld loaded) || world(loaded.id) != loaded || SoulWorlds.hostMinor() < 19) {
             return false;
         }
-        var handle = Native.scratch().world(loaded.handle);
-        int status = SoulWorlds.hostMinor() >= 19
-                ? SoulWorlds.unload_now(Ctx.current(), handle, save ? 1 : 0)
-                : SoulWorlds.unload(Native.plugin, handle, save ? 1 : 0);
-        if (status != SoulCore.status.OK) return false;
-        Api.forgetWorld(loaded.handle);
-        List<VWorld> next = new ArrayList<>(worlds);
-        next.set(loaded.id, null);
-        worlds = next;
+        // Paper fires its unload event after the checks that answer false (main world, players in it)
+        if (loaded.id != 0 && loaded.getPlayers().isEmpty()) PaperRefusals.syncEvent("WorldUnloadEvent");
+        int status = SoulWorlds.unload_now(Ctx.current(), Native.scratch().world(loaded.handle), save ? 1 : 0);
+        if (status != SoulCore.STATUS_OK) return false;
+        forget(loaded);
         return true;
     }
 
@@ -339,19 +456,20 @@ public abstract class VServerWorlds extends VServerAccess {
 
     @Override
     public World getWorld(String name) {
-        for (VWorld w : worlds) {
+        List<VWorld> current = current();
+        for (VWorld w : current) {
             if (w != null
                     && (w.getName().equalsIgnoreCase(name) || w.dimensionKey().equals(name))) {
                 return w;
             }
         }
-        WorldNames.missed(name, worlds);
+        WorldNames.missed(name, current);
         return null;
     }
 
     @Override
     public World getWorld(UUID uid) {
-        for (VWorld w : worlds) {
+        for (VWorld w : current()) {
             if (w != null && w.getUID().equals(uid)) {
                 return w;
             }
@@ -361,7 +479,7 @@ public abstract class VServerWorlds extends VServerAccess {
 
     @Override
     public World getWorld(net.kyori.adventure.key.Key key) {
-        for (VWorld w : worlds) {
+        for (VWorld w : current()) {
             if (w != null && w.dimensionKey().equals(key.asString())) {
                 return w;
             }

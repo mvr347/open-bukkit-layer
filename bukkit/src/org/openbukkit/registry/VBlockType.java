@@ -19,7 +19,7 @@ import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
 /** A block type with its Vanilla facts, read once from the server ({@code data.block_type}). */
-public abstract class VBlockType implements BlockType.Typed<BlockData> {
+public abstract class VBlockType implements BlockType.Typed<BlockData>, KeyedElement<BlockType> {
     private static final MethodHandle NEW = Impl.constructor(VBlockType.class, NamespacedKey.class, Info.class);
 
     private final NamespacedKey key;
@@ -56,17 +56,17 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
     /** The facts of {@code key}: {@link #LATER} while the server does not answer, null for none. */
     private static Info read(NamespacedKey key) {
         int kind = org.openbukkit.Api.key(key.toString());
-        if (kind == SoulCore.key.NONE) {
+        if (kind == SoulCore.KEY_NONE) {
             return null;
         }
         var s = Native.scratch();
         MemorySegment info = s.alloc(SoulData.BlockTypeInfo.SIZE);
         info.set(JAVA_INT, SoulData.BlockTypeInfo.size, (int) SoulData.BlockTypeInfo.SIZE);
         int status = SoulData.block_type(Native.plugin, kind, info);
-        if (status == SoulCore.status.WRONG_PHASE) {
+        if (status == SoulCore.STATUS_WRONG_PHASE) {
             return apiBlock(key) ? LATER : null;
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             return null;
         }
         return new Info(
@@ -112,7 +112,7 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
 
     /** Whether the block has a block entity. */
     public boolean hasBlockEntity() {
-        return has(SoulData.block_type_flag.BLOCK_ENTITY);
+        return has(SoulData.BLOCK_TYPE_FLAG_BLOCK_ENTITY);
     }
 
     /** The default block state id. */
@@ -139,7 +139,7 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
     @Override
     public boolean hasItemType() {
         // a block whose item has another key (wall_torch: torch) has none here until the server names it
-        return has(SoulData.block_type_flag.ITEM) && Registry.ITEM.get(key) != null;
+        return has(SoulData.BLOCK_TYPE_FLAG_ITEM) && Registry.ITEM.get(key) != null;
     }
 
     @Override
@@ -165,7 +165,7 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
 
     /** Whether the server reports the collision flag (data 1.2), read once. */
     private static final class CollisionFlag {
-        static final int BIT = SoulData.block_type_flag.COLLISION;
+        static final int BIT = SoulData.BLOCK_TYPE_FLAG_COLLISION;
         static final boolean KNOWN =
                 !Native.table(SoulData.NAME, SoulData.MAJOR, 2).equals(MemorySegment.NULL);
     }
@@ -185,35 +185,35 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
 
     /** Whether the server reports the interactable flag (data 1.4), read once. */
     private static final class InteractableFlag {
-        static final int BIT = SoulData.block_type_flag.INTERACTABLE;
+        static final int BIT = SoulData.BLOCK_TYPE_FLAG_INTERACTABLE;
         static final boolean KNOWN =
                 !Native.table(SoulData.NAME, SoulData.MAJOR, 4).equals(MemorySegment.NULL);
     }
 
     @Override
     public boolean isSolid() {
-        return has(SoulData.block_type_flag.SOLID);
+        return has(SoulData.BLOCK_TYPE_FLAG_SOLID);
     }
 
     @Override
     public boolean isFlammable() {
-        return has(SoulData.block_type_flag.FLAMMABLE);
+        return has(SoulData.BLOCK_TYPE_FLAG_FLAMMABLE);
     }
 
     @Override
     public boolean isBurnable() {
         // Paper's answer is the block's ignitedByLava (a chest is burnable, though no fire spreads to it)
-        return has(SoulData.block_type_flag.FLAMMABLE);
+        return has(SoulData.BLOCK_TYPE_FLAG_FLAMMABLE);
     }
 
     @Override
     public boolean isOccluding() {
-        return has(SoulData.block_type_flag.OCCLUDING);
+        return has(SoulData.BLOCK_TYPE_FLAG_OCCLUDING);
     }
 
     @Override
     public boolean hasGravity() {
-        return has(SoulData.block_type_flag.GRAVITY);
+        return has(SoulData.BLOCK_TYPE_FLAG_GRAVITY);
     }
 
     @Override
@@ -247,11 +247,14 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
             }
             info = i;
         }
-        return (i.flags() & SoulData.block_type_flag.AIR) != 0;
+        return (i.flags() & SoulData.BLOCK_TYPE_FLAG_AIR) != 0;
     }
 
     @Override
     public boolean isEnabledByFeature(World world) {
+        java.util.Objects.requireNonNull(
+                world, "World cannot be null"); // as Paper's block types: a NullPointerException
+        // No entry of this Minecraft version needs an experimental feature: enabled in every world.
         return true;
     }
 
@@ -264,7 +267,7 @@ public abstract class VBlockType implements BlockType.Typed<BlockData> {
         }
         var s = Native.scratch();
         if (SoulData.registry_entry(Native.plugin, s.str("minecraft:block"), s.str(key.toString()), Native.sink(s))
-                        != SoulCore.status.OK
+                        != SoulCore.STATUS_OK
                 || !(com.google.gson.JsonParser.parseString(Native.sunk()) instanceof com.google.gson.JsonObject o)
                 || !(o.get("instrument") instanceof com.google.gson.JsonPrimitive p)) {
             throw new IllegalStateException("The server knows no instrument of " + key);

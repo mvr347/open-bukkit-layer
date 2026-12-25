@@ -1,17 +1,17 @@
-io.papermc.paper:paper-api:26.3.build.263-stable 703db04762b706a21e648d19d03cbc376d0cb841df8e1caf70bcf7bdbf75f652
-com.google.guava:guava:33.6.0-jre dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3
+io.papermc.paper:paper-api:26.4.1.build.88-beta b64b6f89a0ef997a89e35b1584774f460d035c9a9685803969d96dc908575564
+com.google.guava:guava:33.8.0-jre 97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161
 com.google.guava:failureaccess:1.0.3 cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb
 com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99
-com.google.errorprone:error_prone_annotations:2.47.0 5364bc6f22e72e98195e406a58d3ba1c09ffa11dea0729592cb870dc2de4056d
+com.google.errorprone:error_prone_annotations:2.52.0 24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4
 com.google.j2objc:j2objc-annotations:3.1 84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b
-com.google.code.gson:gson:2.14.0 2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f
+com.google.code.gson:gson:2.15.0 96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d
 org.yaml:snakeyaml:2.2 1467931448a0817696ae2805b7b8b20bfb082652bf9c4efaed528930dc49389b
 org.joml:joml:1.10.9 feca4db853371704338621c120acc5cc32300d8af635fa42414b6213301e216b
-it.unimi.dsi:fastutil:8.5.18 9094ae67d01d0ad246f886f11ad557fc2e79c72cbf3feed83e1512a8ae90a74a
+it.unimi.dsi:fastutil:8.5.19 c767a6bdcb7cb52fe1315ca1f4891389a75e63b2a15a6629865d7740dd3a8cf2
 org.apache.logging.log4j:log4j-api:2.26.0 820de7bbaf430eaf2e3e5ccb92f23e2085797c5ac4d4f7fc6c8b660fbefa1dbc
 org.apache.logging.log4j:log4j-core:2.26.0 406bb3132c47a5d322e5c571feb0787ca84496469f346eb51f1ef2ee45499902
 org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0 cfc1bddbd39e684b698ae968291d8a3b3a55ee0ec2ef3d3ea5c2336a9e151598
-org.slf4j:slf4j-api:2.0.17 7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832
+org.slf4j:slf4j-api:2.0.20 7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439
 com.mojang:brigadier:1.3.11 9d09cf4819de83dfcd38bcb212d5f2227131791cef3abbfca3321d6fb2b9a64d
 net.md-5:bungeecord-chat:1.21-R0.2-deprecated+build.21 ce930b3ee048520a0ab538eb8d1627b301367fc1b300837235387aded6d89ba1
 org.apache.maven:maven-resolver-provider:3.9.6 73b00b244b7b9e285654a45e765892bf5d369da77d42b5b4b5429122ed198a33
@@ -54,10 +54,11 @@ com.googlecode.json-simple:json-simple:1.1.1 4e69696892b88b41c55d49ab2fdcc21eead
 # What Paper also puts on the class path of plugins: JDBC drivers (SQLite, MySQL), commons-lang 2 and
 # geantyref (used by Configurate, which plugins such as MiniMOTD shade without it), Configurate
 # itself, Mojang's DataFixerUpper (plugins such as AdvancedServerList and nightcore use them
-# without shading) and ASM (JourneyMap scans plugin classes with it)
-org.xerial:sqlite-jdbc:3.49.1.0 5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291
-com.mysql:mysql-connector-j:9.2.0 7e9941bbdcca244d878ea95bfff788fd9ba6a65af757f24be6c632930d61c7ed
-com.google.protobuf:protobuf-java:4.29.0 16901851ebe5e89fe88aaad3c26866373695bc2e30627bb8932847e2f5fc2e76
+# without shading) and ASM (JourneyMap scans plugin classes with it). The two drivers are newer than
+# Paper's (its versions have known vulnerabilities); protobuf is the version the MySQL driver names.
+org.xerial:sqlite-jdbc:3.55.0.0 e3c658125a6faf6399baa84bb4418c739f4eab8266be9648c0c1a0df97ec2c0f
+com.mysql:mysql-connector-j:26.10.0 cef70caf532833c9ab8f41f74773ce22c08bf503fad215c9c2ee1e9db87e759e
+com.google.protobuf:protobuf-java:4.36.1 26434a93561a1a44bf7157b2630fa73a5b4d8df20e94df167bc03fcd14abd7e4
 commons-lang:commons-lang:2.6 50f11b09f877c294d56f24463f47d28f929cf5044f648661c0f0cfbae9a2f49c
 io.leangen.geantyref:geantyref:1.3.16 7f1d591092d5142b6aaa7cf59f94c4c74d57dbeef03b2f8262949f8f36bac6e3
 org.spongepowered:configurate-core:4.2.0 06c1e9f7789a189af0c0156ebe9f469da7cc674233f43e8133c83131edd9f7e0

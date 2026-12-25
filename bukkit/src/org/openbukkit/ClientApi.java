@@ -48,13 +48,13 @@ final class ClientApi {
      * {@link IllegalStateException}.
      */
     static boolean ok(int status) {
-        if (status == SoulCore.status.OK) {
+        if (status == SoulCore.STATUS_OK) {
             return true;
         }
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return false;
         }
-        if (status == SoulCore.status.INVALID_ARGUMENT) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException(Native.lastError());
         }
         throw new IllegalStateException("soulshale.client: " + Native.lastError());
@@ -62,7 +62,9 @@ final class ClientApi {
 
     /** A record of {@code size} bytes with its size field at {@code sizeField}. */
     private static MemorySegment record(Native.Scratch s, long size, long sizeField) {
-        MemorySegment r = s.alloc(size);
+        // Zeroed: scratch memory keeps what earlier calls wrote, and a field a caller leaves
+        // out (flags) must not take that.
+        MemorySegment r = s.alloc(size).fill((byte) 0);
         r.set(JAVA_INT, sizeField, (int) size);
         return r;
     }
@@ -166,8 +168,8 @@ final class ClientApi {
                 JAVA_INT,
                 SoulClient.ObjectiveSpec.render_type,
                 hearts
-                        ? org.openbukkit.abi.SoulScoreboard.render_type.HEARTS
-                        : org.openbukkit.abi.SoulScoreboard.render_type.INTEGER);
+                        ? org.openbukkit.abi.SoulScoreboard.RENDER_TYPE_HEARTS
+                        : org.openbukkit.abi.SoulScoreboard.RENDER_TYPE_INTEGER);
         spec.set(JAVA_INT, SoulClient.ObjectiveSpec.number_format, format.kind());
         text(s, spec, SoulClient.ObjectiveSpec.format_value, format.value());
         ok(SoulClient.board_objective(Native.plugin, board, spec));
@@ -189,7 +191,7 @@ final class ClientApi {
         spec.set(JAVA_INT, SoulClient.ScoreSpec.value, value);
         if (display == null) {
             MemorySegment.copy(
-                    s.text("", SoulCore.text_format.PLAIN), 0, spec, SoulClient.ScoreSpec.display, SoulCore.Text.SIZE);
+                    s.text("", SoulCore.TEXT_FORMAT_PLAIN), 0, spec, SoulClient.ScoreSpec.display, SoulCore.Text.SIZE);
         } else {
             text(s, spec, SoulClient.ScoreSpec.display, display);
         }
@@ -228,8 +230,8 @@ final class ClientApi {
         spec.set(
                 JAVA_INT,
                 SoulClient.TeamSpec.flags,
-                (t.friendlyFire() ? SoulClient.team_flag.FRIENDLY_FIRE : 0)
-                        | (t.seeInvisibles() ? SoulClient.team_flag.SEE_FRIENDLY_INVISIBLES : 0));
+                (t.friendlyFire() ? SoulClient.TEAM_FLAG_FRIENDLY_FIRE : 0)
+                        | (t.seeInvisibles() ? SoulClient.TEAM_FLAG_SEE_FRIENDLY_INVISIBLES : 0));
         str(s, spec, SoulClient.TeamSpec.nametag_visibility, t.nametag());
         str(s, spec, SoulClient.TeamSpec.death_message_visibility, t.deathMessages());
         str(s, spec, SoulClient.TeamSpec.collision_rule, t.collision());
@@ -281,39 +283,39 @@ final class ClientApi {
     record Animation(int kind, int target, int amount, float yaw, int data) {
         static Animation swing(boolean main) {
             return new Animation(
-                    main ? SoulClient.animation.SWING_MAIN_HAND : SoulClient.animation.SWING_OFF_HAND, 0, 0, 0, 0);
+                    main ? SoulClient.ANIMATION_SWING_MAIN_HAND : SoulClient.ANIMATION_SWING_OFF_HAND, 0, 0, 0, 0);
         }
 
         static Animation hurt(float yaw) {
-            return new Animation(SoulClient.animation.HURT, 0, 0, yaw, 0);
+            return new Animation(SoulClient.ANIMATION_HURT, 0, 0, yaw, 0);
         }
 
         static Animation pickup(int item, int amount) {
-            return new Animation(SoulClient.animation.PICKUP, item, amount, 0, 0);
+            return new Animation(SoulClient.ANIMATION_PICKUP, item, amount, 0, 0);
         }
 
         static Animation event(int event) {
-            return new Animation(SoulClient.animation.ENTITY_EVENT, 0, 0, 0, event & 0xFF);
+            return new Animation(SoulClient.ANIMATION_ENTITY_EVENT, 0, 0, 0, event & 0xFF);
         }
 
         /** Vanilla's packet of the animation, for servers without {@code soulshale.client}. */
         ClientPackets.Packet packet(int entity) {
-            if (kind == SoulClient.animation.HURT) {
+            if (kind == SoulClient.ANIMATION_HURT) {
                 return ClientPackets.of(
                         "minecraft:hurt_animation",
                         new ClientPackets.Buf().varInt(entity).f32(yaw));
             }
-            if (kind == SoulClient.animation.PICKUP) {
+            if (kind == SoulClient.ANIMATION_PICKUP) {
                 return ClientPackets.of(
                         "minecraft:take_item_entity",
                         new ClientPackets.Buf().varInt(target).varInt(entity).varInt(amount));
             }
-            if (kind == SoulClient.animation.ENTITY_EVENT) {
+            if (kind == SoulClient.ANIMATION_ENTITY_EVENT) {
                 return ClientPackets.of(
                         "minecraft:entity_event",
                         new ClientPackets.Buf().i32(entity).u8(data));
             }
-            int action = kind == SoulClient.animation.SWING_OFF_HAND ? 3 : 0;
+            int action = kind == SoulClient.ANIMATION_SWING_OFF_HAND ? 3 : 0;
             return ClientPackets.of(
                     "minecraft:animate", new ClientPackets.Buf().varInt(entity).u8(action));
         }
@@ -411,7 +413,7 @@ final class ClientApi {
     static void lookAt(UUID player, int anchor, double x, double y, double z, int entity, int entityAnchor) {
         var s = Native.scratch();
         MemorySegment spec = record(s, SoulClient.LookSpec.SIZE, SoulClient.LookSpec.size);
-        spec.set(JAVA_INT, SoulClient.LookSpec.flags, entity >= 0 ? SoulClient.look_flag.AT_ENTITY : 0);
+        spec.set(JAVA_INT, SoulClient.LookSpec.flags, entity >= 0 ? SoulClient.LOOK_FLAG_AT_ENTITY : 0);
         spec.set(JAVA_INT, SoulClient.LookSpec.anchor, anchor);
         MemorySegment.copy(s.vec3(x, y, z), 0, spec, SoulClient.LookSpec.pos, SoulCore.Vec3.SIZE);
         spec.set(JAVA_INT, SoulClient.LookSpec.entity, Math.max(0, entity));
@@ -443,7 +445,7 @@ final class ClientApi {
         spec.set(
                 JAVA_INT,
                 SoulClient.MapUpdate.flags,
-                SoulClient.map_update_flag.COLORS | (locked ? SoulClient.map_update_flag.LOCKED : 0));
+                SoulClient.MAP_UPDATE_FLAG_COLORS | (locked ? SoulClient.MAP_UPDATE_FLAG_LOCKED : 0));
         spec.set(JAVA_INT, SoulClient.MapUpdate.scale, scale);
         spec.set(JAVA_INT, SoulClient.MapUpdate.x, x);
         spec.set(JAVA_INT, SoulClient.MapUpdate.z, z);

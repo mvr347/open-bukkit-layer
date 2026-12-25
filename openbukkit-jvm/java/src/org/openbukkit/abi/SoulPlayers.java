@@ -3,113 +3,91 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.players 1.19: its constants, records and functions. */
+/** Interface soulshale.players 1.29: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulPlayers {
     private SoulPlayers() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 19;
+    public static final int VERSION_MINOR = 29;
 
-    /** Constants sound_source. */
-    public static final class sound_source {
-        private sound_source() {}
-        public static final int MASTER = 0;
-        public static final int MUSIC = 1;
-        public static final int RECORD = 2;
-        public static final int WEATHER = 3;
-        public static final int BLOCK = 4;
-        public static final int HOSTILE = 5;
-        public static final int NEUTRAL = 6;
-        public static final int PLAYER = 7;
-        public static final int AMBIENT = 8;
-        public static final int VOICE = 9;
-        public static final int UI = 10;
-        public static final int ANY = -1;
-    }
+    // Constants sound_source.
+    public static final int SOUND_SOURCE_MASTER = 0;
+    public static final int SOUND_SOURCE_MUSIC = 1;
+    public static final int SOUND_SOURCE_RECORD = 2;
+    public static final int SOUND_SOURCE_WEATHER = 3;
+    public static final int SOUND_SOURCE_BLOCK = 4;
+    public static final int SOUND_SOURCE_HOSTILE = 5;
+    public static final int SOUND_SOURCE_NEUTRAL = 6;
+    public static final int SOUND_SOURCE_PLAYER = 7;
+    public static final int SOUND_SOURCE_AMBIENT = 8;
+    public static final int SOUND_SOURCE_VOICE = 9;
+    public static final int SOUND_SOURCE_UI = 10;
+    public static final int SOUND_SOURCE_ANY = -1;
 
-    /** Constants player_flag. */
-    public static final class player_flag {
-        private player_flag() {}
-        public static final int ON_GROUND = 1;
-        public static final int SPRINTING = 2;
-        public static final int SNEAKING = 4;
-        public static final int SWIMMING = 8;
-        public static final int FALL_FLYING = 16;
-        public static final int PASSENGER = 32;
-        public static final int DETAILED = 65536;
-        public static final int FLYING = 131072;
-        public static final int AWAITING_TELEPORT = 262144;
-        public static final int CLIENT_LOADED = 524288;
-    }
+    // Constants player_flag.
+    public static final int PLAYER_FLAG_ON_GROUND = 1;
+    public static final int PLAYER_FLAG_SPRINTING = 2;
+    public static final int PLAYER_FLAG_SNEAKING = 4;
+    public static final int PLAYER_FLAG_SWIMMING = 8;
+    public static final int PLAYER_FLAG_FALL_FLYING = 16;
+    public static final int PLAYER_FLAG_PASSENGER = 32;
+    public static final int PLAYER_FLAG_DETAILED = 65536;
+    public static final int PLAYER_FLAG_FLYING = 131072;
+    public static final int PLAYER_FLAG_AWAITING_TELEPORT = 262144;
+    public static final int PLAYER_FLAG_CLIENT_LOADED = 524288;
 
-    /** Constants input_key. */
-    public static final class input_key {
-        private input_key() {}
-        public static final int FORWARD = 1;
-        public static final int BACKWARD = 2;
-        public static final int LEFT = 4;
-        public static final int RIGHT = 8;
-        public static final int JUMP = 16;
-        public static final int SHIFT = 32;
-        public static final int SPRINT = 64;
-    }
+    // Constants input_key.
+    public static final int INPUT_KEY_FORWARD = 1;
+    public static final int INPUT_KEY_BACKWARD = 2;
+    public static final int INPUT_KEY_LEFT = 4;
+    public static final int INPUT_KEY_RIGHT = 8;
+    public static final int INPUT_KEY_JUMP = 16;
+    public static final int INPUT_KEY_SHIFT = 32;
+    public static final int INPUT_KEY_SPRINT = 64;
 
-    /** Constants client_edition. */
-    public static final class client_edition {
-        private client_edition() {}
-        public static final int JAVA = 0;
-        public static final int BEDROCK = 1;
-    }
+    // Constants client_edition.
+    public static final int CLIENT_EDITION_JAVA = 0;
+    public static final int CLIENT_EDITION_BEDROCK = 1;
 
-    /** Constants client_flag. */
-    public static final class client_flag {
-        private client_flag() {}
-        public static final int TRANSLATED = 1;
-        public static final int VIRTUAL = 2;
-    }
+    // Constants client_flag.
+    public static final int CLIENT_FLAG_TRANSLATED = 1;
+    public static final int CLIENT_FLAG_VIRTUAL = 2;
 
-    /** Constants input_mode. */
-    public static final class input_mode {
-        private input_mode() {}
-        public static final int UNKNOWN = 0;
-        public static final int MOUSE = 1;
-        public static final int TOUCH = 2;
-        public static final int GAMEPAD = 3;
-        public static final int MOTION_CONTROLLER = 4;
-    }
+    // Constants input_mode.
+    public static final int INPUT_MODE_UNKNOWN = 0;
+    public static final int INPUT_MODE_MOUSE = 1;
+    public static final int INPUT_MODE_TOUCH = 2;
+    public static final int INPUT_MODE_GAMEPAD = 3;
+    public static final int INPUT_MODE_MOTION_CONTROLLER = 4;
 
-    /** Constants position_flag. */
-    public static final class position_flag {
-        private position_flag() {}
-        public static final int ALIVE = 1;
-        public static final int SPECTATOR = 2;
-    }
+    // Constants position_flag.
+    public static final int POSITION_FLAG_ALIVE = 1;
+    public static final int POSITION_FLAG_SPECTATOR = 2;
 
-    /** Constants sign_flag. */
-    public static final class sign_flag {
-        private sign_flag() {}
-        public static final int GLOWING = 1;
-        public static final int HANGING = 2;
-    }
+    // Constants sign_flag.
+    public static final int SIGN_FLAG_GLOWING = 1;
+    public static final int SIGN_FLAG_HANGING = 2;
 
-    /** Constants equipment_slot. */
-    public static final class equipment_slot {
-        private equipment_slot() {}
-        public static final int MAINHAND = 0;
-        public static final int OFFHAND = 1;
-        public static final int FEET = 2;
-        public static final int LEGS = 3;
-        public static final int CHEST = 4;
-        public static final int HEAD = 5;
-        public static final int BODY = 6;
-        public static final int SADDLE = 7;
-    }
+    // Constants equipment_slot.
+    public static final int EQUIPMENT_SLOT_MAINHAND = 0;
+    public static final int EQUIPMENT_SLOT_OFFHAND = 1;
+    public static final int EQUIPMENT_SLOT_FEET = 2;
+    public static final int EQUIPMENT_SLOT_LEGS = 3;
+    public static final int EQUIPMENT_SLOT_CHEST = 4;
+    public static final int EQUIPMENT_SLOT_HEAD = 5;
+    public static final int EQUIPMENT_SLOT_BODY = 6;
+    public static final int EQUIPMENT_SLOT_SADDLE = 7;
+
+    // Constants profile_flag.
+    public static final int PROFILE_FLAG_TEXTURES = 1;
+    public static final int PROFILE_FLAG_CACHED = 2;
 
     /** Record ChatSpec: layout, size and field offsets. */
     public static final class ChatSpec {
@@ -216,7 +194,7 @@ public final class SoulPlayers {
     /** Record ClientInfo: layout, size and field offsets. */
     public static final class ClientInfo {
         private ClientInfo() {}
-        public static final long SIZE = 88;
+        public static final long SIZE = 104;
         public static final long size = 0;
         public static final long edition = 4;
         public static final long protocol = 8;
@@ -227,6 +205,7 @@ public final class SoulPlayers {
         public static final long brand = 40;
         public static final long address = 56;
         public static final long virtual_host = 72;
+        public static final long handshake_host = 88;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("edition"),
@@ -237,7 +216,33 @@ public final class SoulPlayers {
             SoulCore.Str.LAYOUT.withName("version"),
             SoulCore.Str.LAYOUT.withName("brand"),
             SoulCore.Str.LAYOUT.withName("address"),
-            SoulCore.Str.LAYOUT.withName("virtual_host")).withName("ClientInfo");
+            SoulCore.Str.LAYOUT.withName("virtual_host"),
+            SoulCore.Str.LAYOUT.withName("handshake_host")).withName("ClientInfo");
+    }
+
+    /** Record ClientMod: layout, size and field offsets. */
+    public static final class ClientMod {
+        private ClientMod() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long name = 8;
+        public static final long properties = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("name"),
+            SoulCore.Items.LAYOUT.withName("properties")).withName("ClientMod");
+    }
+
+    /** Record ModProperty: layout, size and field offsets. */
+    public static final class ModProperty {
+        private ModProperty() {}
+        public static final long SIZE = 32;
+        public static final long key = 0;
+        public static final long value = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.Str.LAYOUT.withName("key"),
+            SoulCore.Str.LAYOUT.withName("value")).withName("ModProperty");
     }
 
     /** Record PlayerState: layout, size and field offsets. */
@@ -377,24 +382,54 @@ public final class SoulPlayers {
             MemoryLayout.paddingLayout(4)).withName("PlayerPosition");
     }
 
+    /** Record ClickCallbackSpec: layout, size and field offsets. */
+    public static final class ClickCallbackSpec {
+        private ClickCallbackSpec() {}
+        public static final long SIZE = 56;
+        public static final long size = 0;
+        public static final long run = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final long uses = 32;
+        public static final long ttl_seconds = 36;
+        public static final long player = 40;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("run"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user"),
+            JAVA_INT.withName("uses"),
+            JAVA_INT.withName("ttl_seconds"),
+            SoulCore.Uuid.LAYOUT.withName("player")).withName("ClickCallbackSpec");
+    }
+
     /** Record KnownPlayer: layout, size and field offsets. */
     public static final class KnownPlayer {
         private KnownPlayer() {}
-        public static final long SIZE = 40;
+        public static final long SIZE = 48;
         public static final long size = 0;
         public static final long player = 8;
         public static final long name = 24;
+        public static final long last_seen = 40;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
             SoulCore.Uuid.LAYOUT.withName("player"),
-            SoulCore.Str.LAYOUT.withName("name")).withName("KnownPlayer");
+            SoulCore.Str.LAYOUT.withName("name"),
+            JAVA_LONG.withName("last_seen")).withName("KnownPlayer");
+    }
+
+    /** Descriptors of the callback types (for upcall stubs). */
+    public static final class Fn {
+        private Fn() {}
+        public static final FunctionDescriptor ClickCallbackFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.players";
     public static final int MAJOR = 1;
-    public static final int MINOR = 19;
+    public static final int MINOR = 29;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -461,13 +496,10 @@ public final class SoulPlayers {
     }
     /** players.info [global] -> PlayerInfo (normal). */
     public static int info(int plugin, MemorySegment player, MemorySegment out) {
-        Native.bump();
         try {
             return (int) H_info.H.invokeExact(plugin, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        } finally {
-            Native.bump();
         }
     }
 
@@ -667,29 +699,17 @@ public final class SoulPlayers {
     }
 
     private static final class H_state {
-        static final MethodHandle H = Native.link(T.TABLE, "players.state", 144, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), true);
+        static final MethodHandle H = Native.link(T.TABLE, "players.state", 144, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
     }
-    /** players.state [read(player)] -> PlayerState (critical). */
+    /** players.state [read(player)] -> PlayerState (normal). */
     public static int state(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.state");
         try {
             return (int) H_state.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
-        }
-    }
-
-    private static final class H_state_transition {
-        static final MethodHandle H = Native.link(T.TABLE, "players.state", 144, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
-    }
-    /** players.state [read(player)] -> PlayerState (normal). */
-    public static int state_transition(MemorySegment ctx, MemorySegment player, MemorySegment out) {
-        Native.bump();
-        try {
-            return (int) H_state_transition.H.invokeExact(ctx, player, out);
-        } catch (Throwable t) {
-            throw Native.rethrow(t);
         } finally {
-            Native.bump();
+            if (Native.CHECKS) WaitGuard.leave();
         }
     }
 
@@ -698,12 +718,14 @@ public final class SoulPlayers {
     }
     /** players.statistic [read(player)] -> i32 (normal). */
     public static int statistic(MemorySegment ctx, MemorySegment player, MemorySegment name, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.statistic");
         Native.bump();
         try {
             return (int) H_statistic.H.invokeExact(ctx, player, name, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -713,12 +735,14 @@ public final class SoulPlayers {
     }
     /** players.set_statistic [write(player)] (normal). */
     public static int set_statistic(MemorySegment ctx, MemorySegment player, MemorySegment name, int value) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_statistic");
         Native.bump();
         try {
             return (int) H_set_statistic.H.invokeExact(ctx, player, name, value);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -728,12 +752,14 @@ public final class SoulPlayers {
     }
     /** players.advancement_done [read(player)] -> Bool (normal). */
     public static int advancement_done(MemorySegment ctx, MemorySegment player, MemorySegment advancement, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.advancement_done");
         Native.bump();
         try {
             return (int) H_advancement_done.H.invokeExact(ctx, player, advancement, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -743,12 +769,14 @@ public final class SoulPlayers {
     }
     /** players.set_advancement [write(player)] (normal). */
     public static int set_advancement(MemorySegment ctx, MemorySegment player, MemorySegment advancement, MemorySegment criterion, int granted) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_advancement");
         Native.bump();
         try {
             return (int) H_set_advancement.H.invokeExact(ctx, player, advancement, criterion, granted);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -758,12 +786,14 @@ public final class SoulPlayers {
     }
     /** players.set_entity_hidden [write(player)] (normal). */
     public static int set_entity_hidden(MemorySegment ctx, MemorySegment player, MemorySegment entity, int hidden) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_entity_hidden");
         Native.bump();
         try {
             return (int) H_set_entity_hidden.H.invokeExact(ctx, player, entity, hidden);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -773,12 +803,14 @@ public final class SoulPlayers {
     }
     /** players.show_dialog [write(player)] (normal). */
     public static int show_dialog(MemorySegment ctx, MemorySegment player, MemorySegment dialog) {
+        if (Native.CHECKS) WaitGuard.enter("players.show_dialog");
         Native.bump();
         try {
             return (int) H_show_dialog.H.invokeExact(ctx, player, dialog);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -788,12 +820,14 @@ public final class SoulPlayers {
     }
     /** players.clear_dialog [write(player)] (normal). */
     public static int clear_dialog(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.clear_dialog");
         Native.bump();
         try {
             return (int) H_clear_dialog.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -803,12 +837,14 @@ public final class SoulPlayers {
     }
     /** players.chat [write(player)] (normal). */
     public static int chat(MemorySegment ctx, MemorySegment player, MemorySegment text) {
+        if (Native.CHECKS) WaitGuard.enter("players.chat");
         Native.bump();
         try {
             return (int) H_chat.H.invokeExact(ctx, player, text);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -923,12 +959,14 @@ public final class SoulPlayers {
     }
     /** players.cooldown [read(player)] -> i32 (normal). */
     public static int cooldown(MemorySegment ctx, MemorySegment player, MemorySegment group, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.cooldown");
         Native.bump();
         try {
             return (int) H_cooldown.H.invokeExact(ctx, player, group, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -938,12 +976,14 @@ public final class SoulPlayers {
     }
     /** players.set_cooldown [write(player)] (normal). */
     public static int set_cooldown(MemorySegment ctx, MemorySegment player, MemorySegment group, int ticks) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_cooldown");
         Native.bump();
         try {
             return (int) H_set_cooldown.H.invokeExact(ctx, player, group, ticks);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -953,12 +993,14 @@ public final class SoulPlayers {
     }
     /** players.open_book [write(player)] (normal). */
     public static int open_book(MemorySegment ctx, MemorySegment player, long book) {
+        if (Native.CHECKS) WaitGuard.enter("players.open_book");
         Native.bump();
         try {
             return (int) H_open_book.H.invokeExact(ctx, player, book);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -968,12 +1010,14 @@ public final class SoulPlayers {
     }
     /** players.open_sign [write(player)] (normal). */
     public static int open_sign(MemorySegment ctx, MemorySegment player, MemorySegment pos, int front) {
+        if (Native.CHECKS) WaitGuard.enter("players.open_sign");
         Native.bump();
         try {
             return (int) H_open_sign.H.invokeExact(ctx, player, pos, front);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -998,12 +1042,14 @@ public final class SoulPlayers {
     }
     /** players.set_profile [write(player)] (normal). */
     public static int set_profile(MemorySegment ctx, MemorySegment player, MemorySegment name, MemorySegment properties) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_profile");
         Native.bump();
         try {
             return (int) H_set_profile.H.invokeExact(ctx, player, name, properties);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1013,12 +1059,14 @@ public final class SoulPlayers {
     }
     /** players.open_merchant [write(player)] (normal). */
     public static int open_merchant(MemorySegment ctx, MemorySegment player, MemorySegment merchant, int force) {
+        if (Native.CHECKS) WaitGuard.enter("players.open_merchant");
         Native.bump();
         try {
             return (int) H_open_merchant.H.invokeExact(ctx, player, merchant, force);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1028,12 +1076,14 @@ public final class SoulPlayers {
     }
     /** players.sent_chunks [read(player)] -> Each<i64> (normal). */
     public static int sent_chunks(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.sent_chunks");
         Native.bump();
         try {
             return (int) H_sent_chunks.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1103,12 +1153,14 @@ public final class SoulPlayers {
     }
     /** players.load_data [write(player)] (normal). */
     public static int load_data(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.load_data");
         Native.bump();
         try {
             return (int) H_load_data.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1118,12 +1170,14 @@ public final class SoulPlayers {
     }
     /** players.refresh [write(player)] (normal). */
     public static int refresh(MemorySegment ctx, MemorySegment player, int respawn) {
+        if (Native.CHECKS) WaitGuard.enter("players.refresh");
         Native.bump();
         try {
             return (int) H_refresh.H.invokeExact(ctx, player, respawn);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1133,12 +1187,14 @@ public final class SoulPlayers {
     }
     /** players.save_live [write(player)] (normal). */
     public static int save_live(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.save_live");
         Native.bump();
         try {
             return (int) H_save_live.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1193,12 +1249,14 @@ public final class SoulPlayers {
     }
     /** players.resend_inventory [write(player)] (normal). */
     public static int resend_inventory(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.resend_inventory");
         Native.bump();
         try {
             return (int) H_resend_inventory.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1208,12 +1266,14 @@ public final class SoulPlayers {
     }
     /** players.request_respawn [write(player)] (normal). */
     public static int request_respawn(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.request_respawn");
         Native.bump();
         try {
             return (int) H_request_respawn.H.invokeExact(ctx, player);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1223,12 +1283,14 @@ public final class SoulPlayers {
     }
     /** players.spectator_target [read(player)] -> Uuid (normal). */
     public static int spectator_target(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.spectator_target");
         Native.bump();
         try {
             return (int) H_spectator_target.H.invokeExact(ctx, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1238,12 +1300,14 @@ public final class SoulPlayers {
     }
     /** players.move_now [host] (normal). */
     public static int move_now(MemorySegment ctx, MemorySegment player, MemorySegment to) {
+        if (Native.CHECKS) WaitGuard.enter("players.move_now");
         Native.bump();
         try {
             return (int) H_move_now.H.invokeExact(ctx, player, to);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -1256,6 +1320,173 @@ public final class SoulPlayers {
         Native.bump();
         try {
             return (int) H_hidden_by_default.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_item_use_hand {
+        static final MethodHandle H = Native.link(T.TABLE, "players.item_use_hand", 456, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.item_use_hand [global] -> i32 (normal). */
+    public static int item_use_hand(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_item_use_hand.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_find_known {
+        static final MethodHandle H = Native.link(T.TABLE, "players.find_known", 464, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** players.find_known [global] -> Each<KnownPlayer> (normal). */
+    public static int find_known(int plugin, MemorySegment name, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_find_known.H.invokeExact(plugin, name, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_lookup_profile {
+        static final MethodHandle H = Native.link(T.TABLE, "players.lookup_profile", 472, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** players.lookup_profile [global] -> Str (normal). */
+    public static int lookup_profile(int plugin, MemorySegment name, MemorySegment id, int flags, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_lookup_profile.H.invokeExact(plugin, name, id, flags, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_click_callback {
+        static final MethodHandle H = Native.link(T.TABLE, "players.click_callback", 480, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS), false);
+    }
+    /** players.click_callback [host] -> u64 (normal). */
+    public static int click_callback(int plugin, MemorySegment spec, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_click_callback.H.invokeExact(plugin, spec, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_display_name {
+        static final MethodHandle H = Native.link(T.TABLE, "players.display_name", 488, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.display_name [global] -> Str (normal). */
+    public static int display_name(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_display_name.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_list_name {
+        static final MethodHandle H = Native.link(T.TABLE, "players.list_name", 496, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.list_name [global] -> Str (normal). */
+    public static int list_name(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_list_name.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_records {
+        static final MethodHandle H = Native.link(T.TABLE, "players.records", 504, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.records [read(player)] -> Str (normal). */
+    public static int records(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.records");
+        Native.bump();
+        try {
+            return (int) H_records.H.invokeExact(ctx, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_can_see {
+        static final MethodHandle H = Native.link(T.TABLE, "players.can_see", 512, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.can_see [global] -> Bool (normal). */
+    public static int can_see(int plugin, MemorySegment viewer, MemorySegment entity, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_can_see.H.invokeExact(plugin, viewer, entity, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_hidden_from {
+        static final MethodHandle H = Native.link(T.TABLE, "players.hidden_from", 520, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.hidden_from [global] -> Each<Uuid> (normal). */
+    public static int hidden_from(int plugin, MemorySegment viewer, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_hidden_from.H.invokeExact(plugin, viewer, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_client_mods {
+        static final MethodHandle H = Native.link(T.TABLE, "players.client_mods", 528, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.client_mods [global] -> Each<ClientMod> (normal). */
+    public static int client_mods(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_client_mods.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_data_on_disk {
+        static final MethodHandle H = Native.link(T.TABLE, "players.data_on_disk", 536, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.data_on_disk [global] -> Bool (normal). */
+    public static int data_on_disk(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_data_on_disk.H.invokeExact(plugin, player, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

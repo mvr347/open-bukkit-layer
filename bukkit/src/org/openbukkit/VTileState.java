@@ -57,10 +57,8 @@ public abstract class VTileState
     }
 
     final void bind() {
-        if (!org.openbukkit.abi.SoulMenuTargets.available()) {
-            requireTarget();
-            return;
-        }
+        if (!org.openbukkit.abi.SoulMenuTargets.available())
+            throw new UnsupportedOperationException("No block entity identity");
         long handle = world.handle;
         binding = new VirtualStorage.Block(handle, x, y, z, VMenuTarget.identity(handle, getLocation()));
         requireTarget();
@@ -75,9 +73,13 @@ public abstract class VTileState
     }
 
     private Map<String, Object> liveData() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, this::liveData);
         requireTarget();
         return NativeAccess.readTile(world, x, y, z);
+    }
+
+    /** Whether changes go to the block at once ({@code getState(false)}); a copy keeps them. */
+    final boolean writesThrough() {
+        return binding != null;
     }
 
     /** Live data or the captured snapshot. */
@@ -224,7 +226,6 @@ public abstract class VTileState
     @Override
     public boolean update(boolean force, boolean applyPhysics) {
         if (!isPlaced()) return true;
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> update(force, applyPhysics));
         boolean atomic = SoulBlocks.hostMinor() >= 12;
         if (binding != null && !atomic) requireTarget();
         if (inventoryKey != null && isSnapshot()) {
@@ -254,7 +255,7 @@ public abstract class VTileState
                     || Materials.of(originalState) != getType()
                     || NativeAccess.state(world, x, y, z) != state) return false;
             if (!remove.isEmpty()) {
-                if (clearNow(clearProperty(remove.iterator().next())) != SoulCore.status.OK) return false;
+                if (clearNow(clearProperty(remove.iterator().next())) != SoulCore.STATUS_OK) return false;
             } else if (!NativeAccess.mergeBlockEntityData(world, x, y, z, merge)) return false;
         }
         if (merge.containsKey(KEY)) nbt.put(KEY, merge.get(KEY));
@@ -270,11 +271,11 @@ public abstract class VTileState
         if (SoulBlocks.hostMinor() < 11)
             throw new UnsupportedOperationException("Removing block entity fields requires blocks 1.11");
         return switch (key) {
-            case "CustomName", "custom_name" -> SoulBlocks.block_prop.CLEAR_CUSTOM_NAME;
-            case "profile" -> SoulBlocks.block_prop.CLEAR_PROFILE;
-            case "note_block_sound" -> SoulBlocks.block_prop.CLEAR_NOTE_BLOCK_SOUND;
-            case "exit_portal" -> SoulBlocks.block_prop.CLEAR_EXIT_PORTAL;
-            case "flower_pos" -> SoulBlocks.block_prop.CLEAR_FLOWER;
+            case "CustomName", "custom_name" -> SoulBlocks.BLOCK_PROP_CLEAR_CUSTOM_NAME;
+            case "profile" -> SoulBlocks.BLOCK_PROP_CLEAR_PROFILE;
+            case "note_block_sound" -> SoulBlocks.BLOCK_PROP_CLEAR_NOTE_BLOCK_SOUND;
+            case "exit_portal" -> SoulBlocks.BLOCK_PROP_CLEAR_EXIT_PORTAL;
+            case "flower_pos" -> SoulBlocks.BLOCK_PROP_CLEAR_FLOWER;
             default -> throw new IllegalStateException(key);
         };
     }

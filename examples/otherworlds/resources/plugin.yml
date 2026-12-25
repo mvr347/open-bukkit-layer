@@ -1,0 +1,9 @@
+name: OtherWorlds
+version: 1.0.0
+main: org.openbukkit.examples.otherworlds.OtherWorldsPlugin
+api-version: '1.21'
+load: STARTUP
+description: Test helper of scripts/other-worlds-test.sh. Checks that worlds of other plugins are found.
+commands:
+  otherworlds:
+    description: Runs a check

@@ -83,7 +83,6 @@ final class SelfTest739 {
         org.bukkit.entity.Arrow arrow = entity(world, EntityType.ARROW);
         org.bukkit.entity.minecart.ExplosiveMinecart tnt = entity(world, EntityType.TNT_MINECART);
         org.bukkit.entity.minecart.HopperMinecart hopper = entity(world, EntityType.HOPPER_MINECART);
-        org.bukkit.entity.Boat boat = entity(world, EntityType.OAK_BOAT);
         check(
                 wired(hook::getMaxFishHookDistance)
                         && wired(hook::isRainInfluenced)
@@ -122,10 +121,8 @@ final class SelfTest739 {
                 () -> arrow.hitEntity(witch),
                 () -> tnt.explode(2));
         check(
-                refuses(boat::getMaxSpeed, UnsupportedOperationException.class)
-                        && refuses(() -> boat.setWorkOnLand(true), UnsupportedOperationException.class)
-                        && refuses(hopper::getPickupCooldown, UnsupportedOperationException.class),
-                "Paper's removed boat and hopper minecart settings refuse as on Paper");
+                refuses(hopper::getPickupCooldown, UnsupportedOperationException.class),
+                "Paper's removed hopper minecart setting refuses as on Paper");
         arrow.setShotFromCrossbow(true);
     }
 
@@ -280,7 +277,7 @@ final class SelfTest739 {
                         && io.papermc.paper.block.bed.BedEnterProblem.OTHER.errorMessage() == null,
                 "bed enter problems with Vanilla's messages");
         var address = new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 25575);
-        var rcon = VRemoteConsole.of(address);
+        var rcon = VRemoteConsole.of(address, 0);
         check(
                 rcon.getAddress().equals(address) && rcon.getName().equals("Rcon"),
                 "the RCON sender has its client's address");

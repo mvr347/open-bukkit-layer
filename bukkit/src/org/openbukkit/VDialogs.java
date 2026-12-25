@@ -8,7 +8,6 @@ import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.dialog.PaperDialogResponseView;
 import io.papermc.paper.registry.RegistryBuilderFactory;
 import io.papermc.paper.registry.TypedKey;
-import io.papermc.paper.registry.data.InlinedRegistryBuilderProvider;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.DialogInstancesProvider;
@@ -54,11 +53,8 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
-import org.bukkit.MusicInstrument;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.trim.TrimMaterial;
-import org.bukkit.inventory.meta.trim.TrimPattern;
 
 /**
  * Paper's dialog API: {@code Dialog.create} and the dialog parts' factories build plain values;
@@ -67,7 +63,7 @@ import org.bukkit.inventory.meta.trim.TrimPattern;
  * {@code DialogAction.customClick(callback, options)} run when the player's custom click
  * (`PLAYER_CUSTOM_CLICK`) names them.
  */
-public final class VDialogs implements InlinedRegistryBuilderProvider, DialogInstancesProvider {
+public final class VDialogs implements io.papermc.paper.registry.data.RegistryBuilderProvider, DialogInstancesProvider {
     /** The namespace and path prefix of the ids of registered callbacks. */
     static final String CALLBACK_PREFIX = "openbukkit:dialog_callback/";
 
@@ -78,8 +74,37 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
     // ----- Providers
 
     @Override
-    public Dialog createDialog(Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>> value) {
-        return inline(value);
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public <
+                    T extends io.papermc.paper.registry.RegistryElement.Inlineable<T, ?, B> & org.bukkit.Keyed,
+                    B extends io.papermc.paper.registry.RegistryBuilder<T>>
+            T create(
+                    io.papermc.paper.registry.RegistryKey<T> key,
+                    Consumer<RegistryBuilderFactory<T, ? extends B>> value) {
+        if (key.equals(io.papermc.paper.registry.RegistryKey.DIALOG)) {
+            return (T) inline((Consumer) value);
+        }
+        if (key.equals(io.papermc.paper.registry.RegistryKey.SOUND_EVENT)) {
+            return (T) org.openbukkit.registry.SoundHolders.inline((Consumer) value);
+        }
+        if (key.equals(io.papermc.paper.registry.RegistryKey.INSTRUMENT)) {
+            throw new UnsupportedOperationException(
+                    "Open Bukkit Layer: inline music instruments are not implemented yet");
+        }
+        if (key.equals(io.papermc.paper.registry.RegistryKey.TRIM_MATERIAL)) {
+            throw new UnsupportedOperationException("Open Bukkit Layer: inline trim materials are not implemented yet");
+        }
+        if (key.equals(io.papermc.paper.registry.RegistryKey.TRIM_PATTERN)) {
+            throw new UnsupportedOperationException("Open Bukkit Layer: inline trim patterns are not implemented yet");
+        }
+        throw new IllegalArgumentException("No inlined values in " + key);
+    }
+
+    @Override
+    public <T extends io.papermc.paper.registry.RegistryElement.Buildable<T, E, ?>, E>
+            io.papermc.paper.registry.holder.RegistryHolder.Reference<T, E> createTransientReferenceHolder(
+                    TypedKey<T> key) {
+        return new org.openbukkit.registry.Holders.Reference<>(java.util.Objects.requireNonNull(key, "key"));
     }
 
     /** A dialog built in place (not registered). */
@@ -102,36 +127,6 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
             throw new IllegalStateException("A dialog needs a base and a type");
         }
         return new InlineDialog(builder.base, builder.type);
-    }
-
-    @Override
-    public MusicInstrument createInstrument(
-            Consumer<
-                            RegistryBuilderFactory<
-                                    MusicInstrument,
-                                    ? extends io.papermc.paper.registry.data.InstrumentRegistryEntry.Builder>>
-                    value) {
-        throw new UnsupportedOperationException("Open Bukkit Layer: inline music instruments are not implemented yet");
-    }
-
-    @Override
-    public TrimMaterial createTrimMaterial(
-            Consumer<
-                            RegistryBuilderFactory<
-                                    TrimMaterial,
-                                    ? extends io.papermc.paper.registry.data.TrimMaterialRegistryEntry.Builder>>
-                    value) {
-        throw new UnsupportedOperationException("Open Bukkit Layer: inline trim materials are not implemented yet");
-    }
-
-    @Override
-    public TrimPattern createTrimPattern(
-            Consumer<
-                            RegistryBuilderFactory<
-                                    TrimPattern,
-                                    ? extends io.papermc.paper.registry.data.TrimPatternRegistryEntry.Builder>>
-                    value) {
-        throw new UnsupportedOperationException("Open Bukkit Layer: inline trim patterns are not implemented yet");
     }
 
     @Override
@@ -254,6 +249,21 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
         @Override
         public NamespacedKey getKey() {
             throw new IllegalStateException("An inline dialog has no key");
+        }
+
+        @Override
+        public boolean is(TypedKey<Dialog> key) {
+            return false;
+        }
+
+        @Override
+        public boolean is(net.kyori.adventure.key.Key key) {
+            return false;
+        }
+
+        @Override
+        public boolean is(io.papermc.paper.registry.tag.TagKey<Dialog> tag) {
+            return false;
         }
     }
 
@@ -671,6 +681,21 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
         return value instanceof String id ? id : Snbt.write(value);
     }
 
+    /**
+     * The definition of an inline dialog, as the configuration's {@code show_dialog} carries it
+     * (that packet has no registry to refer to).
+     */
+    static Map<String, Object> inline(DialogLike dialog) {
+        if (Objects.requireNonNull(dialog, "dialog") instanceof InlineDialog d) {
+            return definition(d.base(), d.type());
+        }
+        throw new UnsupportedOperationException(
+                "Open Bukkit Layer: only inline dialogs can be shown during the configuration, not "
+                        + (dialog instanceof Dialog d
+                                ? d.getKey().toString()
+                                : dialog.getClass().getName()));
+    }
+
     /** A dialog as its id or its definition (a compound). */
     private static Object value(DialogLike dialog) {
         if (dialog instanceof InlineDialog d) {
@@ -910,7 +935,7 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
     }
 
     /** A text component as the SNBT value Vanilla's component codec reads. */
-    private static Object text(Component c) {
+    static Object text(Component c) {
         return plain(GsonComponentSerializer.gson().serializeToTree(c));
     }
 
@@ -954,7 +979,9 @@ public final class VDialogs implements InlinedRegistryBuilderProvider, DialogIns
     private static final class NmsResponse {
         static DialogResponseView of(String snbt) {
             try {
-                return PaperDialogResponseView.createUnvalidatedResponse(TagParser.parseCompoundFully(snbt));
+                return PaperDialogResponseView.createUnvalidatedResponse(
+                        // a copy: the parser's empty compounds and lists are shared
+                        TagParser.parseCompoundFully(snbt).copy());
             } catch (CommandSyntaxException e) {
                 return null;
             }

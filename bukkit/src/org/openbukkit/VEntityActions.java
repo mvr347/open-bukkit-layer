@@ -37,7 +37,7 @@ final class VEntityActions {
     static MemorySegment act(Entity entity, int action, long arg, UUID target, Location pos, String what) {
         MemorySegment out = Native.scratch().alloc(SoulCore.Value.SIZE);
         int status = act(entity, action, arg, target, pos, out);
-        if (status == SoulCore.status.INVALID_ARGUMENT) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException(what + ": not possible for this entity or argument");
         }
         Ctx.check(status, what);
@@ -72,7 +72,7 @@ final class VEntityActions {
     public interface KCreeperActs extends Creeper {
         @Override
         default void explode() {
-            flag(this, SoulEntities.entity_action.CREEPER_EXPLODE, 0, null, "Creeper.explode");
+            flag(this, SoulEntities.ENTITY_ACTION_CREEPER_EXPLODE, 0, null, "Creeper.explode");
         }
     }
 
@@ -81,7 +81,7 @@ final class VEntityActions {
         default void shear(Sound.Source source) {
             flag(
                     this,
-                    SoulEntities.entity_action.SHEAR,
+                    SoulEntities.ENTITY_ACTION_SHEAR,
                     VEntityKinds.notNull(source, "Source").ordinal(),
                     null,
                     "Shearable.shear");
@@ -89,7 +89,7 @@ final class VEntityActions {
 
         @Override
         default boolean readyToBeSheared() {
-            return VEntityProps.flag(this, SoulEntities.prop.READY_TO_SHEAR);
+            return VEntityProps.flag(this, SoulEntities.PROP_READY_TO_SHEAR);
         }
     }
 
@@ -98,7 +98,7 @@ final class VEntityActions {
         default void ram(LivingEntity target) {
             act(
                     this,
-                    SoulEntities.entity_action.GOAT_RAM,
+                    SoulEntities.ENTITY_ACTION_GOAT_RAM,
                     0,
                     VEntityKinds.notNull(target, "Target").getUniqueId(),
                     null,
@@ -117,7 +117,7 @@ final class VEntityActions {
                         + (getVillagerLevel() + amount) + ") must be between [1, 5]");
             }
             return flag(
-                    this, SoulEntities.entity_action.VILLAGER_INCREASE_LEVEL, amount, null, "Villager.increaseLevel");
+                    this, SoulEntities.ENTITY_ACTION_VILLAGER_INCREASE_LEVEL, amount, null, "Villager.increaseLevel");
         }
 
         @Override
@@ -129,7 +129,7 @@ final class VEntityActions {
                 // Vanilla's villager without a trading profession gets no offers
                 return false;
             }
-            return flag(this, SoulEntities.entity_action.VILLAGER_ADD_TRADES, amount, null, "Villager.addTrades");
+            return flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_ADD_TRADES, amount, null, "Villager.addTrades");
         }
 
         @Override
@@ -138,26 +138,26 @@ final class VEntityActions {
             if (location.getWorld() != null && !location.getWorld().equals(getWorld())) {
                 throw new IllegalArgumentException("Cannot sleep across worlds");
             }
-            return flag(this, SoulEntities.entity_action.VILLAGER_SLEEP, 0, location, "Villager.sleep");
+            return flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_SLEEP, 0, location, "Villager.sleep");
         }
 
         @Override
         default void wakeup() {
-            if (!isSleeping() || !flag(this, SoulEntities.entity_action.VILLAGER_WAKE_UP, 0, null, "Villager.wakeup")) {
+            if (!isSleeping() || !flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_WAKE_UP, 0, null, "Villager.wakeup")) {
                 throw VEntity.answer("Cannot wakeup if not sleeping");
             }
         }
 
         @Override
         default void shakeHead() {
-            flag(this, SoulEntities.entity_action.VILLAGER_SHAKE_HEAD, 0, null, "Villager.shakeHead");
+            flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_SHAKE_HEAD, 0, null, "Villager.shakeHead");
         }
 
         @Override
         default ZombieVillager zombify() {
             MemorySegment out = Native.scratch().alloc(SoulCore.Value.SIZE);
-            int status = act(this, SoulEntities.entity_action.VILLAGER_ZOMBIFY, 0, null, null, out);
-            if (status == SoulCore.status.ERROR) {
+            int status = act(this, SoulEntities.ENTITY_ACTION_VILLAGER_ZOMBIFY, 0, null, null, out);
+            if (status == SoulCore.STATUS_ERROR) {
                 return null; // a plugin cancelled the conversion
             }
             Ctx.check(status, "Villager.zombify");
@@ -171,12 +171,12 @@ final class VEntityActions {
 
         @Override
         default void updateDemand() {
-            flag(this, SoulEntities.entity_action.VILLAGER_UPDATE_DEMAND, 0, null, "Villager.updateDemand");
+            flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_UPDATE_DEMAND, 0, null, "Villager.updateDemand");
         }
 
         @Override
         default void restock() {
-            flag(this, SoulEntities.entity_action.VILLAGER_RESTOCK, 0, null, "Villager.restock");
+            flag(this, SoulEntities.ENTITY_ACTION_VILLAGER_RESTOCK, 0, null, "Villager.restock");
         }
     }
 }

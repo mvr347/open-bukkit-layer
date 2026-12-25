@@ -51,7 +51,7 @@ final class CommandErrors {
             }
         } catch (CommandSyntaxException e) {
             var event = new UnknownCommandEvent(source, line, failure(e, line));
-            Layer.server.pluginManager.callEvent(event);
+            Layer.server.pluginManager.fire(event);
             if (event.message() != null) {
                 source.getSender().sendMessage(event.message());
             }

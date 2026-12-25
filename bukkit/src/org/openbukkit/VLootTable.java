@@ -6,14 +6,17 @@ import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import io.papermc.paper.loot.LootContextKey;
+import io.papermc.paper.loot.LootContextKeys;
+import io.papermc.paper.math.Position;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
-import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Entity;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.loot.LootContext;
@@ -40,7 +43,7 @@ public final class VLootTable extends org.bukkit.craftbukkit.CraftLootTable {
      */
     static boolean exists(NamespacedKey key) {
         if (SoulLoot.available()
-                && Ctx.current().address() != 0
+                && Ctx.mine()
                 && org.bukkit.Bukkit.getWorlds().stream().findFirst().orElse(null) instanceof VWorld world) {
             var s = Native.scratch();
             MemorySegment params = s.alloc(SoulLoot.LootParams.SIZE);
@@ -50,8 +53,8 @@ public final class VLootTable extends org.bukkit.craftbukkit.CraftLootTable {
             int status = Native.forEach(
                     sink -> SoulLoot.roll(Ctx.current(), Api.world(world.id()), Api.key(key.toString()), params, sink),
                     item -> Api.take(item.get(JAVA_LONG, 0)));
-            if (status == SoulCore.status.NOT_FOUND || status == SoulCore.status.INVALID_ARGUMENT) {
-                return status == SoulCore.status.INVALID_ARGUMENT;
+            if (status == SoulCore.STATUS_NOT_FOUND || status == SoulCore.STATUS_INVALID_ARGUMENT) {
+                return status == SoulCore.STATUS_INVALID_ARGUMENT;
             }
         }
         if (!NamespacedKey.MINECRAFT.equals(key.getNamespace())) {
@@ -71,44 +74,62 @@ public final class VLootTable extends org.bukkit.craftbukkit.CraftLootTable {
     }
 
     @Override
-    public Collection<ItemStack> populateLoot(Random random, LootContext context) {
-        if (context == null
-                || context.getLocation() == null
-                || !(context.getLocation().getWorld() instanceof VWorld world)) {
-            throw new IllegalArgumentException("LootContext needs a location in a loaded world");
+    public java.util.Set<LootContextKey> requiredContextKeys() {
+        return LootParamSets.of(key).required();
+    }
+
+    @Override
+    public java.util.Set<LootContextKey> allowedContextKeys() {
+        return LootParamSets.of(key).allowed();
+    }
+
+    @Override
+    public boolean isValidContext(LootContext context) {
+        LootParamSets.ParamSet set = LootParamSets.of(key);
+        return !set.internal() && context.keySet().containsAll(set.required());
+    }
+
+    /**
+     * Rolls the table where the context's origin (else its entity) is, with its entity, its
+     * attacking entity (else the last damaging player), luck and random; the host's loot rolls take
+     * no other parameters.
+     */
+    @Override
+    public Collection<ItemStack> populateLoot(LootContext context) {
+        if (context == null || !(context.getWorld() instanceof VWorld world)) {
+            throw new IllegalArgumentException("LootContext needs a loaded world");
         }
+        if (!isValidContext(context)) {
+            throw new IllegalArgumentException("LootContext does not have the keys loot table " + key + " requires");
+        }
+        Random random = context.getRandom();
         if (!SoulLoot.available()) {
             throw new UnsupportedOperationException("the server does not offer loot tables (soulshale.loot)");
         }
-        Location at = context.getLocation();
+        Position origin = context.get(LootContextKeys.ORIGIN);
+        Entity self = context.get(LootContextKeys.THIS_ENTITY);
+        Position at = origin != null ? origin : self != null ? self.getLocation() : Position.FINE_ZERO;
         var s = Native.scratch();
         MemorySegment params = s.alloc(SoulLoot.LootParams.SIZE);
         params.fill((byte) 0);
         params.set(JAVA_INT, SoulLoot.LootParams.size, (int) SoulLoot.LootParams.SIZE);
         int flags = 0;
-        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.x, at.getX());
-        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.y, at.getY());
-        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.z, at.getZ());
-        if (context.getLootedEntity() != null) {
-            flags |= SoulLoot.loot_flag.ENTITY;
-            MemorySegment.copy(
-                    s.uuid(context.getLootedEntity().getUniqueId()),
-                    0,
-                    params,
-                    SoulLoot.LootParams.entity,
-                    SoulCore.Uuid.SIZE);
+        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.x, at.x());
+        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.y, at.y());
+        params.set(JAVA_DOUBLE, SoulLoot.LootParams.origin + SoulCore.Vec3.z, at.z());
+        if (self != null) {
+            flags |= SoulLoot.LOOT_FLAG_ENTITY;
+            MemorySegment.copy(s.uuid(self.getUniqueId()), 0, params, SoulLoot.LootParams.entity, SoulCore.Uuid.SIZE);
         }
-        if (context.getKiller() != null) {
-            flags |= SoulLoot.loot_flag.KILLER;
-            MemorySegment.copy(
-                    s.uuid(context.getKiller().getUniqueId()),
-                    0,
-                    params,
-                    SoulLoot.LootParams.killer,
-                    SoulCore.Uuid.SIZE);
+        Entity killer = context.has(LootContextKeys.ATTACKING_ENTITY)
+                ? context.get(LootContextKeys.ATTACKING_ENTITY)
+                : context.get(LootContextKeys.LAST_DAMAGE_PLAYER);
+        if (killer != null) {
+            flags |= SoulLoot.LOOT_FLAG_KILLER;
+            MemorySegment.copy(s.uuid(killer.getUniqueId()), 0, params, SoulLoot.LootParams.killer, SoulCore.Uuid.SIZE);
         }
         if (random != null) {
-            flags |= SoulLoot.loot_flag.SEED;
+            flags |= SoulLoot.LOOT_FLAG_SEED;
             params.set(JAVA_LONG, SoulLoot.LootParams.seed, random.nextLong());
         }
         params.set(JAVA_INT, SoulLoot.LootParams.flags, flags);
@@ -124,7 +145,7 @@ public final class VLootTable extends org.bukkit.craftbukkit.CraftLootTable {
                 out.add(VItemStack.fromSnbt(snbt));
             }
         }
-        if (status != SoulCore.status.OK && status != SoulCore.status.NOT_FOUND) {
+        if (status != SoulCore.STATUS_OK && status != SoulCore.STATUS_NOT_FOUND) {
             Ctx.check(status, "LootTable.populateLoot");
         }
         return out;
@@ -135,9 +156,9 @@ public final class VLootTable extends org.bukkit.craftbukkit.CraftLootTable {
      * slots than stacks, then go into random empty slots; what does not fit is dropped.
      */
     @Override
-    public void fillInventory(Inventory inventory, Random random, LootContext context) {
-        Random r = random == null ? new Random() : random;
-        List<ItemStack> items = new ArrayList<>(populateLoot(r, context));
+    public void fillInventory(Inventory inventory, LootContext context) {
+        Random r = context == null || context.getRandom() == null ? new Random() : context.getRandom();
+        List<ItemStack> items = new ArrayList<>(populateLoot(context));
         List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < inventory.getSize(); i++) {
             ItemStack at = inventory.getItem(i);

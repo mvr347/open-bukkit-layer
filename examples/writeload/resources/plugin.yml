@@ -1,0 +1,5 @@
+name: WriteLoad
+version: 1.0.0
+main: org.openbukkit.examples.writeload.WriteLoadPlugin
+api-version: '26.3'
+description: Writes to the world from frequent events and from tasks under load-bot load and counts the time and the failures of every write (plugins/WriteLoad/stats.json).

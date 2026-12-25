@@ -52,13 +52,20 @@ import org.bukkit.plugin.RegisteredServiceProvider;
  * pickups of {@link ArrowProbe} ({@code arrows_mode}, {@code arrows_seen}), the drops and picks of
  * {@link DropPickProbe} ({@code drops_mode}, {@code drops_seen}, {@code picks_mode}, {@code
  * picks_seen}, {@code held}, {@code item_types}), the vehicle events of
- * {@link VehicleProbe} ({@code vehicles_mode}, {@code vehicles_seen}, {@code vehicles_spawn}).
+ * {@link VehicleProbe} ({@code vehicles_mode}, {@code vehicles_seen}, {@code vehicles_spawn}), the
+ * visibility reads of {@link VisibilityProbe} ({@code visibility <viewer>}, {@code visibility_result}),
+ * the voice clients of {@link VoiceProbe} ({@code voice <seconds> <names...>}, {@code voice_result},
+ * {@code voice_heard})
+ * and its packet thread's reads while a listener holds the world's tick ({@code voice_stalled <ms>},
+ * {@code voice_stalled_result}).
  */
 final class ScenarioProbe implements CommandExecutor {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private final ProbePlugin plugin;
     private InteractionDrops interactionDrops;
     private GameModeProbe gameMode;
+    private VisibilityProbe visibility;
+    private VoiceProbe voice;
     private volatile String asyncItem;
     private DeathAttributes deathAttributes;
     private InteractionProbe interaction;
@@ -103,6 +110,8 @@ final class ScenarioProbe implements CommandExecutor {
 
     private static final class DeathAttributes implements Listener {
         private volatile List<Number> result = List.of();
+        /** A dying merchant's offer count and a dying ageable's age lock, by entity type (a block logger's reads). */
+        private final java.util.Map<String, Object> reads = new java.util.concurrent.ConcurrentSkipListMap<>();
 
         @EventHandler
         public void onDeath(EntityDeathEvent event) {
@@ -113,7 +122,35 @@ final class ScenarioProbe implements CommandExecutor {
                         health.getValue(),
                         health.getModifiers().size());
             }
+            String type = event.getEntity().getType().getKey().getKey();
+            if (event.getEntity() instanceof org.bukkit.entity.AbstractVillager merchant) {
+                reads.put(type, merchant.getRecipes().size());
+            } else if (event.getEntity() instanceof org.bukkit.entity.Ageable ageable) {
+                reads.put(type, ageable.getAgeLock());
+            }
         }
+    }
+
+    /** Where a respawning player is while {@code PlayerRespawnEvent} runs: Paper's dead player. */
+    private static final class RespawnWorld implements Listener {
+        private volatile String result;
+
+        @EventHandler
+        public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent event) {
+            Player player = event.getPlayer();
+            result = player.getWorld().getEnvironment() + "/"
+                    + player.getLocation().getWorld().getEnvironment() + "/"
+                    + event.getRespawnLocation().getWorld().getEnvironment();
+        }
+    }
+
+    private RespawnWorld respawnWorld;
+    private GoneEquipmentProbe goneEquipment;
+    private MobInventoryProbe mobInventories;
+
+    private String listen(Listener listener) {
+        Bukkit.getPluginManager().registerEvents(listener, plugin);
+        return "started";
     }
 
     @Override
@@ -124,7 +161,9 @@ final class ScenarioProbe implements CommandExecutor {
         String[] rest = Arrays.copyOfRange(args, 2, args.length);
         Object result;
         try {
-            result = query(args[1], rest);
+            result = args[1].startsWith("voice")
+                    ? voice(args[1], rest)
+                    : args[1].startsWith("player_data") ? PlayerDataProbe.query(args[1], rest) : query(args[1], rest);
         } catch (RuntimeException | ReflectiveOperationException e) {
             result = Map.of("error", String.valueOf(e));
         }
@@ -163,6 +202,7 @@ final class ScenarioProbe implements CommandExecutor {
                 yield "started";
             }
             case "interaction_result" -> interaction.result();
+            case "slabs_on_load" -> ProbePlugin.slabsOnLoad;
             case "coal_xp" -> {
                 Bukkit.getPluginManager().registerEvents(new StatisticProbe.CoalExperience(), plugin);
                 yield "started";
@@ -185,12 +225,20 @@ final class ScenarioProbe implements CommandExecutor {
                 yield "started";
             }
             case "game_mode_result" -> gameMode.result();
+            case "visibility" -> {
+                visibility = new VisibilityProbe(plugin, Bukkit.getPlayerExact(a[0]));
+                yield "started";
+            }
+            case "visibility_result" -> visibility.result();
             case "death_attributes" -> {
                 deathAttributes = new DeathAttributes();
                 Bukkit.getPluginManager().registerEvents(deathAttributes, plugin);
                 yield "started";
             }
             case "death_attributes_result" -> deathAttributes.result;
+            case "death_reads" -> deathAttributes.reads;
+            case "respawn_world" -> listen(respawnWorld = new RespawnWorld());
+            case "respawn_world_result" -> respawnWorld.result;
             case "async_stat" -> asyncStatistic(a[0]);
             case "async_stat_result" -> ASYNC_STATISTICS.get(a[0]);
             case "exact" -> exactRecipe(a);
@@ -221,6 +269,7 @@ final class ScenarioProbe implements CommandExecutor {
                 yield out;
             }
             case "registry" -> registry(a[0], a[1]);
+            case "unspawned_attributes" -> unspawnedAttributes(a[0]);
             case "skin" -> {
                 Player p = Bukkit.getPlayerExact(a[0]);
                 yield p == null ? null : skin(p);
@@ -250,6 +299,8 @@ final class ScenarioProbe implements CommandExecutor {
             case "damage_glow" ->
                 new DamageGlowProbe().run(plugin, Bukkit.getPlayerExact(a[0]).getLocation());
             case "husk_damage" -> new HuskDamage().run(plugin, Bukkit.getPlayerExact(a[0]));
+            case "bundle" -> BundleProbe.run(Bukkit.getPlayerExact(a[0]), a[1]);
+            case "bundle_result" -> BundleProbe.result(Bukkit.getPlayerExact(a[0]));
             case "vehicles_mode" -> VehicleProbe.mode(a);
             case "vehicles_seen" -> VehicleProbe.seen();
             case "vehicles_spawn" -> VehicleProbe.spawn(a);
@@ -283,12 +334,40 @@ final class ScenarioProbe implements CommandExecutor {
                 }
                 yield p != null;
             }
+            default -> otherQuery(kind, a);
+        };
+    }
+
+    private Object otherQuery(String kind, String[] a) throws ReflectiveOperationException {
+        return switch (kind) {
+            case "fail_move" -> listen(new FailMoveProbe());
+            case "fail_moves" -> FailMoveProbe.take();
+            case "allow_flight" -> {
+                Player p = Bukkit.getPlayerExact(a[0]);
+                p.setAllowFlight(true);
+                yield p.getAllowFlight();
+            }
+            case "area" -> AreaProbe.area(a);
+            case "state_ids" -> AreaProbe.stateIds(a[0]);
+            case "state_name" -> AreaProbe.stateName(Integer.parseInt(a[0]));
+            case "grim_view" -> GrimProbe.view(a[0], Double.parseDouble(a[1]));
+            // The world a player is in (its position follows a world's random spawn).
+            case "world" -> {
+                Player p = Bukkit.getPlayerExact(a[0]);
+                yield p == null ? null : p.getWorld().getName();
+            }
+            // The entity id of the entity of a type (or the player of a name) nearest to a place.
+            case "eid" -> eid(a);
             default -> inventoryQuery(kind, a);
         };
     }
 
     private Object inventoryQuery(String kind, String[] a) {
         return switch (kind) {
+            case "active_hand" -> {
+                Player player = Bukkit.getPlayerExact(a[0]);
+                yield player.hasActiveItem() ? player.getActiveItemHand().name() : "idle";
+            }
             case "async_item" -> {
                 Player player = Bukkit.getPlayerExact(a[0]);
                 int slot = Integer.parseInt(a[1]);
@@ -334,7 +413,24 @@ final class ScenarioProbe implements CommandExecutor {
             }
             case "inventory_session_result" -> inventoryResult;
             case "old_reads" -> oldReads;
+            case "gone_equipment" -> listen(goneEquipment = new GoneEquipmentProbe(plugin));
+            case "gone_equipment_result" -> goneEquipment.result();
+            case "mob_inventories" -> listen(mobInventories = new MobInventoryProbe(plugin));
+            case "mob_inventories_result" -> mobInventories.result();
             default -> Map.of("error", "unknown query " + kind);
+        };
+    }
+
+    private Object voice(String kind, String[] a) throws ReflectiveOperationException {
+        return switch (kind) {
+            case "voice" -> {
+                voice = new VoiceProbe(Integer.parseInt(a[0]), Arrays.copyOfRange(a, 1, a.length));
+                yield "started";
+            }
+            case "voice_result" -> voice.result();
+            case "voice_heard" -> voice.heard();
+            case "voice_stalled" -> VoiceProbe.stalled(plugin, Integer.parseInt(a[0]));
+            default -> VoiceProbe.stalledResult;
         };
     }
 
@@ -430,6 +526,44 @@ final class ScenarioProbe implements CommandExecutor {
         if (value instanceof org.bukkit.enchantments.Enchantment e) {
             out.put("max_level", e.getMaxLevel());
         }
+        if (value instanceof org.bukkit.potion.PotionType t) {
+            out.put(
+                    "effect_type",
+                    t.getEffectType() == null
+                            ? null
+                            : t.getEffectType().getKey().toString());
+            out.put("instant", t.isInstant());
+            out.put(
+                    "effects",
+                    t.getPotionEffects().stream()
+                            .map(e -> e.getType().getKey() + " " + e.getDuration() + " " + e.getAmplifier() + " "
+                                    + e.isAmbient() + " " + e.hasParticles() + " " + e.hasIcon())
+                            .toList());
+        }
+        return out;
+    }
+
+    /**
+     * The attributes of an armor stand made outside the world (FreeMinecraftModels reads them
+     * before it spawns), a base set then, and the base once it is added.
+     */
+    private static Object unspawnedAttributes(String player) {
+        var at = Bukkit.getPlayerExact(player).getLocation();
+        var stand = at.getWorld().createEntity(at, org.bukkit.entity.ArmorStand.class);
+        var health = stand.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("max_health", health == null ? null : health.getBaseValue() + "/" + health.getValue());
+        out.put("attack_damage", stand.getAttribute(org.bukkit.attribute.Attribute.ATTACK_DAMAGE) != null);
+        var scale = stand.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+        out.put("scale", scale == null ? null : scale.getValue());
+        if (scale != null) {
+            scale.setBaseValue(2);
+            out.put("scale_set", scale.getValue());
+        }
+        var added = at.getWorld().addEntity(stand);
+        var after = added.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+        out.put("scale_added", after == null ? null : after.getBaseValue());
+        added.remove();
         return out;
     }
 
@@ -448,6 +582,8 @@ final class ScenarioProbe implements CommandExecutor {
         m.put("flying", p.isFlying());
         m.put("allowFlight", p.getAllowFlight());
         m.put("op", p.isOp());
+        m.put("invisible", p.isInvisible());
+        m.put("pose", p.getPose().name());
         m.put(
                 "vehicle",
                 p.getVehicle() == null ? null : p.getVehicle().getType().name());
@@ -621,6 +757,28 @@ final class ScenarioProbe implements CommandExecutor {
             }
         }
         return counts;
+    }
+
+    private static Object eid(String[] a) {
+        World w = Bukkit.getWorld(a[0]);
+        if (w == null) {
+            return null;
+        }
+        Location at = new Location(w, Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3]));
+        double r = Double.parseDouble(a[4]);
+        Entity best = null;
+        for (Entity e : w.getNearbyEntities(at, r, r, r)) {
+            boolean match = e instanceof Player p
+                    ? p.getName().equals(a[5])
+                    : e.getType().name().equals(a[5]);
+            if (match
+                    && (best == null
+                            || e.getLocation().distanceSquared(at)
+                                    < best.getLocation().distanceSquared(at))) {
+                best = e;
+            }
+        }
+        return best == null ? null : best.getEntityId();
     }
 
     private static Object entities(String[] a) {

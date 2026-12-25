@@ -73,11 +73,9 @@ def bindings(directory):
         fns = set(re.findall(r"public static int (\w+)\(", src)) - {"hostMinor"}
         out[name] = (m.group(1), fns)
         if name == "SoulEvents":
-            start = src.index("class event {")
-            body = src[start:close(src, src.index("{", start))]
-            kinds = {k: int(v) for k, v in re.findall(r"public static final int (\w+) = (\d+);", body)}
+            kinds = {k: int(v) for k, v in re.findall(r"public static final int EVENT_(\w+) = (\d+);", src)}
     if not kinds:
-        sys.exit(f"no event kinds (class event of SoulEvents) in {directory}")
+        sys.exit(f"no event kinds (EVENT_ constants of SoulEvents) in {directory}")
     return out, kinds
 
 
@@ -383,13 +381,13 @@ def event_kinds(src_dir, kinds):
                 files[os.path.join(base, n)] = open(os.path.join(base, n), encoding="utf-8").read()
     for path, src in files.items():
         cls = os.path.basename(path)[:-5]
-        for name, kind in re.findall(r"static final int (KIND\w*)\s*=\s*(?:\w+\s*\?\s*)?SoulEvents\.event\.(\w+)", src):
+        for name, kind in re.findall(r"static final int (KIND\w*)\s*=\s*(?:\w+\s*\?\s*)?SoulEvents\.EVENT_(\w+)", src):
             consts[name] = kind
             consts[f"{cls}.{name}"] = kind
 
     def kind_of(expr):
         expr = expr.strip()
-        m = re.fullmatch(r"SoulEvents\.event\.(\w+)", expr)
+        m = re.fullmatch(r"SoulEvents\.EVENT_(\w+)", expr)
         return m.group(1) if m else consts.get(expr)
 
     for path, src in files.items():

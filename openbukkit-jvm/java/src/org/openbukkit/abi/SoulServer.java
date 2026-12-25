@@ -3,38 +3,33 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.server 1.9: its constants, records and functions. */
+/** Interface soulshale.server 1.12: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServer {
     private SoulServer() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 9;
+    public static final int VERSION_MINOR = 12;
 
-    /** Constants tick_flag. */
-    public static final class tick_flag {
-        private tick_flag() {}
-        public static final int FROZEN = 1;
-        public static final int SPRINTING = 2;
-        public static final int STEPPING = 4;
-        public static final int PAUSED = 8;
-        public static final int PROXY_ENABLED = 16;
-    }
+    // Constants tick_flag.
+    public static final int TICK_FLAG_FROZEN = 1;
+    public static final int TICK_FLAG_SPRINTING = 2;
+    public static final int TICK_FLAG_STEPPING = 4;
+    public static final int TICK_FLAG_PAUSED = 8;
+    public static final int TICK_FLAG_PROXY_ENABLED = 16;
 
-    /** Constants access_list. */
-    public static final class access_list {
-        private access_list() {}
-        public static final int OPERATOR = 0;
-        public static final int WHITELIST = 1;
-        public static final int BAN = 2;
-        public static final int IP_BAN = 3;
-        public static final int WHITELIST_ON = 4;
-    }
+    // Constants access_list.
+    public static final int ACCESS_LIST_OPERATOR = 0;
+    public static final int ACCESS_LIST_WHITELIST = 1;
+    public static final int ACCESS_LIST_BAN = 2;
+    public static final int ACCESS_LIST_IP_BAN = 3;
+    public static final int ACCESS_LIST_WHITELIST_ON = 4;
 
     /** Record ServerStats: layout, size and field offsets. */
     public static final class ServerStats {
@@ -58,6 +53,66 @@ public final class SoulServer {
             JAVA_INT.withName("max_players")).withName("ServerStats");
     }
 
+    /** Record TickWindowStats: layout, size and field offsets. */
+    public static final class TickWindowStats {
+        private TickWindowStats() {}
+        public static final long SIZE = 64;
+        public static final long size = 0;
+        public static final long ticks = 4;
+        public static final long tps = 8;
+        public static final long mean = 16;
+        public static final long median = 24;
+        public static final long p95 = 32;
+        public static final long min = 40;
+        public static final long max = 48;
+        public static final long percentile = 56;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("ticks"),
+            JAVA_DOUBLE.withName("tps"),
+            JAVA_DOUBLE.withName("mean"),
+            JAVA_DOUBLE.withName("median"),
+            JAVA_DOUBLE.withName("p95"),
+            JAVA_DOUBLE.withName("min"),
+            JAVA_DOUBLE.withName("max"),
+            JAVA_DOUBLE.withName("percentile")).withName("TickWindowStats");
+    }
+
+    /** Record ServerVersion: layout, size and field offsets. */
+    public static final class ServerVersion {
+        private ServerVersion() {}
+        public static final long SIZE = 56;
+        public static final long size = 0;
+        public static final long protocol = 4;
+        public static final long game = 8;
+        public static final long software = 24;
+        public static final long software_version = 40;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("protocol"),
+            SoulCore.Str.LAYOUT.withName("game"),
+            SoulCore.Str.LAYOUT.withName("software"),
+            SoulCore.Str.LAYOUT.withName("software_version")).withName("ServerVersion");
+    }
+
+    /** Record ServerResources: layout, size and field offsets. */
+    public static final class ServerResources {
+        private ServerResources() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long memory_used = 8;
+        public static final long memory_limit = 16;
+        public static final long cpu_used = 24;
+        public static final long cpu_cores = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("memory_used"),
+            JAVA_LONG.withName("memory_limit"),
+            JAVA_DOUBLE.withName("cpu_used"),
+            JAVA_DOUBLE.withName("cpu_cores")).withName("ServerResources");
+    }
+
     /** Record AccessEntry: layout, size and field offsets. */
     public static final class AccessEntry {
         private AccessEntry() {}
@@ -78,7 +133,7 @@ public final class SoulServer {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.server";
     public static final int MAJOR = 1;
-    public static final int MINOR = 9;
+    public static final int MINOR = 12;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -580,9 +635,71 @@ public final class SoulServer {
     }
     /** server.save_players_now [host] (normal). */
     public static int save_players_now(MemorySegment ctx) {
+        if (Native.CHECKS) WaitGuard.enter("server.save_players_now");
         Native.bump();
         try {
             return (int) H_save_players_now.H.invokeExact(ctx);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_tick_window {
+        static final MethodHandle H = Native.link(T.TABLE, "server.tick_window", 272, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS), false);
+    }
+    /** server.tick_window [global] -> TickWindowStats (normal). */
+    public static int tick_window(int plugin, int ticks, double percentile, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_tick_window.H.invokeExact(plugin, ticks, percentile, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_version {
+        static final MethodHandle H = Native.link(T.TABLE, "server.version", 280, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.version [global] -> Each<ServerVersion> (normal). */
+    public static int version(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_version.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_motd {
+        static final MethodHandle H = Native.link(T.TABLE, "server.motd", 288, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.motd [global] -> Str (normal). */
+    public static int motd(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_motd.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_resources {
+        static final MethodHandle H = Native.link(T.TABLE, "server.resources", 296, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.resources [global] -> ServerResources (normal). */
+    public static int resources(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_resources.H.invokeExact(plugin, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

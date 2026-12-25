@@ -35,7 +35,7 @@ public abstract class VUnsafe implements UnsafeValues {
             return VAdvancements.load(key, advancement);
         } catch (IllegalArgumentException e) {
             org.openbukkit.jvm.Native.log(
-                    SoulCore.log_level.WARN, "Could not load advancement " + key + ": " + e.getMessage());
+                    SoulCore.LOG_LEVEL_WARN, "Could not load advancement " + key + ": " + e.getMessage());
             return null;
         }
     }
@@ -171,7 +171,7 @@ public abstract class VUnsafe implements UnsafeValues {
     public int getProtocolVersion() {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
-        return SoulNetwork.protocol_version(Native.plugin, out) == SoulCore.status.OK
+        return SoulNetwork.protocol_version(Native.plugin, out) == SoulCore.STATUS_OK
                 ? out.get(JAVA_INT, 0)
                 : ServerGame.get().protocol();
     }

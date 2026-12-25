@@ -17,6 +17,58 @@ final class SelfTestApi {
         System.out.println("ok: " + what);
     }
 
+    /** A registry stand-in keeps the API's own translation key where it has one, as Paper. */
+    static void standInTranslationKeys() {
+        check(
+                org.bukkit.entity.Villager.Profession.NONE.translationKey().equals("entity.minecraft.villager.none"),
+                "Villager.Profession.translationKey() is Minecraft's entity.minecraft.villager.<id>");
+    }
+
+    /** Texts of items as NBT are their JSON form read as SNBT; binary NBT means the same as the text. */
+    static void itemTexts() {
+        var gson = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson();
+        var gold = net.kyori.adventure.text.format.NamedTextColor.GOLD;
+        var hex = net.kyori.adventure.text.format.TextColor.color(0x0a0b0c);
+        var bold = net.kyori.adventure.text.format.TextDecoration.BOLD;
+        var italic = net.kyori.adventure.text.format.TextDecoration.ITALIC;
+        var obfuscated = net.kyori.adventure.text.format.TextDecoration.OBFUSCATED;
+        Component styled = Component.text("a \"b\" \\ \n \u00e9\ud83d\ude00", gold)
+                .decoration(italic, false)
+                .decorate(obfuscated, bold);
+        for (Component c : new Component[] {
+            Component.empty(),
+            Component.text("plain"),
+            styled,
+            Component.text("hex", hex),
+            Component.text("x").append(styled).append(Component.text("y")),
+            Component.text()
+                    .append(Component.translatable("item.minecraft.stick", gold, Component.text(3)))
+                    .build(),
+            styled.clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/a")),
+            styled.hoverEvent(Component.text("h", hex)),
+            Component.text("f").font(net.kyori.adventure.key.Key.key("minecraft:uniform")),
+            Component.text("i").insertion("z"),
+            Component.keybind("key.jump"),
+        }) {
+            Object nbt = TextNbt.of(c);
+            String old = Snbt.write(Snbt.parse(gson.serialize(c)));
+            check(Snbt.write(nbt).equals(old), "text as NBT: " + old);
+            java.util.Map<String, Object> root = new java.util.LinkedHashMap<>();
+            root.put("t", nbt);
+            root.put("n", java.util.List.of(1.5f, 2.5f));
+            byte[] binary = BinaryNbt.writeOrNull(root);
+            check(
+                    Snbt.write(BinaryNbt.read(binary))
+                            .equals(Snbt.write(root).replace(":true", ":1b").replace(":false", ":0b")),
+                    "text as binary NBT: " + old);
+        }
+        check(
+                BinaryNbt.writeOrNull(java.util.Map.of("t", "\ud83d")) == null
+                        && BinaryNbt.writeOrNull(java.util.Map.of("t", "x".repeat(65_536))) == null
+                        && BinaryNbt.writeOrNull(java.util.Map.of("t", "x".repeat(65_535))) != null,
+                "strings without a binary form go as text");
+    }
+
     /** #721: a broken bukkit.yml is reported with its line and what plugins get instead. */
     static void configFiles() throws Exception {
         String report = null;
@@ -31,6 +83,14 @@ final class SelfTestApi {
                         && report.startsWith("Could not load bukkit.yml: it is no valid YAML (line 4, column ")
                         && report.contains("no world generators"),
                 "broken bukkit.yml reported: " + report);
+        try {
+            new org.bukkit.configuration.file.YamlConfiguration().loadFromString("a: 1\nsecret: *hunter2\n");
+        } catch (org.bukkit.configuration.InvalidConfigurationException e) {
+            report = ConfigFiles.message("spigot.yml", e);
+        }
+        check(
+                report.contains("(line 2, column ") && !report.contains("hunter2"),
+                "a broken value is not shown: " + report);
         check(
                 ConfigFiles.load(new File("no-such-dir/bukkit.yml"))
                         .getKeys(false)
@@ -134,6 +194,12 @@ final class SelfTestApi {
      * methods are implemented (they read the server's data).
      */
     static void apiGaps730() throws Throwable {
+        check(
+                VItemFactory.components(
+                                "!minecraft:rarity, custom_name='a,b=c',profile={properties:[{name:'t',value:'x='}]}")
+                        .equals("\"!minecraft:rarity\":{},\"custom_name\":'a,b=c',"
+                                + "\"profile\":{properties:[{name:'t',value:'x='}]}"),
+                "an item argument's components, also removed ones and values with commas (ProCosmetics)");
         String provider =
                 "{\"type\":\"minecraft:number_dispatcher\",\"cases\":[{\"condition\":{\"type\":\"minecraft:match_block\","
                     + "\"blocks\":\"minecraft:composter\",\"state\":{\"level\":\"0\"}},\"value\":1}],\"default\":{\"type\":"
@@ -194,6 +260,15 @@ final class SelfTestApi {
             refused = "Use BukkitRunnable#runTaskTimer(Plugin, long, long)".equals(e.getMessage());
         }
         check(refused, "BukkitScheduler's BukkitRunnable overloads refuse as on Paper");
+        String timer;
+        try {
+            ((org.bukkit.craftbukkit.scheduler.CraftScheduler) Layer.server.getScheduler())
+                    .runTaskTimer(null, (Object) runnable, 0L, 1L);
+            timer = "accepted";
+        } catch (IllegalArgumentException e) {
+            timer = e.getMessage();
+        }
+        check("Plugin cannot be null".equals(timer), "CraftScheduler.runTaskTimer(Plugin, Object, long, long) (ESU)");
         Class<?> effect = Impl.of(Class.forName("org.openbukkit.registry.KeyedClasses$Effect"));
         var ctor = effect.getDeclaredConstructor(org.bukkit.NamespacedKey.class, String.class);
         ctor.setAccessible(true);
@@ -460,39 +535,39 @@ final class SelfTestApi {
                         && VCustomInventory.menuType("CHEST", 9).equals("minecraft:generic_9x1")
                         && VCustomInventory.menuType("BARREL", 27).equals("minecraft:generic_9x3")
                         && VCustomInventory.menuType("ENDER_CHEST", 27).equals("minecraft:generic_9x3")
-                        && VCustomInventory.menuType("PLAYER", 41).equals("minecraft:generic_9x5")
+                        && VCustomInventory.menuType("PLAYER", 43).equals("minecraft:generic_9x4")
                         && VCustomInventory.menuType("HOPPER", 5).equals("minecraft:hopper")
                         && VCustomInventory.menuType("DROPPER", 9).equals("minecraft:generic_3x3")
                         && VCustomInventory.menuType("SHULKER_BOX", 27).equals("minecraft:shulker_box"),
                 "window type of plugin inventories");
         check(
-                WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.PICKUP, 0, 3)
+                MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_PICKUP, 0, 3)
                                 == org.bukkit.event.inventory.ClickType.LEFT
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.PICKUP, 1, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_PICKUP, 1, 3)
                                 == org.bukkit.event.inventory.ClickType.RIGHT
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.PICKUP, 0, -999)
-                                == org.bukkit.event.inventory.ClickType.WINDOW_BORDER_LEFT
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.QUICK_MOVE, 0, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_PICKUP, 0, -999)
+                                == org.bukkit.event.inventory.ClickType.LEFT
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_QUICK_MOVE, 0, 3)
                                 == org.bukkit.event.inventory.ClickType.SHIFT_LEFT
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.SWAP, 4, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_SWAP, 4, 3)
                                 == org.bukkit.event.inventory.ClickType.NUMBER_KEY
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.SWAP, 40, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_SWAP, 40, 3)
                                 == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.THROW, 1, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_THROW, 1, 3)
                                 == org.bukkit.event.inventory.ClickType.CONTROL_DROP
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.PICKUP_ALL, 0, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_PICKUP_ALL, 0, 3)
                                 == org.bukkit.event.inventory.ClickType.DOUBLE_CLICK
-                        && WorldEvents.clickType(org.openbukkit.abi.SoulEvents.click.CLONE, 2, 3)
+                        && MenuClicks.type(org.openbukkit.abi.SoulEvents.CLICK_CLONE, 2, 3)
                                 == org.bukkit.event.inventory.ClickType.MIDDLE,
                 "click types of menu clicks");
         check(
-                WorldEvents.action(org.bukkit.event.inventory.ClickType.LEFT, null, null, 3)
+                MenuClicks.action(org.openbukkit.abi.SoulEvents.CLICK_PICKUP, 0, 3, null, null)
                                 == org.bukkit.event.inventory.InventoryAction.NOTHING
-                        && WorldEvents.action(org.bukkit.event.inventory.ClickType.NUMBER_KEY, null, null, 3)
+                        && MenuClicks.action(org.openbukkit.abi.SoulEvents.CLICK_SWAP, 4, 3, null, null)
                                 == org.bukkit.event.inventory.InventoryAction.HOTBAR_SWAP
-                        && WorldEvents.action(org.bukkit.event.inventory.ClickType.SHIFT_LEFT, null, null, 3)
+                        && MenuClicks.action(org.openbukkit.abi.SoulEvents.CLICK_QUICK_MOVE, 0, 3, null, null)
                                 == org.bukkit.event.inventory.InventoryAction.NOTHING
-                        && WorldEvents.action(org.bukkit.event.inventory.ClickType.DOUBLE_CLICK, null, null, 3)
+                        && MenuClicks.action(org.openbukkit.abi.SoulEvents.CLICK_PICKUP_ALL, 0, 3, null, null)
                                 == org.bukkit.event.inventory.InventoryAction.COLLECT_TO_CURSOR,
                 "click actions of empty slots");
     }
@@ -570,7 +645,7 @@ final class SelfTestApi {
                 org.bukkit.inventory.AnvilInventory.class.isAssignableFrom(VMenuViews.AnvilSlots.class),
                 "anvil slots are an AnvilInventory");
         check(
-                Integer.valueOf(org.openbukkit.abi.SoulEvents.event.ANVIL_PREPARE)
+                Integer.valueOf(org.openbukkit.abi.SoulEvents.EVENT_ANVIL_PREPARE)
                         .equals(Events.KINDS.get("org/bukkit/event/inventory/PrepareAnvilEvent")),
                 "PrepareAnvilEvent comes from the anvil");
     }
@@ -644,10 +719,12 @@ final class SelfTestApi {
         check(furnaceView.getCookTime() == 0.5F, "detached machine data belongs to its view");
         var view = VInventoryView.create(viewer, (VInventory) owner.getInventory(), null);
         check(
-                view.countSlots() == 72
-                        && view.convertSlot(35) == 35
-                        && view.convertSlot(36) == 9
-                        && view.convertSlot(71) == 8,
+                view.countSlots() == 86
+                        && view.convertSlot(42) == 42
+                        && view.convertSlot(43) == 9
+                        && view.convertSlot(69) == 35
+                        && view.convertSlot(70) == 0
+                        && view.convertSlot(78) == 8,
                 "player menu row boundaries");
         var station = VMenuInventory.create(viewer, "minecraft:crafting");
         station.bound = new org.bukkit.Location(viewer.world, 1, 2, 3);
@@ -672,18 +749,13 @@ final class SelfTestApi {
                         && trades.title().equals(title)
                         && viewer.openView == null,
                 "merchant builder keeps the trader and does not claim it");
-        virtualStorage(viewer);
+        virtualStorage();
         VMenuInventory tradeSlots = (VMenuInventory) trades.top;
         tradeSlots.put(0, null);
         check(tradeSlots.slot(0) == null, "unopened trader payments are detached");
     }
 
-    private static void virtualStorage(VPlayer viewer) {
-        var owner = java.util.UUID.fromString("abcdef01-2345-6789-ffff-0123456789ab");
-        var deposit = VirtualStorage.Deposit.parse("2 5 abcdef0123456789ffff0123456789ab");
-        check(
-                deposit.slot() == 2 && deposit.amount() == 5 && deposit.owner().equals(owner),
-                "deposit preserves owner and slot");
+    private static void virtualStorage() {
         var key = new VirtualStorage.Block(2L, 3, 4, 5, 7);
         var inv = (VBlockInventory) ((org.bukkit.block.Furnace) VTileKinds.of(
                         null, 0, 0, 0, 0, new java.util.LinkedHashMap<>(java.util.Map.of("id", "minecraft:furnace"))))
@@ -695,12 +767,8 @@ final class SelfTestApi {
         var first = storage.reserve(key, inv);
         var next = storage.reserve(new VirtualStorage.Block(2L, 3, 4, 5, 8), inv);
         check(
-                first == storage.reserve(key, inv) && first != next && first.virtual && !inv.backing().virtual,
+                first == storage.reserve(key, inv) && first != next && inv.backing().block == null,
                 "a detached block shares empty storage only with its original aliases");
-        var view = (VInventoryView)
-                new VMenuTypes.Builder(new VMenuTypes.Type(org.bukkit.NamespacedKey.minecraft("generic_9x3")))
-                        .build(viewer);
-        check(view.top instanceof VCustomInventory c && c.virtual, "builder retains virtual storage across viewers");
         savedReturns();
     }
 
@@ -709,7 +777,7 @@ final class SelfTestApi {
             var folder = java.nio.file.Files.createTempDirectory("menu-return");
             var delivered = new java.util.ArrayList<String>();
             String item = "{id:'minecraft:emerald',count:5}";
-            VirtualStorage.save(folder, item);
+            java.nio.file.Files.writeString(folder.resolve("deposit-1.tmp.pending"), item);
             VirtualStorage.deliver(folder, (id, stack) -> false);
             var receipts = new java.util.HashSet<UUID>();
             try {
@@ -934,8 +1002,16 @@ final class SelfTestApi {
                         && host.getHostString().equals("play.example")
                         && host.getPort() == 25566
                         && ServerPing.virtualHost("") == null
-                        && ServerPing.virtualHost("nohost") == null,
+                        && ServerPing.virtualHost("nohost") == null
+                        && ServerPing.virtualHost("mc.example.:25565")
+                                .getHostString()
+                                .equals("mc.example"),
                 "ping virtual host from host:port");
+        // As Paper: the query clients since 26.4 append stays, the dot before it too.
+        var typed = ServerPing.virtualHost("mc.example.?_o=play.example%3A25565:25566");
+        check(
+                typed.getHostString().equals("mc.example.?_o=play.example%3A25565") && typed.getPort() == 25566,
+                "virtual host keeps the client's query");
         check(
                 !java.lang.reflect.Modifier.isAbstract(VPlayerDisplay.class
                                 .getMethod(
@@ -1063,6 +1139,21 @@ final class SelfTestApi {
         check(
                 blue.removeEntry("Alex") && !blue.removeEntry("Alex") && board.getEntryTeam("Alex") == null,
                 "team entry removal");
+        var unnamed = board.registerNewTeam("");
+        var spaced = board.registerNewTeam("a b");
+        unnamed.addEntry("");
+        check(
+                board.getTeam("") == unnamed
+                        && board.getEntryTeam("") == unnamed
+                        && "a b".equals(spaced.getName())
+                        && board.registerNewObjective(
+                                        "",
+                                        org.bukkit.scoreboard.Criteria.DUMMY,
+                                        net.kyori.adventure.text.Component.text("x"))
+                                == board.getObjective("")
+                        && unnamed.removeEntry("")
+                        && !unnamed.removeEntry(""),
+                "empty and spaced team names, an empty objective name and an empty entry, as on Paper");
         ClientPackets.Buf b = new ClientPackets.Buf().component(net.kyori.adventure.text.Component.text("a"));
         check(java.util.Arrays.equals(b.out.toByteArray(), new byte[] {8, 0, 1, 'a'}), "plain text as an NBT string");
         b = new ClientPackets.Buf()
@@ -1138,7 +1229,11 @@ final class SelfTestApi {
                 (proxy, method, args) -> method.getName().equals("getWorld")
                         ? world
                         : java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args));
-        check(!player.breakBlock(VBlock.withState(world, 0, 64, 0, 1)), "a deferred dig is not a successful break");
+        check(
+                "BlockBreakEvent may only be triggered synchronously."
+                        .equals(SelfTestRefusals.offMain(() -> SelfTestRefusals.refusal(
+                                () -> player.breakBlock(VBlock.withState(world, 0, 64, 0, 1))))),
+                "Player.breakBlock off the main thread refused by its synchronous event, as on Paper");
         check(NativeAccess.state(world, 30000000, 64, 0) < 0, "outside world bounds");
         var sign = VTileKinds.of(
                 world,

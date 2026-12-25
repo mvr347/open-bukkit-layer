@@ -159,12 +159,7 @@ final class RegistryBuilders {
 
         /** A sound event field: an id, or an inline {@code sound_id}/{@code range}. */
         RegistryHolder<Sound, SoundEventRegistryEntry> sound(String field) {
-            JsonElement e = json.get(field);
-            if (e instanceof JsonPrimitive p) {
-                TypedKey<Sound> k = TypedKey.create(RegistryKey.SOUND_EVENT, Key.key(p.getAsString()));
-                return (RegistryHolder.Reference<Sound, SoundEventRegistryEntry>) () -> k;
-            }
-            return null;
+            return org.openbukkit.registry.SoundHolders.holder(json.get(field));
         }
 
         void sound(String field, TypedKey<Sound> key) {
@@ -202,11 +197,7 @@ final class RegistryBuilders {
         }
 
         void sound(String field, RegistryHolder<Sound, SoundEventRegistryEntry> holder) {
-            if (holder instanceof RegistryHolder.Reference<Sound, SoundEventRegistryEntry> r) {
-                sound(field, r.key());
-            } else {
-                throw new IllegalArgumentException("Unsupported sound event holder: " + holder);
-            }
+            json.add(field, org.openbukkit.registry.SoundHolders.json(holder));
         }
     }
 

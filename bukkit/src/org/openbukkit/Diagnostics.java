@@ -55,7 +55,11 @@ final class Diagnostics {
             case "bench" -> server().scheduler.runTask(null, () -> report(sender, bench()));
             case "mem" -> report(sender, memory());
             case "gc" -> gc(sender, args.length > 1 ? Integer.parseInt(args[1]) : 30);
-            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds>");
+            case "perf" -> report(sender, PerfMonitor.diagnosticsSnapshot());
+            case "lag" -> report(sender, PerfMonitor.lagReport());
+            case "ffi" -> report(sender, PerfMonitor.ffiReport());
+            case "report" -> report(sender, PerfMonitor.reportNow());
+            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf | lag | ffi | report");
         }
         return true;
     }
@@ -68,7 +72,7 @@ final class Diagnostics {
         for (String line : lines) {
             sender.sendMessage(line);
             if (sender != server().console) {
-                Native.log(SoulCore.log_level.INFO, line);
+                Native.log(SoulCore.LOG_LEVEL_INFO, line);
             }
         }
     }
@@ -197,21 +201,12 @@ final class Diagnostics {
             int status = SoulBlocks.get(Ctx.current(), handle, pos, id);
             out.add("blocks.get status " + status + " (0 = loaded, 3 = not loaded)");
             out.add(String.format(
-                    "host blocks.get, critical: %.1f ns",
+                    "host blocks.get: %.1f ns",
                     measure(
                             5_000_000,
                             n -> timed(n, k -> {
                                 for (long i = 0; i < k; i++) {
                                     SoulBlocks.get(Ctx.current(), handle, pos, id);
-                                }
-                            }))));
-            out.add(String.format(
-                    "host blocks.get, with thread transition: %.1f ns",
-                    measure(
-                            5_000_000,
-                            n -> timed(n, k -> {
-                                for (long i = 0; i < k; i++) {
-                                    SoulBlocks.get_transition(Ctx.current(), handle, pos, id);
                                 }
                             }))));
             out.add(String.format(
@@ -227,7 +222,7 @@ final class Diagnostics {
                             }))));
         } catch (Throwable t) {
             out.add("bench failed: " + t);
-            Native.log(SoulCore.log_level.ERROR, Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, Native.trace(t));
         }
         return out;
     }
@@ -291,7 +286,7 @@ final class Diagnostics {
                     }
                     ticker.cancel();
                     Native.log(
-                            SoulCore.log_level.INFO,
+                            SoulCore.LOG_LEVEL_INFO,
                             "gc stress done: " + (gcCount() - count) + " collections, " + (gcTime() - before)
                                     + " ms total pause");
                 },

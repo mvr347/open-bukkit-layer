@@ -79,12 +79,20 @@ public final class InternalsPlugin extends JavaPlugin implements Listener {
     private boolean cancel;
     private String seen = "none";
     private Workstations workstations;
+    private Goods goods;
+    private final LoginChannels logins = new LoginChannels();
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        // Only where a scenario asks for it: the handler has the bots' packets tapped.
+        if (new java.io.File(getDataFolder(), "login-channels").exists()) {
+            getServer().getPluginManager().registerEvents(logins, this);
+        }
         workstations = new Workstations(getLogger());
         getServer().getPluginManager().registerEvents(workstations, this);
+        goods = new Goods(getLogger());
+        getServer().getPluginManager().registerEvents(goods, this);
         if (getServer().getPluginManager().getPlugin("CommandAPI") != null) {
             try {
                 commandApi();
@@ -125,7 +133,13 @@ public final class InternalsPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-    public void click(org.bukkit.event.inventory.InventoryClickEvent e) {
+    public void click(org.bukkit.event.inventory.InventoryClickEvent e) throws ReflectiveOperationException {
+        if (opensOnClick) {
+            opensOnClick = false;
+            e.setCancelled(true);
+            openContainer((Player) e.getWhoClicked());
+            return;
+        }
         if (container != null && e.getInventory() == container) {
             clicks.add("click " + e.getRawSlot() + " " + e.getClick() + " own inventory "
                     + (e.getView().getTopInventory() == container) + " current "
@@ -265,17 +279,36 @@ public final class InternalsPlugin extends JavaPlugin implements Listener {
                 case "lower" -> lowerRanked();
                 case "schedulers" -> schedulers(player);
                 case "names" -> names();
+                case "metatexts" -> metaTexts();
+                case "hidden" -> hiddenContainer(player);
+                case "hidden_after" -> hiddenAfter(player);
                 case "container" -> openContainer(player);
                 case "container_after" -> containerAfter(player);
+                case "carried" -> carried(player, args.length > 2);
+                case "carried_after" -> carriedAfter(player);
                 case "merchant" -> merchant();
                 case "workstation" -> workstations.workstation(player);
                 case "workstation_after" -> workstations.after(player);
+                case "goods" ->
+                    goods.open(
+                            player,
+                            (net.minecraft.server.level.ServerPlayer) handle(player),
+                            args.length > 2 ? args[2] : "");
+                case "goods_click" ->
+                    goods.clicked(
+                            (net.minecraft.server.level.ServerPlayer) handle(player),
+                            args[args.length - 2],
+                            args[args.length - 1]);
+                case "goods_after" -> goods.after(player);
+                case "own_inventory" ->
+                    goods.ownInventory(player, (net.minecraft.server.level.ServerPlayer) handle(player));
                 case "stations" ->
                     workstations.stations(player, (net.minecraft.server.level.ServerPlayer) handle(player));
                 case "placing" -> placing(world, level, player);
                 case "pets" -> Pets.run(getLogger(), world, level);
                 case "keepalive" -> KeepAlives.run(getLogger(), level);
                 case "refresh" -> refresh(world, player);
+                case "logins" -> logins.report(getLogger());
                 default -> {
                     return false;
                 }
@@ -858,6 +891,101 @@ public final class InternalsPlugin extends JavaPlugin implements Listener {
                         + menu.getSlot(0).getItem().getCount() + " "
                         + BuiltInRegistries.ITEM.getKey(
                                 menu.getSlot(0).getItem().getItem()));
+    }
+
+    /**
+     * A menu a plugin assigns without telling the client (TPort's packet finds no method to send with): it
+     * is the open inventory all the same. The stack the cursor held is neither lost nor doubled.
+     */
+    private void hiddenContainer(Player player) throws ReflectiveOperationException {
+        container = Bukkit.createInventory(null, 9);
+        container.setItem(0, new org.bukkit.inventory.ItemStack(org.bukkit.Material.EMERALD, 3));
+        var who = (net.minecraft.server.level.ServerPlayer) handle(player);
+        who.getInventory();
+        player.setItemOnCursor(new org.bukkit.inventory.ItemStack(org.bukkit.Material.GOLD_INGOT, 5));
+        Bukkit.getScheduler()
+                .runTaskLater(
+                        this,
+                        () -> {
+                            var menu = new CraftContainer(container, who, 77);
+                            who.containerMenu = menu;
+                            try {
+                                net.minecraft.server.level.ServerPlayer.class
+                                        .getMethod(
+                                                "initMenu", net.minecraft.world.inventory.AbstractContainerMenu.class)
+                                        .invoke(who, menu);
+                            } catch (ReflectiveOperationException e) {
+                                throw new IllegalStateException(e);
+                            }
+                            getLogger()
+                                    .info("hidden: open "
+                                            + (player.getOpenInventory().getTopInventory() == container));
+                        },
+                        5);
+    }
+
+    private void hiddenAfter(Player player) {
+        var cursor = player.getItemOnCursor();
+        getLogger()
+                .info("hidden after: open "
+                        + (player.getOpenInventory().getTopInventory() == container) + ", gold "
+                        + (player.getInventory().all(org.bukkit.Material.GOLD_INGOT).values().stream()
+                                        .mapToInt(org.bukkit.inventory.ItemStack::getAmount)
+                                        .sum()
+                                + (cursor.getType() == org.bukkit.Material.GOLD_INGOT ? cursor.getAmount() : 0)));
+        player.setItemOnCursor(null);
+        player.getInventory().remove(org.bukkit.Material.GOLD_INGOT);
+    }
+
+    /** An item's name and lore set through CraftMetaItem's fields, as triumph-gui and TPort do. */
+    private void metaTexts() throws ReflectiveOperationException {
+        Class<?> type = Class.forName("org.bukkit.craftbukkit.inventory.CraftMetaItem");
+        var name = type.getDeclaredField("displayName");
+        var lore = type.getDeclaredField("lore");
+        name.setAccessible(true);
+        lore.setAccessible(true);
+        var stack = new org.bukkit.inventory.ItemStack(org.bukkit.Material.PAPER);
+        var meta = stack.getItemMeta();
+        name.set(meta, org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON("{\"text\":\"Named\",\"color\":\"red\"}"));
+        lore.set(
+                meta,
+                new java.util.ArrayList<>(java.util.List.of(org.bukkit.craftbukkit.util.CraftChatMessage.fromJSON(
+                        "{\"translate\":\"block.minecraft.stone\"}"))));
+        stack.setItemMeta(meta);
+        var read = stack.getItemMeta();
+        getLogger()
+                .info("metatexts: " + name.getType().getName() + ", " + read.displayName() + ", " + read.lore() + ", "
+                        + ((net.minecraft.network.chat.Component) name.get(read)).getString() + ", "
+                        + ((java.util.List<?>) lore.get(read)).size());
+    }
+
+    private boolean opensOnClick;
+
+    /** A plugin's menu opens over the own inventory while its cursor holds a stack, at once or in the next click's event. */
+    private void carried(Player player, boolean inEvent) throws ReflectiveOperationException {
+        player.getInventory().clear();
+        for (var item : player.getWorld().getEntitiesByClass(org.bukkit.entity.Item.class)) {
+            item.remove();
+        }
+        player.setItemOnCursor(new org.bukkit.inventory.ItemStack(org.bukkit.Material.GOLD_INGOT, 5));
+        opensOnClick = inEvent;
+        if (!inEvent) {
+            openContainer(player);
+        }
+    }
+
+    /** The gold the player has: the inventory, the cursor and what lies on the ground. */
+    private void carriedAfter(Player player) {
+        int gold = java.util.stream.Stream.concat(
+                        java.util.stream.Stream.concat(
+                                java.util.Arrays.stream(player.getInventory().getContents()),
+                                java.util.stream.Stream.of(player.getItemOnCursor())),
+                        player.getWorld().getEntitiesByClass(org.bukkit.entity.Item.class).stream()
+                                .map(org.bukkit.entity.Item::getItemStack))
+                .filter(i -> i != null && i.getType() == org.bukkit.Material.GOLD_INGOT)
+                .mapToInt(org.bukkit.inventory.ItemStack::getAmount)
+                .sum();
+        getLogger().info("carried after: gold " + gold);
     }
 
     /** What the container and the player hold after the client's clicks, and what the listeners saw. */

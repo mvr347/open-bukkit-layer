@@ -108,7 +108,7 @@ public abstract class VChunkSnapshot implements ChunkSnapshot {
                 WorldApi.section(sec, minSection + i, palette[i], index[i], biome[i]);
             }
             MemorySegment req = arena.allocate(SoulChunks.ChunkData.SIZE, 8);
-            WorldApi.chunkData(req, x, z, load ? SoulChunks.batch_flag.LOAD : 0);
+            WorldApi.chunkData(req, x, z, load ? SoulChunks.BATCH_FLAG_LOAD : 0);
             WorldApi.items(req, SoulChunks.ChunkData.sections, sections, count);
             Native.scratch();
             Ctx.check(WorldApi.read(world.id, req), "Chunk.getChunkSnapshot");
@@ -182,7 +182,7 @@ public abstract class VChunkSnapshot implements ChunkSnapshot {
     private static final byte[][] UNIFORM = new byte[256][];
 
     /** The sky and block light of the loaded chunk, per section; null when the server gives none. */
-    private static byte[][][] light(VWorld world, int x, int z, int count) {
+    static byte[][][] light(VWorld world, int x, int z, int count) {
         MemorySegment sink = Native.sink(Native.scratch());
         int status;
         try {
@@ -190,7 +190,7 @@ public abstract class VChunkSnapshot implements ChunkSnapshot {
         } catch (UnsupportedOperationException e) {
             return null;
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             return null;
         }
         byte[] all = Native.sunkBytes();
@@ -398,9 +398,13 @@ public abstract class VChunkSnapshot implements ChunkSnapshot {
         if (world == null) {
             throw new IllegalStateException("The world " + worldName + " is not loaded");
         }
-        return temperatures.computeIfAbsent(
-                ((y - (minSection << 4)) << 8) | (bz << 4) | bx,
-                k -> world.getBlockAt((x << 4) + bx, y, (z << 4) + bz).getTemperature());
+        int at = ((y - (minSection << 4)) << 8) | (bz << 4) | bx;
+        Double known = temperatures.get(at);
+        if (known != null) return known;
+        // Not in computeIfAbsent: it holds a lock of the map while the world answers.
+        double now = world.getBlockAt((x << 4) + bx, y, (z << 4) + bz).getTemperature();
+        temperatures.put(at, now);
+        return now;
     }
 
     @Override

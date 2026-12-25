@@ -59,6 +59,8 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
     final Map<String, Layer.Candidate> found = new LinkedHashMap<>();
     /** The manager plugins see. */
     final SimplePluginManager spm;
+    /** The plugins whose enabling was tried, whether it worked or not. */
+    private final Set<Plugin> enableTried = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     protected VPluginManager(SimplePluginManager spm) {
         this.spm = spm;
@@ -106,15 +108,35 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         return loadPlugins(files.toArray(File[]::new));
     }
 
+    /**
+     * One load at a time. Not the manager's own lock, which every lookup of a plugin takes: a
+     * plugin loaded on a thread of its own may wait for a world, whose listeners look plugins up.
+     */
+    private final Object loads = new Object();
+
     @Override
-    public synchronized Plugin[] loadPlugins(File[] files) {
-        return RuntimeLoads.load(List.of(files)).toArray(Plugin[]::new);
+    public Plugin[] loadPlugins(File[] files) {
+        synchronized (loads) {
+            return RuntimeLoads.load(List.of(files)).toArray(Plugin[]::new);
+        }
     }
 
     @Override
-    public synchronized Plugin loadPlugin(File file)
+    public Plugin loadPlugin(File file)
             throws org.bukkit.plugin.InvalidPluginException, org.bukkit.plugin.UnknownDependencyException {
-        return RuntimeLoads.loadOne(file);
+        synchronized (loads) {
+            return RuntimeLoads.loadOne(file);
+        }
+    }
+
+    /** Lists a created plugin. */
+    synchronized void loaded(Plugin plugin) {
+        instances.loadPlugin(plugin);
+    }
+
+    /** Takes a plugin out of the list. */
+    synchronized void forget(Plugin plugin) {
+        instances.forget(plugin);
     }
 
     @Override
@@ -154,24 +176,39 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         if (plugin.isEnabled() || !(plugin instanceof JavaPlugin java)) {
             return;
         }
+        enableTried.add(plugin);
+        if (java.getClass().getClassLoader() instanceof VPluginClassLoader loader && loader.worldEditAdapter != null) {
+            System.setProperty("worldedit.bukkit.adapter", loader.worldEditAdapter);
+        }
         try {
             plugin.getLogger().info("Enabling " + plugin.getPluginMeta().getDisplayName());
             SET_ENABLED.invoke(java, true);
             if (plugin.isEnabled()) {
+                NativeServices.bridge(plugin, true);
                 callEvent(new org.bukkit.event.server.PluginEnableEvent(plugin));
+                PacketTranslations.check();
             }
         } catch (java.lang.reflect.InvocationTargetException e) {
             Native.log(
-                    SoulCore.log_level.ERROR, "Error enabling " + plugin.getName() + ": " + Native.trace(e.getCause()));
+                    SoulCore.LOG_LEVEL_ERROR, "Error enabling " + plugin.getName() + ": " + Native.trace(e.getCause()));
             failedEnable(plugin);
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Error enabling " + plugin.getName() + ": " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Error enabling " + plugin.getName() + ": " + Native.trace(t));
             failedEnable(plugin);
         }
         reportHosted();
         if (!Commands.register()) {
             Commands.updateAll();
         }
+    }
+
+    /**
+     * Whether enabling the plugin was tried: the layer's own paths that enable a plugin early (a
+     * world's generator before the start enabled its plugin) never enable one a second time, as
+     * Paper enables each plugin once.
+     */
+    boolean enableTried(Plugin plugin) {
+        return enableTried.contains(plugin);
     }
 
     /**
@@ -187,7 +224,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
     /** Paper's message for a plugin whose {@code onDisable} threw, with the trace below it. */
     private static void disableFailed(Plugin plugin, Throwable t) {
         Native.log(
-                SoulCore.log_level.ERROR,
+                SoulCore.LOG_LEVEL_ERROR,
                 "Error occurred while disabling " + plugin.getDescription().getFullName() + "\n" + Native.trace(t));
     }
 
@@ -197,6 +234,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             return;
         }
         plugin.getLogger().info("Disabling " + plugin.getPluginMeta().getDisplayName());
+        NativeServices.bridge(plugin, false);
         try {
             SET_ENABLED.invoke(java, false);
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -208,7 +246,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             callEvent(new org.bukkit.event.server.PluginDisableEvent(plugin));
         } catch (Throwable t) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "Error passing PluginDisableEvent of " + plugin.getName() + ": " + Native.trace(t));
         }
         Layer.server.scheduler.cancelTasks(plugin);
@@ -217,6 +255,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         HandlerList.unregisterAll(plugin);
         Layer.server.messenger.unregisterIncomingPluginChannel(plugin);
         Layer.server.messenger.unregisterOutgoingPluginChannel(plugin);
+        PluginCalls.closed(plugin);
         reportHosted();
         Commands.updateAll();
     }
@@ -244,7 +283,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
                 }
             }
         }
-        int count = Math.min(list.size(), SoulHosting.hosting_limits.MAX_HOSTED_PLUGINS);
+        int count = Math.min(list.size(), SoulHosting.HOSTING_LIMITS_MAX_HOSTED_PLUGINS);
         Native.Scratch s = Native.scratch();
         MemorySegment records = s.alloc(Math.max(1, count) * SoulHosting.HostedPlugin.SIZE);
         for (int i = 0; i < count; i++) {
@@ -262,8 +301,8 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             hostedStr(s, r, SoulHosting.HostedPlugin.website, meta.getWebsite(), 256);
         }
         int status = SoulHosting.set_hosted(Native.plugin, s.items(records, count));
-        if (status != SoulCore.status.OK) {
-            Native.log(SoulCore.log_level.WARN, "The server refused the plugin list (status " + status + ")");
+        if (status != SoulCore.STATUS_OK) {
+            Native.log(SoulCore.LOG_LEVEL_WARN, "The server refused the plugin list (status " + status + ")");
         }
     }
 
@@ -336,6 +375,16 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             throw new org.bukkit.plugin.IllegalPluginAccessException(
                     "Plugin attempted to register " + listener + " while not enabled");
         }
+        createRegisteredListeners(listener, plugin).forEach((type, listeners) -> {
+            handlers(type).registerAll(listeners);
+            Events.listened(type);
+        });
+    }
+
+    /** The handlers of a listener by their event, not registered yet ({@code PluginLoader.createRegisteredListeners}). */
+    static Map<Class<? extends Event>, Set<RegisteredListener>> createRegisteredListeners(
+            Listener listener, Plugin plugin) {
+        Map<Class<? extends Event>, Set<RegisteredListener>> out = new HashMap<>();
         Set<Method> methods = new HashSet<>(List.of(listener.getClass().getMethods()));
         methods.addAll(List.of(listener.getClass().getDeclaredMethods()));
         for (Method m : methods) {
@@ -350,11 +399,11 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             Class<? extends Event> type = m.getParameterTypes()[0].asSubclass(Event.class);
             m.setAccessible(true);
             EventExecutor executor = EventExecutor.create(m, type);
-            handlers(type)
-                    .register(new RegisteredListener(
+            out.computeIfAbsent(type, t -> new java.util.LinkedHashSet<>())
+                    .add(new RegisteredListener(
                             listener, executor, handler.priority(), plugin, handler.ignoreCancelled()));
-            Events.listened(type);
         }
+        return out;
     }
 
     @Override
@@ -410,18 +459,63 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         }
     };
 
+    /** As Paper: a synchronous event only on the main thread (or while the server stops), an asynchronous one only off it. */
     @Override
     public void callEvent(Event event) {
+        if (event.isAsynchronous()) {
+            if (!Ctx.offMain()) {
+                throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
+            }
+        } else if (!Layer.server.isStopping()) {
+            PaperRefusals.syncEvent(event.getEventName());
+        }
+        fire(event);
+    }
+
+    /** Calls the listeners of an event the server fires, on the thread it fires it on. */
+    void fire(Event event) {
         call(event, null);
+    }
+
+    /**
+     * The callback whose code runs the listeners of an asynchronous event on this thread (Paper
+     * runs them off the main thread): its context's address, 0 outside a callback. A callback
+     * nested in them (an event of another world that this thread runs for it) is not asynchronous.
+     */
+    private static final ThreadLocal<Long> ASYNC_EVENT = new ThreadLocal<>();
+
+    static boolean inAsyncEvent() {
+        Long frame = ASYNC_EVENT.get();
+        return frame != null && frame == frame();
+    }
+
+    /** The callback this thread runs, as {@link #ASYNC_EVENT} names it. */
+    private static long frame() {
+        return Ctx.callback().address();
     }
 
     /** Calls the listeners of one priority ({@code null}: all) of an event. */
     void call(Event event, EventPriority only) {
-        for (RegisteredListener listener : event.getHandlers().getRegisteredListeners()) {
-            if (only != null && listener.getPriority() != only) {
-                continue;
+        boolean async = event.isAsynchronous() && !inAsyncEvent();
+        Long outer = async ? ASYNC_EVENT.get() : null;
+        if (async) {
+            ASYNC_EVENT.set(frame());
+        }
+        try {
+            for (RegisteredListener listener : event.getHandlers().getRegisteredListeners()) {
+                if (only != null && listener.getPriority() != only) {
+                    continue;
+                }
+                callListener(event, listener);
             }
-            callListener(event, listener);
+        } finally {
+            if (async) {
+                if (outer == null) {
+                    ASYNC_EVENT.remove();
+                } else {
+                    ASYNC_EVENT.set(outer);
+                }
+            }
         }
     }
 
@@ -430,15 +524,25 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         if (!listener.getPlugin().isEnabled()) {
             return;
         }
+        long start = System.nanoTime();
         try {
             listener.callEvent(event);
         } catch (Throwable t) {
             CompatCheck.recordError(listener.getPlugin().getName(), event.getEventName(), t);
             RepeatedErrors.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "Could not pass event " + event.getEventName() + " to "
                             + listener.getPlugin().getPluginMeta().getDisplayName(),
                     t);
+        } finally {
+            long tookMs = (System.nanoTime() - start) / 1_000_000;
+            if (tookMs >= PerfMonitor.SLOW_EVENT_MS) {
+                PerfMonitor.recordEvent(
+                        listener.getPlugin().getName(),
+                        event.getEventName(),
+                        listener.getListener().getClass().getName(),
+                        tookMs);
+            }
         }
     }
 

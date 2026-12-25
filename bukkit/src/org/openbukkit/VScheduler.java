@@ -29,45 +29,23 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
     private static final AtomicInteger IDS = new AtomicInteger();
     static final Map<Integer, Task> TASKS = new ConcurrentHashMap<>();
     private final ExecutorService async = Executors.newCachedThreadPool(AsyncThread::new);
+    /**
+     * Players whose join event runs (from the server making them known to the plugins until its
+     * last listener): when it began. Paper starts async tasks at the start of a tick and lets
+     * players join later in it, after the worlds, so a timer's run never sees a player before
+     * the join listeners ran (GrimAC reads its permissions in its async tick once it finds the
+     * player). Soulshale lets them join right after the plugins' tasks: a timer's next run
+     * waits until those listeners ran.
+     */
+    private static final Map<java.util.UUID, Long> JOINING = new ConcurrentHashMap<>();
+    /** At most this long a run waits for a join (one whose end got lost does not hold it longer). */
+    private static final long JOIN_WAIT_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
 
-    /** A thread of the layer's async tasks: it may wait for a world's owner ({@link #onWorldAndWait}). */
+    /** A thread of the layer's async tasks. */
     static final class AsyncThread extends Thread {
         AsyncThread(Runnable r) {
             super(r, "Open Bukkit Layer async");
             setDaemon(true);
-        }
-    }
-
-    /**
-     * Runs {@code body} on a world's owner in its next tick and waits for its result: reads that
-     * Paper allows from async tasks (an entity's persistent data). Only from an {@link AsyncThread}.
-     */
-    <T> T onWorldAndWait(int world, java.util.function.Supplier<T> body) {
-        java.util.concurrent.CompletableFuture<T> result = new java.util.concurrent.CompletableFuture<>();
-        var claimed = new java.util.concurrent.atomic.AtomicBoolean();
-        onWorld(world, () -> {
-            if (!claimed.compareAndSet(false, true)) return;
-            try {
-                result.complete(body.get());
-            } catch (RuntimeException | Error e) {
-                result.completeExceptionally(e);
-            }
-        });
-        try {
-            return result.get(10, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (java.util.concurrent.TimeoutException | InterruptedException e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            if (claimed.compareAndSet(false, true)) {
-                throw new IllegalStateException("World call cancelled before execution", e);
-            }
-            // Once the owner has started, only its actual result can settle a write.
-        } catch (java.util.concurrent.ExecutionException e) {
-            throw Native.rethrow(e.getCause());
-        }
-        try {
-            return result.join();
-        } catch (java.util.concurrent.CompletionException e) {
-            throw Native.rethrow(e.getCause());
         }
     }
 
@@ -97,7 +75,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
             } catch (Throwable t) {
                 CompatCheck.recordError(plugin == null ? "openbukkit" : plugin.getName(), "SyncTask#" + id, t);
                 RepeatedErrors.log(
-                        SoulCore.log_level.WARN,
+                        SoulCore.LOG_LEVEL_WARN,
                         "Task #" + id + " of " + (plugin == null ? "the layer" : plugin.getName()) + " threw",
                         t);
             } finally {
@@ -136,11 +114,12 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
     }
 
     /**
-     * Synchronous tasks of at least {@link #SLOW_MS} per plugin: the first is logged at once with
-     * its class, the further ones within {@link #WINDOW_MS} as one line when that ends (#763).
+     * Synchronous tasks of at least {@link #SLOW_MS} per plugin, at debug level (Paper reports
+     * overload only as "Can't keep up!"): the first at once with its class, the further ones within
+     * {@link #WINDOW_MS} as one line when that ends.
      */
     static final class SlowTasks {
-        static final long SLOW_MS = 500;
+        static final long SLOW_MS = 50;
         static final long WINDOW_MS = 30_000;
         private static final Map<String, SlowTasks> SEEN = new java.util.HashMap<>();
         private final long since = System.currentTimeMillis();
@@ -162,7 +141,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                 if (seen == null) {
                     SEEN.put(plugin, new SlowTasks());
                     Native.log(
-                            SoulCore.log_level.WARN,
+                            SoulCore.LOG_LEVEL_DEBUG,
                             "Task of " + plugin + " (" + name(task) + ") ran " + took
                                     + " ms on the server thread; further slow ones within " + WINDOW_MS / 1000
                                     + " s are counted");
@@ -186,7 +165,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
                     boolean ended = all || now - seen.since >= WINDOW_MS;
                     if (ended && seen.count > 0) {
                         Native.log(
-                                SoulCore.log_level.WARN,
+                                SoulCore.LOG_LEVEL_DEBUG,
                                 seen.count + " more slow tasks of " + e.getKey() + " in "
                                         + (now - seen.since) / 1000 + " s: " + seen.total + " ms in total, the longest "
                                         + seen.longest + " ms (" + seen.longestTask + ")");
@@ -207,32 +186,31 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
     private static int run(MemorySegment user, MemorySegment ctx) {
         Task task = TASKS.get((int) user.address());
         if (task == null || task.cancelled) {
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         }
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
         long start = System.nanoTime();
         try {
             task.invoke();
         } finally {
-            long took = (System.nanoTime() - start) / 1_000_000;
+            long tookNs = System.nanoTime() - start;
+            long took = tookNs / 1_000_000;
+            String pluginName = task.plugin != null ? task.plugin.getName() : "openbukkit";
+            String taskName = SlowTasks.name(task);
+            PerfMonitor.recordExclusiveTask(pluginName, taskName, tookNs);
+            PerfMonitor.recordTask(pluginName, taskName, took, true);
             // The server names only the layer: which plugin's task it was. The layer's own tasks
             // (commands, conversations, chunk callbacks) run what Paper runs inline, unannounced.
             if (task.plugin != null) {
                 SlowTasks.note(task, took);
-            } else if (took >= SlowTasks.SLOW_MS) {
-                Native.log(
-                        SoulCore.log_level.WARN,
-                        "Slow layer task #" + task.id + " (" + SlowTasks.name(task) + ") took " + took + " ms");
             }
             Ctx.set(previous);
-            Native.epoch++;
             if (!task.repeating) {
                 TASKS.remove(task.id);
             }
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /** Cancels every task and ends the async threads (the layer is unloaded). */
@@ -249,6 +227,14 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
         sync(null, body, 0, 0, GLOBAL);
     }
 
+    /**
+     * Runs {@code body} once as soon as the server is between ticks (after this tick's console
+     * commands, before the next tick's tasks); in the next tick on a server without that.
+     */
+    void betweenTicks(Runnable body) {
+        sync(null, body, 0, 0, GLOBAL, SoulScheduler.hostMinor() >= 1 ? SoulScheduler.TASK_FLAG_BETWEEN_TICKS : 0);
+    }
+
     /** Runs {@code body} in the next tick of a world, on its owner. */
     void onWorld(int world, Runnable body) {
         sync(null, body, 0, 0, world);
@@ -259,6 +245,10 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
     }
 
     Task sync(Plugin plugin, Runnable body, long delay, long period, int world) {
+        return sync(plugin, body, delay, period, world, 0);
+    }
+
+    private Task sync(Plugin plugin, Runnable body, long delay, long period, int world, int flags) {
         Task task = new Task(plugin, body, true, period > 0);
         TASKS.put(task.id, task);
         var s = Native.scratch();
@@ -268,7 +258,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
         spec.set(
                 JAVA_INT,
                 SoulScheduler.TaskSpec.owner + SoulCore.Owner.kind,
-                world == GLOBAL ? SoulCore.owner.EXCLUSIVE : SoulCore.owner.WORLD);
+                world == GLOBAL ? SoulCore.OWNER_EXCLUSIVE : SoulCore.OWNER_WORLD);
         if (world != GLOBAL) {
             long handle = Api.handle(world);
             spec.set(JAVA_INT, SoulScheduler.TaskSpec.owner + SoulCore.Owner.world + SoulCore.WorldHandle.index, (int)
@@ -282,10 +272,47 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
         spec.set(JAVA_LONG, SoulScheduler.TaskSpec.period_ticks, Math.max(period, 0));
         spec.set(ADDRESS, SoulScheduler.TaskSpec.run, RUN);
         spec.set(ADDRESS, SoulScheduler.TaskSpec.user, MemorySegment.ofAddress(task.id));
+        spec.set(JAVA_INT, SoulScheduler.TaskSpec.flags, flags);
         MemorySegment out = s.alloc(8);
         Ctx.check(SoulScheduler.schedule(Native.plugin, spec, out), "schedule");
         task.nativeId = out.get(JAVA_LONG, 0);
         return task;
+    }
+
+    /** A player's join event begins (before the plugins know the player). */
+    static void joinBegins(java.util.UUID player) {
+        JOINING.put(player, System.nanoTime());
+    }
+
+    /** A player's join event ended: the async runs it held start. */
+    static void joinEnded(java.util.UUID player) {
+        if (JOINING.remove(player) != null) {
+            synchronized (JOINING) {
+                JOINING.notifyAll();
+            }
+        }
+    }
+
+    /** Waits while a join event runs (at most {@link #JOIN_WAIT_NANOS} after it began). */
+    static void awaitJoins() throws InterruptedException {
+        if (JOINING.isEmpty()) {
+            return;
+        }
+        long start = System.nanoTime();
+        JOINING.values().removeIf(since -> start - since > JOIN_WAIT_NANOS);
+        synchronized (JOINING) {
+            while (true) {
+                long now = System.nanoTime();
+                long wait = 0;
+                for (long since : JOINING.values()) {
+                    wait = Math.max(wait, since + JOIN_WAIT_NANOS - now);
+                }
+                if (wait <= 0) {
+                    return;
+                }
+                java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(JOINING, wait);
+            }
+        }
     }
 
     Task async(Plugin plugin, Runnable body, long delay, long period) {
@@ -294,21 +321,25 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
         async.execute(() -> {
             try {
                 Thread.sleep(delay * 50);
+                boolean waited = delay > 0;
                 do {
+                    if (waited) {
+                        // Only runs that waited for their tick: one asked for now starts now (a
+                        // join listener may wait for it).
+                        awaitJoins();
+                    }
+                    waited = true;
                     if (task.cancelled) {
                         return;
                     }
                     Worker worker = new Worker(task.id, task.plugin, Thread.currentThread());
                     WORKERS.add(worker);
+                    long asyncStart = System.nanoTime();
                     try {
                         task.invoke();
-                    } catch (Throwable t) {
-                        CompatCheck.recordError(plugin == null ? "openbukkit" : plugin.getName(), "AsyncTask#" + task.id, t);
-                        RepeatedErrors.log(
-                                SoulCore.log_level.WARN,
-                                "Async task #" + task.id + " of " + (plugin == null ? "the layer" : plugin.getName()) + " threw",
-                                t);
                     } finally {
+                        long asyncTook = (System.nanoTime() - asyncStart) / 1_000_000;
+                        PerfMonitor.recordTask(plugin == null ? "openbukkit" : plugin.getName(), SlowTasks.name(task), asyncTook, false);
                         WORKERS.remove(worker);
                     }
                     if (period > 0) {
@@ -495,6 +526,35 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
             Plugin plugin, java.util.function.Consumer<? super BukkitTask> task, long delay, long period) {
         Task[] self = new Task[1];
         self[0] = asyncHeld(plugin, self, task, delay, period);
+    }
+
+    @Override
+    public BukkitTask runTaskTimer(Plugin plugin, Object task, long delay, long period) {
+        return timer(plugin, task, delay, period, false);
+    }
+
+    @Override
+    public BukkitTask runTaskTimerAsynchronously(Plugin plugin, Object task, long delay, long period) {
+        return timer(plugin, task, delay, period, true);
+    }
+
+    /** The task of a {@code Runnable} or a {@code Consumer}; Paper refuses other objects. */
+    private BukkitTask timer(Plugin plugin, Object task, long delay, long period, boolean async) {
+        if (plugin == null) throw new IllegalArgumentException("Plugin cannot be null");
+        if (task instanceof Runnable r) return async ? async(plugin, r, delay, period) : sync(plugin, r, delay, period);
+        if (task instanceof java.util.function.Consumer<?> c) {
+            @SuppressWarnings("unchecked")
+            var body = (java.util.function.Consumer<? super BukkitTask>) c;
+            Task[] self = new Task[1];
+            self[0] = async
+                    ? asyncHeld(plugin, self, body, delay, period)
+                    : sync(plugin, consume(self, body), delay, period);
+            return self[0];
+        }
+        if (!(task instanceof java.util.concurrent.Callable<?>)) {
+            throw new IllegalArgumentException("Task must be Runnable, Consumer, or Callable");
+        }
+        throw new AssertionError("Illegal task class " + task);
     }
 
     /** An asynchronous task whose body gets the task; the body waits until the task is known. */

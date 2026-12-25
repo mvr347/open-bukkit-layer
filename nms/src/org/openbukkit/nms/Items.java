@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.openbukkit.nms;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.PatchedDataComponentMap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemInstance;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 
 /**
  * Live item stacks: the layer's item stacks keep a Mojang {@code ItemStack} ({@code
@@ -18,6 +24,37 @@ import net.minecraft.world.item.ItemStackTemplate;
  */
 public final class Items {
     private Items() {}
+
+    /** Mojang's items by {@code Material} ordinal, looked up once each (the registry is frozen). */
+    private static final Item[] BY_MATERIAL = new Item[Material.values().length];
+
+    /** A stack of {@code type} without components of its own. */
+    public static ItemStack plain(Material type, int count) {
+        Item item = BY_MATERIAL[type.ordinal()];
+        if (item == null) {
+            NamespacedKey key = type.getKey();
+            item = BuiltInRegistries.ITEM.getValue(Nms.id(key.getNamespace(), key.getKey()));
+            BY_MATERIAL[type.ordinal()] = item;
+        }
+        return new ItemStack(item, count);
+    }
+
+    /** The items seen, by id as the layer writes it (only existing ones). */
+    private static final Map<String, Holder<Item>> BY_ID = new ConcurrentHashMap<>();
+
+    /** The item of an id; null for an unknown one and for air. */
+    static Holder<Item> holder(String id) {
+        Holder<Item> item = BY_ID.get(id);
+        if (item == null) {
+            Identifier key = Identifier.tryParse(id);
+            item = key == null ? null : BuiltInRegistries.ITEM.get(key).orElse(null);
+            if (item == null || item.value() == net.minecraft.world.item.Items.AIR) {
+                return null;
+            }
+            BY_ID.put(id, item);
+        }
+        return item;
+    }
 
     /** What a stack was when the layer last read or wrote it. */
     private record Seen(Holder<Item> item, int count, DataComponentPatch patch) {}
@@ -36,6 +73,16 @@ public final class Items {
                 || stack.typeHolder() != seen.item
                 || stack.getCount() != seen.count
                 || !stack.getComponentsPatch().equals(seen.patch);
+    }
+
+    /** What was added to a stack since a snapshot of it: another item whole, more of the same item's surplus. */
+    static ItemStack added(ItemStack stack, Object snapshot) {
+        if (stack.isEmpty() || !(snapshot instanceof Seen seen)) {
+            return stack.copy();
+        }
+        boolean same =
+                stack.typeHolder() == seen.item && stack.getComponentsPatch().equals(seen.patch);
+        return stack.copyWithCount(same ? Math.max(0, stack.getCount() - seen.count) : stack.getCount());
     }
 
     /**

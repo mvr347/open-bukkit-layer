@@ -53,6 +53,11 @@ public final class NmsMode {
         return attached;
     }
 
+    /** Whether Mojang's classes are attached but the shadow server has not started yet (plugins load). */
+    static boolean pending() {
+        return attached && !started;
+    }
+
     /** Whether the shadow server runs (CraftBukkit handles work). */
     public static boolean running() {
         return running;
@@ -139,6 +144,12 @@ public final class NmsMode {
     private static final String LOCALE_LIB = "/localelib/LocaleManager.class";
 
     /**
+     * ParticleLib (shaded under any package; BetterRTP): sends particles as Minecraft's packets,
+     * the class names joined from the server's package at runtime.
+     */
+    private static final String PARTICLE_LIB = "/particle/utils/PlayerConnectionCache.class";
+
+    /**
      * Volmit's packed plugin classes (Iris): XZ-packed in one resource and unpacked into a jar
      * only while the plugin loads, so the scan reads none of them; Iris needs Minecraft's
      * internals (its world generation adapters).
@@ -178,7 +189,8 @@ public final class NmsMode {
                 if (e.getName().endsWith(CLOUD_ARGUMENT_TYPES)
                         || e.getName().endsWith(TAKENAKA_PLATFORMS)
                         || e.getName().endsWith(LAMP_ARGUMENT_TYPES)
-                        || e.getName().endsWith(LOCALE_LIB)) {
+                        || e.getName().endsWith(LOCALE_LIB)
+                        || e.getName().endsWith(PARTICLE_LIB)) {
                     // cloud (shaded under any package) maps Brigadier's argument types through Minecraft's registry
                     return e.getName();
                 }
@@ -327,6 +339,27 @@ public final class NmsMode {
         }
     }
 
+    /** Whether a class of a plugin jar writes blocks into Minecraft's chunk sections, as building plugins do. */
+    static boolean editsSections(File jar) {
+        try (JarFile file = new JarFile(jar)) {
+            for (JarEntry e : java.util.Collections.list(file.entries())) {
+                if (e.getName().endsWith(".class") && !e.getName().startsWith(OWN_ADAPTERS)) {
+                    try (InputStream in = file.getInputStream(e)) {
+                        String text = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
+                        if (text.contains(SECTION) && text.contains("setBlockState")) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (IOException e) {
+            // nothing to prepare for
+        }
+        return false;
+    }
+
+    private static final String SECTION = "net/minecraft/world/level/chunk/LevelChunkSection";
+
     /** Where WorldEdit and FastAsyncWorldEdit keep their adapters per Minecraft version. */
     private static final String OWN_ADAPTERS = "com/sk89q/worldedit/bukkit/adapter/";
 
@@ -452,12 +485,12 @@ public final class NmsMode {
         if (VBuildInfo.otherMinecraft()) {
             off = "the server runs Minecraft " + VServer.MINECRAFT + "; NMS mode is made for Minecraft "
                     + VBuildInfo.NMS_MINECRAFT + " only (plugins that use only the Bukkit/Paper API are not affected)";
-            Native.log(SoulCore.log_level.WARN, "NMS mode is off for " + String.join(", ", names) + ": " + off);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "NMS mode is off for " + String.join(", ", names) + ": " + off);
             return;
         }
         if (!(NmsMode.class.getClassLoader() instanceof LayerLoader loader)) {
             off = "the layer runs from the JVM's class path (jvm.class-path); NMS mode needs the default";
-            Native.log(SoulCore.log_level.WARN, "NMS mode is off: " + off);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "NMS mode is off: " + off);
             return;
         }
         long start = System.nanoTime();
@@ -491,12 +524,12 @@ public final class NmsMode {
             attached = true;
         } catch (Throwable t) {
             off = "Mojang's classes could not be loaded: " + t;
-            Native.log(SoulCore.log_level.ERROR, "NMS mode is off: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "NMS mode is off: " + Native.trace(t));
             return;
         }
-        Native.log(SoulCore.log_level.INFO, "NMS mode for " + String.join(", ", names));
+        Native.log(SoulCore.LOG_LEVEL_INFO, "NMS mode for " + String.join(", ", names));
         Native.log(
-                SoulCore.log_level.DEBUG,
+                SoulCore.LOG_LEVEL_DEBUG,
                 "NMS mode for " + String.join(", ", reasons) + ": Mojang's classes attached in "
                         + (System.nanoTime() - start) / 1_000_000 + " ms; bootstrapping in the background");
         bootstrap = CompletableFuture.runAsync(NmsBridge::bootstrap, r -> {
@@ -535,14 +568,16 @@ public final class NmsMode {
             return;
         }
         Native.log(
-                SoulCore.log_level.INFO,
+                SoulCore.LOG_LEVEL_DEBUG,
                 "NMS mode: " + jar.getName() + " waited " + (System.nanoTime() - start) / 1_000_000
                         + " ms for Mojang's bootstrap (PacketEvents reads the server while it loads)");
     }
 
     /**
-     * A PacketEvents (also shaded into a plugin) without this Minecraft version in its version
-     * table ({@code ServerVersion}) takes the server for 1.8.8 and fails to start with a
+     * PacketEvents (also shaded into a plugin) takes the newest release of its version table
+     * ({@code ServerVersion}) whose name is part of {@code getBukkitVersion()} (26.4 for
+     * 26.4.1-R0.1-SNAPSHOT: it starts, as on Paper, and says itself that it does not know the
+     * exact version). Without any it takes the server for 1.8.8 and fails to start with a
      * NullPointerException (on Paper as well): packet ids and block states change between
      * releases, so it cannot be told an older one either. Says so before the plugin loads.
      */
@@ -558,12 +593,17 @@ public final class NmsMode {
         try (InputStream in = file.getInputStream(table)) {
             bytes = in.readAllBytes();
         }
-        String constant = "V_" + VServer.MINECRAFT.replace('.', '_');
-        if (!new String(bytes, StandardCharsets.ISO_8859_1).contains(constant)) {
+        String bukkitVersion = VServer.MINECRAFT + "-R0.1-SNAPSHOT";
+        boolean known = java.util.regex.Pattern.compile("V_\\d+(?:_\\d+)+")
+                .matcher(new String(bytes, StandardCharsets.ISO_8859_1))
+                .results()
+                .anyMatch(m -> bukkitVersion.contains(m.group().substring(2).replace('_', '.')));
+        if (!known) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     jar.getName() + " contains a PacketEvents that does not know Minecraft " + VServer.MINECRAFT
-                            + " (no " + constant + "): it cannot start, as on Paper " + VServer.MINECRAFT
+                            + " (no release of its version table is part of " + bukkitVersion
+                            + "): it cannot start, as on Paper " + VServer.MINECRAFT
                             + ". Update the plugin to a version for Minecraft " + VServer.MINECRAFT);
         }
     }
@@ -603,7 +643,7 @@ public final class NmsMode {
             try {
                 org.openbukkit.nms.Nms.shutdown();
             } catch (Throwable t) {
-                Native.log(SoulCore.log_level.WARN, "NMS mode did not stop cleanly: " + t);
+                Native.log(SoulCore.LOG_LEVEL_WARN, "NMS mode did not stop cleanly: " + t);
             }
         }
     }
@@ -624,7 +664,7 @@ public final class NmsMode {
             List<String> differences = NmsBridge.start();
             if (!differences.isEmpty()) {
                 off = "Mojang's registries differ from the server's: " + String.join("; ", differences);
-                Native.log(SoulCore.log_level.ERROR, "NMS mode is off: " + off);
+                Native.log(SoulCore.LOG_LEVEL_ERROR, "NMS mode is off: " + off);
                 return;
             }
             running = true;
@@ -640,12 +680,12 @@ public final class NmsMode {
                     1,
                     VScheduler.GLOBAL);
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "NMS mode ready in " + (System.nanoTime() - start) / 1_000_000 + " ms (waited "
                             + (booted - start) / 1_000_000 + " ms for the bootstrap)");
         } catch (Throwable t) {
             off = "the shadow server failed to start: " + t;
-            Native.log(SoulCore.log_level.ERROR, "NMS mode is off: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "NMS mode is off: " + Native.trace(t));
         }
     }
 
@@ -657,13 +697,15 @@ public final class NmsMode {
     }
 
     /** How long after the start the bootstrap's garbage is collected. */
-    private static final long STARTUP_GC_DELAY_MS = 5_000;
+    private static final long STARTUP_GC_DELAY_MS = 1_000;
 
     /**
      * The bootstrap leaves much garbage (data pack parsing): collected once after the start so
-     * the heap shrinks back instead of staying at its peak. On a daemon thread a few seconds
-     * after the plugins are enabled: a full collection stops every thread that runs Java code,
-     * also the server thread while it still enables the layer (#580, #594).
+     * the heap shrinks back instead of staying at its peak. On a daemon thread a moment after
+     * the plugins are enabled: a full collection stops every thread that runs Java code, also
+     * the server thread while it still enables the layer (#580, #594) and, for half a second and
+     * longer on a busy machine, the game of players already online: then {@link IdleGc} collects
+     * once they left.
      */
     static void collectBootstrapGarbage() {
         if (!running) {
@@ -676,7 +718,9 @@ public final class NmsMode {
                     } catch (InterruptedException e) {
                         return;
                     }
-                    System.gc();
+                    if (Layer.server.players.isEmpty()) {
+                        System.gc();
+                    }
                 },
                 "Open Bukkit Layer startup GC");
         thread.setDaemon(true);
@@ -702,6 +746,21 @@ public final class NmsMode {
     public static Object createEntity(
             Object world, org.bukkit.Location at, Class<? extends org.bukkit.entity.Entity> type, boolean randomize) {
         return NmsEntities.create((VWorld) world, at, type, randomize);
+    }
+
+    /** What a plugin changed through the Mojang entity of an entity made outside the world goes into its spawn data. */
+    static void draftChanges(VWorldGaps.Unspawned.State state) {
+        NmsEntities.draftChanges(state);
+    }
+
+    /** The saved data (SNBT) of a Mojang entity that is only in a shadow level ({@link VEntity#shadow}). */
+    static String shadowData(Object entity) {
+        return NmsEntities.data(entity);
+    }
+
+    /** Loads a Mojang entity that is only in a shadow level from data (SNBT), as {@code /data merge} does. */
+    static void setShadowData(Object entity, String snbt) {
+        NmsEntities.load(entity, snbt);
     }
 
     /** A loaded chunk of a world's shadow level ({@code CraftChunk.getHandle()}); null when not loaded. */
@@ -833,7 +892,7 @@ public final class NmsMode {
 
     /** The server's copy of a Bukkit item stack ({@code CraftItemStack.asCraftCopy}). */
     public static org.bukkit.inventory.ItemStack copy(org.bukkit.inventory.ItemStack stack) {
-        return stack == null ? VItemStack.empty() : VItemStack.of(stack);
+        return VItemStack.view(stack).clone();
     }
 
     /** Gives the server the profile a plugin set on the player's mirror, when it changed. */
@@ -855,13 +914,17 @@ public final class NmsMode {
     }
 
     /** Closes the menu a plugin runs that a player sees, with its close event; false when there is none. */
-    static boolean closePluginMenu(UUID player) {
-        return NmsBridge.closePluginMenu(player);
+    static boolean closePluginMenu(UUID player, org.bukkit.event.inventory.InventoryCloseEvent.Reason reason) {
+        return NmsBridge.closePluginMenu(player, reason);
     }
 
-    /** The server opens a menu of its own for a player: a plugin's menu the player sees ends. */
-    static void dropPluginMenu(UUID player) {
-        NmsBridge.dropPluginMenu(player);
+    /**
+     * The server opens a menu of its own for a player, or the player leaves: a plugin's menu the
+     * player sees ends, {@code quiet} without its close event.
+     */
+    static void dropPluginMenu(
+            UUID player, org.bukkit.event.inventory.InventoryCloseEvent.Reason reason, boolean quiet) {
+        NmsBridge.dropPluginMenu(player, reason, quiet);
     }
 
     /** Sends a player's open menu again under a new title ({@code CraftInventoryView.sendInventoryTitleChange}). */
@@ -875,7 +938,7 @@ public final class NmsMode {
             try {
                 NmsBridge.afterJoin(player);
             } catch (Throwable t) {
-                Native.log(SoulCore.log_level.ERROR, "NMS mode: after the join of " + player + ": " + Native.trace(t));
+                Native.log(SoulCore.LOG_LEVEL_ERROR, "NMS mode: after the join of " + player + ": " + Native.trace(t));
             }
         }
     }
@@ -887,9 +950,24 @@ public final class NmsMode {
                 NmsBridge.joined(player);
             } catch (Throwable t) {
                 Native.log(
-                        SoulCore.log_level.ERROR, "NMS mode: no mirror for player " + player + ": " + Native.trace(t));
+                        SoulCore.LOG_LEVEL_ERROR, "NMS mode: no mirror for player " + player + ": " + Native.trace(t));
             }
         }
+    }
+
+    /**
+     * A login's connection the network tap does not see, listed in the shadow server's connections
+     * as on Paper (plugins look it up by the address object of its {@code PlayerConnection}): the
+     * address object to report for the login ({@code address} itself unless it was listed before).
+     */
+    static java.net.InetSocketAddress listLogin(UUID player, java.net.InetSocketAddress address) {
+        return running ? NmsBridge.listLogin(player, address) : address;
+    }
+
+    /** The tapped connection that logs in with {@code name}, null without NMS mode or when the tap does not have it. */
+    static NmsBridge.TappedLogin tappedLogin(String name) {
+        // NmsBridge implements a class of nms.jar: only loaded once NMS mode is attached
+        return attached ? NmsBridge.tappedLogin(name) : null;
     }
 
     /** A player left. */
@@ -923,7 +1001,7 @@ public final class NmsMode {
                         .orElse(null);
             }
         } catch (Exception e) {
-            Native.log(SoulCore.log_level.WARN, "No " + path + " from Minecraft's server jar: " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "No " + path + " from Minecraft's server jar: " + e);
             return null;
         }
     }
@@ -936,7 +1014,7 @@ public final class NmsMode {
         var s = Native.scratch();
         MemorySegment buf = s.strBuf(4096);
         int status = SoulHosting.vanilla_server_jar(Native.plugin, buf);
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             throw new IOException("the server has no Minecraft server jar (status " + status + ")");
         }
         Path jar = Path.of(Native.string(buf, true));

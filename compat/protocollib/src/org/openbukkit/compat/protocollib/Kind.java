@@ -2,19 +2,24 @@
 package org.openbukkit.compat.protocollib;
 
 import com.comphenix.protocol.wrappers.BlockPosition;
-import com.comphenix.protocol.wrappers.EnumWrappers;
+import com.comphenix.protocol.wrappers.MinecraftKey;
 import com.comphenix.protocol.wrappers.MovingObjectPositionBlock;
 import com.comphenix.protocol.wrappers.WrappedBlockData;
 import com.comphenix.protocol.wrappers.WrappedChatComponent;
+import com.comphenix.protocol.wrappers.WrappedRemoteChatSessionData;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.EntityType;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
-/** The type of a decoded packet field, as ProtocolLib's accessors group them. */
+/** How the layer holds the value of a decoded packet field: the type plugins see. */
 public enum Kind {
     BYTE(Byte.class),
     BOOLEAN(Boolean.class),
@@ -33,20 +38,33 @@ public enum Kind {
     DATA_VALUES(List.class),
     INT_LIST(List.class),
     UUID_LIST(List.class),
+    STRING_LIST(List.class),
+    KEY_LIST(List.class),
+    ITEM_LIST(List.class),
     SOUND(Sound.class),
-    SOUND_CATEGORY(EnumWrappers.SoundCategory.class),
     INFO_ACTIONS(Set.class),
     INFO_DATA(List.class),
     INSTANT(Instant.class),
-    HAND(EnumWrappers.Hand.class),
     MOVING_BLOCK(MovingObjectPositionBlock.class),
     CHUNK_COORD(com.comphenix.protocol.wrappers.ChunkCoordIntPair.class),
-    PLAYER_COMMAND(PlayerCommand.class),
     /** A section's position ({@code getSectionPositions}). */
     SECTION_POS(BlockPosition.class),
     SHORT_ARRAY(short[].class),
+    BYTE_ARRAY(byte[].class),
+    INT_ARRAY(int[].class),
+    LONG_ARRAY(long[].class),
     BLOCK_DATA_ARRAY(WrappedBlockData[].class),
-    USE_ACTION(EnumWrappers.EntityUseAction.class);
+    ITEM(ItemStack.class),
+    KEY(MinecraftKey.class),
+    EFFECT(PotionEffectType.class),
+    MATERIAL(Material.class),
+    CHAT_SESSION(WrappedRemoteChatSessionData.class),
+    /** A constant of a Vanilla enum ({@link Constant}); accessors give it as their enum. */
+    ENUM(Enum.class),
+    /** An optional value ({@code Optional} of one of the types above). */
+    OPTIONAL(Optional.class),
+    /** A field the layer keeps as its wire bytes ({@link Codecs.Raw}): no value to read or write. */
+    RAW(Object.class);
 
     /** The type plugins see. */
     public final Class<?> type;
@@ -59,6 +77,9 @@ public enum Kind {
     public boolean matches(Class<?> requested) {
         if (requested == null || requested == Object.class) {
             return true;
+        }
+        if (this == RAW) {
+            return false;
         }
         Class<?> boxed = switch (requested.getName()) {
             case "byte" -> Byte.class;

@@ -97,6 +97,11 @@ public abstract class VGameConnection implements PlayerGameConnection {
     }
 
     @Override
+    public io.papermc.paper.mods.ModList getModList() {
+        return player.getModList();
+    }
+
+    @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
         player.sendPluginMessage(source, channel, message);
     }

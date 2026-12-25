@@ -201,31 +201,76 @@ public abstract class VPotionMeta extends VItemMeta implements PotionMeta {
 
     /**
      * A potion's internal data without NMS mode: whether it has a {@code long_} or {@code strong_}
-     * variant (and so its levels) from the potions there are; its effects need NMS mode.
+     * variant (and so its levels) from the potions there are, and its effects from the server's
+     * {@code minecraft:potion} entry (on an older server they need NMS mode).
      */
     static final class Variants implements PotionType.InternalPotionData {
+        private final org.bukkit.NamespacedKey key;
         private final String path;
+        private volatile List<PotionEffect> effects;
 
         Variants(org.bukkit.NamespacedKey key) {
+            this.key = key;
             this.path = key.getKey();
+        }
+
+        /** The potion's effects; null when the server does not give them. */
+        private List<PotionEffect> effects() {
+            List<PotionEffect> list = effects;
+            if (list == null) {
+                com.google.gson.JsonObject entry = VWorldRules.registryEntry("minecraft:potion", key.toString());
+                if (!(entry.get("effects") instanceof com.google.gson.JsonArray array)) {
+                    return null;
+                }
+                List<PotionEffect> out = new ArrayList<>();
+                for (com.google.gson.JsonElement e : array) {
+                    com.google.gson.JsonObject o = e.getAsJsonObject();
+                    PotionEffectType type = org.bukkit.Registry.EFFECT.get(
+                            org.bukkit.NamespacedKey.fromString(o.get("id").getAsString()));
+                    if (type != null) {
+                        out.add(new PotionEffect(
+                                type,
+                                o.get("duration").getAsInt(),
+                                o.get("amplifier").getAsInt(),
+                                o.get("ambient").getAsBoolean(),
+                                o.get("show_particles").getAsBoolean(),
+                                o.get("show_icon").getAsBoolean()));
+                    }
+                }
+                list = List.copyOf(out);
+                effects = list;
+            }
+            return list;
         }
 
         @Override
         public PotionEffectType getEffectType() {
-            NmsMode.require("PotionType.getEffectType");
-            return null;
+            List<PotionEffect> list = effects();
+            if (list == null) {
+                NmsMode.require("PotionType.getEffectType");
+                return null;
+            }
+            return list.isEmpty() ? null : list.getFirst().getType();
         }
 
         @Override
         public List<PotionEffect> getPotionEffects() {
-            NmsMode.require("PotionType.getPotionEffects");
-            return List.of();
+            List<PotionEffect> list = effects();
+            if (list == null) {
+                NmsMode.require("PotionType.getPotionEffects");
+                return List.of();
+            }
+            return list;
         }
 
         @Override
         public boolean isInstant() {
-            NmsMode.require("PotionType.isInstant");
-            return false;
+            List<PotionEffect> list = effects();
+            if (list == null) {
+                NmsMode.require("PotionType.isInstant");
+                return false;
+            }
+            return list.stream().anyMatch(e -> e.getType().isInstant());
         }
 
         @Override

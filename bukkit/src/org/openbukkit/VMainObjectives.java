@@ -68,22 +68,22 @@ final class VMainObjectives {
     static NumberFormat format(int kind, String value) {
         Component c = text(value);
         return switch (kind) {
-            case SoulScoreboard.number_format.BLANK -> NumberFormat.blank();
-            case SoulScoreboard.number_format.STYLED ->
+            case SoulScoreboard.NUMBER_FORMAT_BLANK -> NumberFormat.blank();
+            case SoulScoreboard.NUMBER_FORMAT_STYLED ->
                 NumberFormat.styled(c == null ? net.kyori.adventure.text.format.Style.empty() : c.style());
-            case SoulScoreboard.number_format.FIXED -> NumberFormat.fixed(c == null ? Component.empty() : c);
+            case SoulScoreboard.NUMBER_FORMAT_FIXED -> NumberFormat.fixed(c == null ? Component.empty() : c);
             default -> null;
         };
     }
 
     static int formatKind(NumberFormat f) {
         if (f == null) {
-            return SoulScoreboard.number_format.NONE;
+            return SoulScoreboard.NUMBER_FORMAT_NONE;
         }
         if (f instanceof StyledFormat) {
-            return SoulScoreboard.number_format.STYLED;
+            return SoulScoreboard.NUMBER_FORMAT_STYLED;
         }
-        return f instanceof FixedFormat ? SoulScoreboard.number_format.FIXED : SoulScoreboard.number_format.BLANK;
+        return f instanceof FixedFormat ? SoulScoreboard.NUMBER_FORMAT_FIXED : SoulScoreboard.NUMBER_FORMAT_BLANK;
     }
 
     static Component formatValue(NumberFormat f) {
@@ -164,18 +164,18 @@ final class VMainObjectives {
     }
 
     static void check(int status, String what) {
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             throw new IllegalStateException("Unregistered scoreboard component");
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             throw new IllegalArgumentException(what + " failed with status " + status);
         }
     }
 
     /** Adds an objective. */
     static Objective register(String name, Criteria criteria, Component display, RenderType render) {
-        if (name == null || name.isEmpty()) {
-            throw new IllegalArgumentException("Objective name cannot be null or empty");
+        if (name == null) {
+            throw new IllegalArgumentException("Objective name cannot be null");
         }
         Objects.requireNonNull(criteria, "Criteria cannot be null");
         if (objective(name) != null) {
@@ -229,8 +229,8 @@ final class VMainObjectives {
                             s.str(name),
                             json(display),
                             render == RenderType.HEARTS
-                                    ? SoulScoreboard.render_type.HEARTS
-                                    : SoulScoreboard.render_type.INTEGER),
+                                    ? SoulScoreboard.RENDER_TYPE_HEARTS
+                                    : SoulScoreboard.RENDER_TYPE_INTEGER),
                     "Objective " + name);
         }
 
@@ -317,7 +317,7 @@ final class VMainObjectives {
 
         @Override
         public RenderType getRenderType() {
-            return info().render() == SoulScoreboard.render_type.HEARTS ? RenderType.HEARTS : RenderType.INTEGER;
+            return info().render() == SoulScoreboard.RENDER_TYPE_HEARTS ? RenderType.HEARTS : RenderType.INTEGER;
         }
 
         @Override
@@ -469,7 +469,7 @@ final class VMainObjectives {
         @Override
         public void setTriggerable(boolean triggerable) {
             if (!objective.getCriteria().equals("trigger")) {
-                throw new IllegalStateException("The objective's criteria is not trigger");
+                throw new IllegalArgumentException("The objective's criteria is not trigger");
             }
             var s = Native.scratch();
             check(

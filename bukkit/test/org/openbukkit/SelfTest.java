@@ -89,24 +89,24 @@ public final class SelfTest {
         var nodes = CommandTrees.of("give2", root, "p");
         check(nodes != null && nodes.size() == 9, "Brigadier tree has 9 native nodes: " + nodes);
         check(
-                nodes.get(0).kind() == org.openbukkit.abi.SoulCommands.node.LITERAL
+                nodes.get(0).kind() == org.openbukkit.abi.SoulCommands.NODE_LITERAL
                         && !nodes.get(0).executes()
                         && nodes.get(0).permission().equals("p"),
                 "root literal with the command's permission");
         check(
-                nodes.get(1).argType() == org.openbukkit.abi.SoulCommands.arg.PLAYER
+                nodes.get(1).argType() == org.openbukkit.abi.SoulCommands.ARG_PLAYER
                         && nodes.get(1).suggests() == 0
                         && nodes.get(1).parent() == 0,
                 "player argument is native, client suggests");
         check(
-                nodes.get(2).argType() == org.openbukkit.abi.SoulCommands.arg.INTEGER
+                nodes.get(2).argType() == org.openbukkit.abi.SoulCommands.ARG_INTEGER
                         && nodes.get(2).min() == 1
                         && nodes.get(2).max() == 64
                         && nodes.get(2).executes()
                         && nodes.get(2).parent() == 1,
                 "integer bounds, runs");
         check(
-                nodes.get(3).argType() == org.openbukkit.abi.SoulCommands.arg.GREEDY_STRING
+                nodes.get(3).argType() == org.openbukkit.abi.SoulCommands.ARG_GREEDY_STRING
                         && nodes.get(3).executes()
                         && nodes.get(3).suggests() > Commands.PROVIDERS,
                 "column position falls back to a greedy rest");
@@ -116,15 +116,15 @@ public final class SelfTest {
                         && nodes.get(1).permission().isEmpty(),
                 "requirement as a permission node");
         check(
-                nodes.get(5).argType() == org.openbukkit.abi.SoulCommands.arg.IDENTIFIER
+                nodes.get(5).argType() == org.openbukkit.abi.SoulCommands.ARG_IDENTIFIER
                         && nodes.get(5).suggests() > 0,
                 "registry key: identifier with server suggestions");
         check(
                 nodes.get(7).parent() == 6
-                        && nodes.get(7).argType() == org.openbukkit.abi.SoulCommands.arg.GREEDY_STRING,
+                        && nodes.get(7).argType() == org.openbukkit.abi.SoulCommands.ARG_GREEDY_STRING,
                 "redirect: greedy rest");
         check(
-                nodes.get(8).argType() == org.openbukkit.abi.SoulCommands.arg.INTEGER
+                nodes.get(8).argType() == org.openbukkit.abi.SoulCommands.ARG_INTEGER
                         && nodes.get(8).suggests() > 0
                         && !nodes.get(8).executes(),
                 "custom argument: its native type, server suggestions");
@@ -278,13 +278,14 @@ public final class SelfTest {
     static void bareLayer() {
         var bare = Layer.baseKinds(true);
         check(
-                bare.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_JOIN)
-                        && bare.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_LEAVE)
-                        && !bare.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_COMMAND),
+                bare.contains(org.openbukkit.abi.SoulEvents.EVENT_PLAYER_JOIN)
+                        && bare.contains(org.openbukkit.abi.SoulEvents.EVENT_PLAYER_LEAVE)
+                        && !bare.contains(org.openbukkit.abi.SoulEvents.EVENT_PLAYER_COMMAND),
                 "a layer without plugins tracks joins and quits only");
         check(
                 Layer.baseKinds(false).containsAll(bare)
-                        && Layer.baseKinds(false).contains(org.openbukkit.abi.SoulEvents.event.PLAYER_COMMAND),
+                        && Layer.baseKinds(false).contains(org.openbukkit.abi.SoulEvents.EVENT_PLAYER_COMMAND)
+                        && Layer.baseKinds(false).contains(org.openbukkit.abi.SoulEvents.EVENT_SERVER_COMMAND),
                 "a layer with plugins gets every player event");
     }
 
@@ -351,6 +352,8 @@ public final class SelfTest {
     }
 
     public static void main(String[] args) throws Throwable {
+        // This thread stands for Paper's main thread; SelfTestRefusals calls from threads of their own.
+        Ctx.loading(true);
         abiLayouts();
         bareLayer();
         versionAndGenerated(args);
@@ -382,6 +385,7 @@ public final class SelfTest {
         check(
                 Layer.server.getPluginManager() instanceof org.bukkit.plugin.SimplePluginManager,
                 "plugin manager is a SimplePluginManager");
+        Api.publishWorlds(new long[] {0L});
         World world = (VWorld) VWorld.NEW.invokeExact(0L, "minecraft:overworld", "world");
         check(world.getName().equals("world") && world.getEnvironment() == World.Environment.NORMAL, "world name");
         Block block = world.getBlockAt(1, 2, 3);
@@ -395,19 +399,15 @@ public final class SelfTest {
                         && player.getUnsaturatedRegenRate() == 80
                         && player.getStarvationRate() == 80,
                 "Vanilla food regeneration rates");
-        // A player object that is not online has no live state to load into: loadData is refused
-        // (requireSession) and the object stays as it is.
-        boolean refused = false;
-        try {
-            player.loadData();
-        } catch (IllegalStateException e) {
-            refused = true;
-        }
         check(
-                refused && !player.isOnline() && player.getName().equals("Alex"),
-                "loadData of a player that is not online is refused and changes nothing");
+                refuses(player::saveData, IllegalStateException.class)
+                        && refuses(player::loadData, IllegalStateException.class)
+                        && !player.isOnline()
+                        && player.getName().equals("Alex"),
+                "saveData and loadData reject an inactive session and leave the player unchanged");
         withoutMojangClasses();
         SelfTestKinds.nmsDetection();
+        SelfTestBootstrapReload.run();
         SelfTestKinds.apiGaps(world);
         // WorldEdit's and FAWE's click debouncer reads the tick in every PlayerInteractEvent: unimplemented,
         // it threw before the wand cancelled the left click, and the block broke.
@@ -418,11 +418,13 @@ public final class SelfTest {
         check(Layer.server.getPluginCommand("none") == null, "no commands");
         SelfTestApi.scoreboards();
         SelfTestApi.blockFacts();
+        SelfTestApi.standInTranslationKeys();
         SelfTestApi.menus();
+        SelfTestApi.itemTexts();
         SelfTestApi.mapCanvases();
         SelfTestApi.menuViews();
         SelfTestApi.structures();
-        SelfTestWorldUids.run();
+        SelfTestApi.serverCalls();
         SelfTestApi.apiPartD();
         SelfTestApi.apiGaps730();
         SelfTestApi.messagePaths();
@@ -433,6 +435,10 @@ public final class SelfTest {
         SelfTestApi.blockStates();
         SelfTestApi.trialBlocks();
         SelfTestEvents.eventKinds();
+        SelfTestEvents.restingEvents();
+        SelfTestEvents.damageModifiersFromTheEvent();
+        SelfTestEvents.shotForce();
+        SelfTestEvents.scratchGrowth();
         SelfTestEvents.abi2Areas();
         SelfTestEvents.dialogs();
         SelfTestEvents.itemMetas();
@@ -442,7 +448,9 @@ public final class SelfTest {
         SelfTestEvents.worldEffects();
         playerClient();
         SelfTestKinds.entityKinds((VWorld) world);
+        SelfTestFindings.run((VWorld) world);
         wardenAnger((VWorld) world);
+        offThreadLocation((VWorld) world);
         SelfTestEvents.entityMore((VWorld) world);
         SelfTestEvents.unsupported683((VWorld) world);
         SelfTestEvents.unsupported692((VWorld) world);
@@ -451,10 +459,30 @@ public final class SelfTest {
         SelfTest746.run((VWorld) world);
         SelfTest748.run((VWorld) world);
         SelfTest750.run();
+        SelfTest750.commandSuggestions((VWorld) world, (VPlayer) player);
         SelfTest752.run();
+        SelfTestPermissions.run((VPlayer) player);
         SelfTest790.run((VWorld) world);
         SelfTest824.run();
+        SelfTestLoginAddress.run();
+        SelfTestTracking.run((VWorld) world);
+        SelfTestInTurn.run();
+        SelfTestServerState.run();
+        SelfTestForeign.run();
+        SelfTestForeign.nbt();
+        SelfTestCommandOrder.run();
         SelfTest844.run();
+        SelfTestWorldNames.run();
+        SelfTest1030.run();
+        SelfTestSpark.run();
+        SelfTestPluginApis.run();
+        SelfTestPluginLoaders.run();
+        SelfTest1134.run((VWorld) world);
+        SelfTestJoinHold.run();
+        SelfTestFakeSpawn.run((VWorld) world);
+        SelfTestRefusals.run((VWorld) world, (VPlayer) player);
+        SelfTestWaitGuard.run((VWorld) world);
+        SelfTestEnableOnce.run();
         SelfTestKinds.worldParts();
         SelfTestKinds.worldServerAccess(world);
         legacyMaterials(args.length > 1 ? args[1] : null);
@@ -462,6 +490,8 @@ public final class SelfTest {
         paperCommands();
         bootstrapEvents();
         SelfTestEvents.pluginRun595();
+        layerClasses();
+        SelfTestExit.run();
         org.bukkit.permissions.Permission node =
                 new org.bukkit.permissions.Permission("test.node", org.bukkit.permissions.PermissionDefault.TRUE);
         Layer.server.getPluginManager().addPermission(node);
@@ -473,15 +503,20 @@ public final class SelfTest {
                                 .contains(node),
                 "permission registry");
         if (args.length > 0) {
-            for (String name : new String[] {"HelloBukkit.jar", "VBench.jar"}) {
-                try (JarFile jar = new JarFile(new File(args[0], name));
-                        InputStream in = jar.getInputStream(jar.getJarEntry("plugin.yml"))) {
-                    PluginDescriptionFile d = new PluginDescriptionFile(in);
-                    check(!d.getCommands().isEmpty(), "plugin.yml of " + d.getFullName());
-                }
-            }
+            exampleDescriptions(args[0]);
         }
         System.out.println("self test passed");
+    }
+
+    /** The descriptions of the example plugins are read. */
+    private static void exampleDescriptions(String directory) throws Exception {
+        for (String name : new String[] {"HelloBukkit.jar", "VBench.jar"}) {
+            try (JarFile jar = new JarFile(new File(directory, name));
+                    InputStream in = jar.getInputStream(jar.getJarEntry("plugin.yml"))) {
+                PluginDescriptionFile d = new PluginDescriptionFile(in);
+                check(!d.getCommands().isEmpty(), "plugin.yml of " + d.getFullName());
+            }
+        }
     }
 
     /** The version string names the packaged layer version; every implementation class is generated. */
@@ -585,7 +620,10 @@ public final class SelfTest {
         for (String name : new String[] {
             "org.bukkit.craftbukkit.entity.CraftEntityHandle",
             "org.bukkit.craftbukkit.entity.CraftPlayerHandle",
-            "org.bukkit.craftbukkit.CraftWorld"
+            "org.bukkit.craftbukkit.CraftWorld",
+            "org.bukkit.craftbukkit.block.CraftBlock",
+            "org.bukkit.craftbukkit.block.CraftBlockState",
+            "org.bukkit.craftbukkit.block.CraftBlockEntityState"
         }) {
             byte[] plain;
             try (InputStream in =
@@ -708,6 +746,11 @@ public final class SelfTest {
                 "plugin without api-version sees legacy materials: " + seen + ", set " + set[0]);
     }
 
+    private static void layerClasses() throws Exception {
+        SelfTestBridges.run();
+        SelfTestNmsClasses.run();
+    }
+
     /** API names older plugins use (#544): renamed constants and InventoryView, a class before 1.21. */
     static void oldApiNames() {
         check(
@@ -768,6 +811,29 @@ public final class SelfTest {
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });
+    }
+
+    /** A thread outside callbacks cannot use a cached location from an expired player session. */
+    static void offThreadLocation(VWorld world) throws InterruptedException {
+        VPlayer player = VPlayer.create(world, UUID.randomUUID(), "Steve");
+        player.cacheLocation(new org.bukkit.Location(world, 0.5, 64, 0.5));
+        var at = new org.bukkit.Location(world, 300.5, 150, 0.5, 90, 10);
+        var draft = world.createEntity(at, org.bukkit.entity.Zombie.class);
+        boolean[] rejected = new boolean[1];
+        org.bukkit.Location[] seen = new org.bukkit.Location[1];
+        Thread reader = new Thread(
+                () -> {
+                    try {
+                        player.getLocation();
+                    } catch (IllegalStateException expected) {
+                        rejected[0] = true;
+                    }
+                    seen[0] = draft.getLocation();
+                },
+                "voice reader");
+        reader.start();
+        reader.join();
+        check(rejected[0] && at.equals(seen[0]), "off-thread position requires a live session or detached data");
     }
 
     /** A warden's anger as AngerManagement keeps it (#587): per suspect, at most 150, the level by the highest. */

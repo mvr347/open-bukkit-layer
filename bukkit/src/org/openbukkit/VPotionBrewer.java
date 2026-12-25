@@ -48,6 +48,7 @@ final class VPotionBrewer implements org.bukkit.potion.PotionBrewer {
 
     @Override
     public synchronized void resetPotionMixes() {
+        PaperRefusals.POTION_MIXES.check();
         for (var key : List.copyOf(mixes)) removePotionMix(key);
     }
 

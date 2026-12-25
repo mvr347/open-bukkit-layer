@@ -44,11 +44,11 @@ public interface VPlayerClient extends Player, VPlayerProgress {
     }
 
     private void titleText(Component title) {
-        packet("minecraft:set_title_text", buf().component(title));
+        packet("minecraft:set_title_text", buf().component(Texts.translated(title, locale())));
     }
 
     private void subtitleText(Component subtitle) {
-        packet("minecraft:set_subtitle_text", buf().component(subtitle));
+        packet("minecraft:set_subtitle_text", buf().component(Texts.translated(subtitle, locale())));
     }
 
     @Override
@@ -284,20 +284,20 @@ public interface VPlayerClient extends Player, VPlayerProgress {
 
     @Override
     default void showWinScreen() {
-        screen(org.openbukkit.abi.SoulClient.screen.CREDITS, 4, 1);
+        screen(org.openbukkit.abi.SoulClient.SCREEN_CREDITS, 4, 1);
     }
 
     @Override
     default void showDemoScreen() {
-        screen(org.openbukkit.abi.SoulClient.screen.DEMO, 5, 0);
+        screen(org.openbukkit.abi.SoulClient.SCREEN_DEMO, 5, 0);
     }
 
     @Override
     default void showElderGuardian(boolean silent) {
         screen(
                 silent
-                        ? org.openbukkit.abi.SoulClient.screen.ELDER_GUARDIAN_SILENT
-                        : org.openbukkit.abi.SoulClient.screen.ELDER_GUARDIAN,
+                        ? org.openbukkit.abi.SoulClient.SCREEN_ELDER_GUARDIAN_SILENT
+                        : org.openbukkit.abi.SoulClient.SCREEN_ELDER_GUARDIAN,
                 10,
                 silent ? 0 : 1);
     }
@@ -406,7 +406,7 @@ public interface VPlayerClient extends Player, VPlayerProgress {
                 all.add(new ClientApi.Link(
                         link.getType() != null
                                 ? link.getType().ordinal()
-                                : org.openbukkit.abi.SoulClient.server_link.CUSTOM,
+                                : org.openbukkit.abi.SoulClient.SERVER_LINK_CUSTOM,
                         link.displayName(),
                         link.getUrl().toString()));
             }
@@ -498,6 +498,6 @@ public interface VPlayerClient extends Player, VPlayerProgress {
         if (total < 0) {
             throw new IllegalArgumentException("total must be non-negative, was " + total);
         }
-        ((VPlayer) this).set(org.openbukkit.abi.SoulEntities.prop.PLAYER_XP_TOTAL, total);
+        ((VPlayer) this).set(org.openbukkit.abi.SoulEntities.PROP_PLAYER_XP_TOTAL, total);
     }
 }

@@ -176,7 +176,7 @@ final class UnsafeEntities {
             Files.writeString(file, json, StandardCharsets.UTF_8);
         } catch (IOException e) {
             org.openbukkit.jvm.Native.log(
-                    org.openbukkit.abi.SoulCore.log_level.WARN,
+                    org.openbukkit.abi.SoulCore.LOG_LEVEL_WARN,
                     "Could not save advancement " + key.asString() + ": " + e.getMessage());
         }
     }

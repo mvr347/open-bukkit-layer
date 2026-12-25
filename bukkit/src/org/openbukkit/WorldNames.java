@@ -48,7 +48,7 @@ final class WorldNames {
         String legacy = legacyName(key);
         if (taken != null) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "World " + key + ": its name " + name + " is the name of the world " + taken.getName()
                             + "; it keeps its former name " + legacy);
             return legacy;
@@ -57,6 +57,33 @@ final class WorldNames {
             migrate(new File("."), key, legacy, name);
         }
         return name;
+    }
+
+    /**
+     * The name of the world {@code key} no {@code WorldCreator} of this run named (another
+     * plugin's, the configuration's): {@link VWorld#defaultName}, for an extra world whose name
+     * another world of {@code listed} has (minecraft:world_nether next to the Nether) the
+     * {@linkplain #legacyName former name}, and the key when that is taken too. No two worlds
+     * share a name: plugins keep their data under it.
+     */
+    static String unique(String key, boolean extra, Iterable<VWorld> listed) {
+        String name = VWorld.defaultName(key, extra);
+        if (!extra || !taken(key, name, listed)) {
+            return name;
+        }
+        String legacy = legacyName(key);
+        return taken(key, legacy, listed) ? key : legacy;
+    }
+
+    private static boolean taken(String key, String name, Iterable<VWorld> listed) {
+        for (VWorld w : listed) {
+            if (w != null
+                    && w.getName().equalsIgnoreCase(name)
+                    && !w.dimensionKey().equals(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -75,7 +102,7 @@ final class WorldNames {
         YamlConfiguration spigotYml = live ? org.spigotmc.SpigotConfig.config : ConfigFiles.load(spigot);
         move(spigot, spigotYml, "world-settings", key, legacy, name, report);
         for (String line : report) {
-            Native.log(line.startsWith("World ") ? SoulCore.log_level.INFO : SoulCore.log_level.WARN, line);
+            Native.log(line.startsWith("World ") ? SoulCore.LOG_LEVEL_INFO : SoulCore.LOG_LEVEL_WARN, line);
         }
         return report;
     }
@@ -136,7 +163,7 @@ final class WorldNames {
             }
             if (TOLD.add(name.toLowerCase(Locale.ROOT))) {
                 Native.log(
-                        SoulCore.log_level.WARN,
+                        SoulCore.LOG_LEVEL_WARN,
                         "A plugin asked for the world " + name + ", which is named " + w.getName()
                                 + " as on Paper now; change the name in its config");
             }

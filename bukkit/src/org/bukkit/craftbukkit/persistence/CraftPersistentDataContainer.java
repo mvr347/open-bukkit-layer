@@ -34,14 +34,14 @@ public class CraftPersistentDataContainer implements PersistentDataContainer {
     @SuppressWarnings("this-escape")
     protected CraftPersistentDataContainer() {
         own = null;
-        customDataTags = NmsMode.attached() ? getRaw() : null;
+        customDataTags = NmsMode.attached() ? rawView() : null;
     }
 
     /** An empty container, as plugins create them on Paper. */
     @SuppressWarnings("this-escape")
     public CraftPersistentDataContainer(CraftPersistentDataTypeRegistry registry) {
         own = new org.openbukkit.VPersistentData();
-        customDataTags = NmsMode.attached() ? getRaw() : null;
+        customDataTags = NmsMode.attached() ? rawView() : null;
     }
 
     /** A container with these values (Mojang's tags by key), as plugins create them on Paper. */
@@ -176,6 +176,11 @@ public class CraftPersistentDataContainer implements PersistentDataContainer {
     /** The values as Mojang's tags by key; changes through the map change this container. */
     public Map<String, net.minecraft.nbt.Tag> getRaw() {
         NmsMode.require("CraftPersistentDataContainer.getRaw");
+        return rawView();
+    }
+
+    /** {@link #getRaw}, also before NMS mode runs (plugins read item metas in {@code onLoad}): only its use needs Mojang's NBT. */
+    private Map<String, net.minecraft.nbt.Tag> rawView() {
         return new AbstractMap<>() {
             @Override
             public Set<Map.Entry<String, net.minecraft.nbt.Tag>> entrySet() {

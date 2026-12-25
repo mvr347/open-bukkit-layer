@@ -1,0 +1,13 @@
+name: OpenBukkitConnectPacks
+version: 1.0.0
+main: org.openbukkit.examples.connectpacks.ConnectPacksPlugin
+api-version: '26.3'
+description: Test helper of scripts/scenario-test.sh. Sends resource packs while players connect and notes every answer; /connectpacks report <player> prints them.
+commands:
+  connectpacks:
+    description: Prints a player's notes, or sends packs to an online player.
+    usage: /connectpacks <report|play> <player>
+    permission: openbukkit.connectpacks
+permissions:
+  openbukkit.connectpacks:
+    default: op

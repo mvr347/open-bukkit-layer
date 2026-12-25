@@ -144,6 +144,23 @@ public final class VMetaKinds {
             }
         }
 
+        /** As Paper: a written book always writes its content, its title filterable ({@code {raw: ...}}). */
+        @Override
+        Map<String, Object> applied() {
+            Map<String, Object> out = super.applied();
+            if (!written()) {
+                return out;
+            }
+            Map<String, Object> c = content();
+            Map<String, Object> full = new LinkedHashMap<>();
+            full.put("author", c.getOrDefault("author", ""));
+            Object title = c.getOrDefault("title", "");
+            full.put("title", title instanceof Map<?, ?> ? title : Map.of("raw", title));
+            c.forEach(full::putIfAbsent);
+            out.put(WRITTEN, full);
+            return VItemMetaReading.inRegistryOrder(out);
+        }
+
         /** The raw value of a filterable value ({@code {raw: ...}} or the value itself). */
         private static Object raw(Object v) {
             return v instanceof Map<?, ?> m && m.containsKey("raw") ? m.get("raw") : v;
@@ -291,6 +308,14 @@ public final class VMetaKinds {
         }
 
         @Override
+        public net.kyori.adventure.inventory.Book asBook() {
+            Component t = title();
+            Component a = author();
+            return net.kyori.adventure.inventory.Book.book(
+                    t == null ? Component.empty() : t, a == null ? Component.empty() : a, pages());
+        }
+
+        @Override
         public BookMeta title(Component title) {
             setTitle(title == null ? null : LEGACY.serialize(title));
             return this;
@@ -355,7 +380,7 @@ public final class VMetaKinds {
             return new BookMeta.Spigot() {
                 @Override
                 public net.md_5.bungee.api.chat.BaseComponent[] getPage(int page) {
-                    return net.md_5.bungee.chat.ComponentSerializer.parse(Texts.json(page(page)));
+                    return Texts.toBungee(page(page));
                 }
 
                 @Override
@@ -366,7 +391,7 @@ public final class VMetaKinds {
                 @Override
                 public List<net.md_5.bungee.api.chat.BaseComponent[]> getPages() {
                     List<net.md_5.bungee.api.chat.BaseComponent[]> out = new ArrayList<>();
-                    pages().forEach(p -> out.add(net.md_5.bungee.chat.ComponentSerializer.parse(Texts.json(p))));
+                    pages().forEach(p -> out.add(Texts.toBungee(p)));
                     return out;
                 }
 

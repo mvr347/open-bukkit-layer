@@ -27,7 +27,10 @@ import org.bukkit.generator.structure.GeneratedStructure;
  * (nothing at all, as void generators of world managers), {@code terrain} (Vanilla noise, surface
  * and caves, no decorations, structures or mobs), {@code flat} (Vanilla terrain and structures of
  * the flat world type), {@code desert} (Vanilla terrain and structures with a biome provider that
- * gives only deserts: the structures check its biomes).
+ * gives only deserts: the structures check its biomes), {@code nether} (the terrain of
+ * {@code terrain} in a Nether world of the flat type). Without a plugin generator, counting only
+ * the block no decoration places: {@code netherflat} and {@code endflat}, a Nether and an End world
+ * of the flat type.
  */
 final class GenWorlds {
     private GenWorlds() {}
@@ -51,7 +54,8 @@ final class GenWorlds {
         Switches generator = switch (kind) {
             case "plots" -> new Switches(false, true, true);
             case "void" -> new Switches(false, false, false);
-            case "terrain" -> new Switches(true, false, false);
+            case "netherflat", "endflat" -> null;
+            case "terrain", "nether" -> new Switches(true, false, false);
             case "flat", "desert" -> new Switches(true, true, false);
             default -> throw new IllegalArgumentException("unknown generator kind " + kind);
         };
@@ -61,6 +65,10 @@ final class GenWorlds {
             creator.type(WorldType.FLAT);
         } else if (kind.equals("desert")) {
             creator.biomeProvider(new Deserts());
+        } else if (kind.startsWith("nether")) {
+            creator.environment(World.Environment.NETHER).type(WorldType.FLAT);
+        } else if (kind.equals("endflat")) {
+            creator.environment(World.Environment.THE_END).type(WorldType.FLAT);
         }
         World world = Bukkit.createWorld(creator);
         if (world == null) {
@@ -84,6 +92,11 @@ final class GenWorlds {
                     structures.add(s.getStructure().getKey().toString());
                 }
             }
+        }
+        if (generator == null) {
+            // Decorations of neighbouring chunks come in another order from run to run.
+            blocks.keySet().retainAll(List.of(kind.equals("endflat") ? "end_stone" : "bedrock"));
+            structures.clear();
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("blocks", blocks);

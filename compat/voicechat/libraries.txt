@@ -1,0 +1,3 @@
+# Compile-time only: Simple Voice Chat's plugin API the adapter implements (never shipped; the
+# layer downloads it at run time, VoicechatApiJar). <url> <sha1>
+https://maven.maxhenkel.de/repository/public/de/maxhenkel/voicechat/voicechat-api/2.6.27/voicechat-api-2.6.27.jar 3a3cb5bf0ed7f15abaa0f8854f96c193baa65b48

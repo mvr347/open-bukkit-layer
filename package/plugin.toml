@@ -1,7 +1,7 @@
 # The package description the server reads before it loads the library.
 id = "openbukkit"
 name = "Open Bukkit Layer"
-version = "0.1.43"
+version = "0.1.54"
 # Plugin API (ABI) version the library needs.
 api = "1.0"
 # Base name of the library: libopenbukkit_jvm.so
@@ -11,3 +11,5 @@ library = "openbukkit_jvm"
 java = 25
 # Bukkit plugins expect one main thread: every call into the layer is serialized.
 threading = "serialized"
+# Loaded after the voice chat: Simple Voice Chat's plugin API is offered on its audio.
+soft-depends = ["soulshale-voice"]

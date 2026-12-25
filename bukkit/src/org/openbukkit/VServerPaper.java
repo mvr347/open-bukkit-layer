@@ -38,26 +38,30 @@ interface VServerPaper extends Server {
     }
 
     /**
-     * Registers the permissions again: clears them, adds every plugin's declared permissions and
-     * Bukkit's own, then recalculates the players' and the console's.
+     * Registers the permissions again: clears them, adds those of the server's permissions file,
+     * every plugin's declared ones, Bukkit's own and Minecraft's, then recalculates the players' and the console's.
      */
     @Override
     default void reloadPermissions() {
         org.bukkit.plugin.PluginManager pm = getPluginManager();
         pm.clearPermissions();
+        boolean first = CustomPermissions.beforePlugins();
+        if (first) CustomPermissions.load();
         for (org.bukkit.plugin.Plugin plugin : pm.getPlugins()) {
             for (org.bukkit.permissions.Permission perm : plugin.getPluginMeta().getPermissions()) {
                 try {
                     pm.addPermission(perm);
                 } catch (IllegalArgumentException e) {
                     getLogger()
-                            .warning("Plugin " + plugin.getPluginMeta().getDisplayName()
+                            .warning("Plugin " + plugin.getDescription().getFullName()
                                     + " tried to register permission '" + perm.getName()
                                     + "' but it's already registered");
                 }
             }
         }
+        if (!first) CustomPermissions.load();
         org.bukkit.util.permissions.DefaultPermissions.registerCorePermissions();
+        VanillaPermissions.register();
         for (Player p : getOnlinePlayers()) {
             p.recalculatePermissions();
         }
@@ -85,22 +89,20 @@ interface VServerPaper extends Server {
         VEntityKinds.notNull(world, "world");
         if (!(world instanceof VWorld w)) throw new IllegalArgumentException("Invalid respawn world");
         int id = w.id;
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(id, () -> {
-                setRespawnWorld(world);
-                return null;
-            });
-            return;
-        }
         if (Layer.server.world(id) != world) throw new IllegalStateException("Respawn world not loaded");
         var out = Native.scratch().alloc(SoulCore.Location.SIZE);
         Ctx.check(org.openbukkit.abi.SoulWorlds.spawn(Ctx.current(), Api.world(id), out), "Server.setRespawnWorld");
         var at = Events.location(out, 0);
-        VanillaDispatch.apply(
-                id,
-                "setworldspawn " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ() + " " + at.getYaw()
-                        + " " + at.getPitch(),
-                "Server.setRespawnWorld");
+        WorldSystemEvents.respawnWorldChange = true;
+        try {
+            VanillaDispatch.apply(
+                    id,
+                    "setworldspawn " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ() + " " + at.getYaw()
+                            + " " + at.getPitch(),
+                    "Server.setRespawnWorld");
+        } finally {
+            WorldSystemEvents.respawnWorldChange = false;
+        }
     }
 
     /** {@code reloadResources} with the selected data packs: recipes, advancements, tags and loot again. */
@@ -123,7 +125,7 @@ interface VServerPaper extends Server {
         long[] out = new long[matrix.length];
         for (int i = 0; i < matrix.length; i++) {
             ItemStack item = matrix[i];
-            out[i] = item == null || item.isEmpty() ? SoulCore.item_stack.EMPTY : Api.stack(VItemStack.snbt(item));
+            out[i] = item == null || item.isEmpty() ? SoulCore.ITEM_STACK_EMPTY : Api.stack(VItemStack.snbt(item));
         }
         return out;
     }
@@ -169,7 +171,7 @@ interface VServerPaper extends Server {
         }
         ItemStack result = VItemStack.fromSnbt(Api.take(out.getFirst()));
         for (int i = 0; i < matrix.length; i++) {
-            long h = i + 1 < out.size() ? out.get(i + 1) : SoulCore.item_stack.EMPTY;
+            long h = i + 1 < out.size() ? out.get(i + 1) : SoulCore.ITEM_STACK_EMPTY;
             String snbt = Api.take(h);
             matrix[i] = snbt.isEmpty() ? ItemStack.empty() : VItemStack.fromSnbt(snbt);
         }

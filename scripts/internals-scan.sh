@@ -38,7 +38,7 @@ if ((${#PIN[@]} > 0)); then
 fi
 python3 scripts/internals_scan.py --cache "$CACHE" --out "$OUT" >"$OUT/plugins.txt"
 "$JAVA" -Xmx2g scripts/InternalsScan.java scan "$CLASSPATH_LIBS" "$PAPER_SERVER_JAR" "$OUT/refs.txt" "@$OUT/plugins.txt"
-CLASSPATH_LIBS="$CLASSPATH_LIBS" scripts/api-coverage.sh --calls "$OUT"
+CLASSPATH_LIBS="$CLASSPATH_LIBS" PAPER_SERVER_JAR="$PAPER_SERVER_JAR" scripts/api-coverage.sh --calls "$OUT"
 if [[ -n "$WRITE" ]]; then
     cp "$OUT/refs.txt" scripts/internals-refs.txt
 fi

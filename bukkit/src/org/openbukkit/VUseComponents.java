@@ -67,6 +67,7 @@ import org.bukkit.inventory.ItemType;
 import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.openbukkit.registry.SoundHolders;
 
 /**
  * Paper's data component values for using items (consumables, tools, weapons, blocking, reach,
@@ -76,7 +77,7 @@ import org.bukkit.potion.PotionEffectType;
 public final class VUseComponents {
     private VUseComponents() {}
 
-    private static final Key EAT_SOUND = Key.key("entity.generic.eat");
+    private static final String EAT_SOUND = "minecraft:entity.generic.eat";
 
     // ----- Reading helpers
 
@@ -108,14 +109,13 @@ public final class VUseComponents {
     }
 
     /** A sound event ({@code "id"} or {@code {sound_id, range}}). */
-    private static Key sound(Object v) {
-        Object id = v instanceof Map<?, ?> m ? m.get("sound_id") : v;
-        return id instanceof String s ? Key.key(s) : null;
+    private static org.bukkit.Sound sound(Object v) {
+        return SoundHolders.read(v);
     }
 
-    private static void put(Map<String, Object> m, String key, Key value) {
+    private static void put(Map<String, Object> m, String key, org.bukkit.Sound value) {
         if (value != null) {
-            m.put(key, value.asString());
+            m.put(key, SoundHolders.write(value));
         }
     }
 
@@ -141,6 +141,12 @@ public final class VUseComponents {
                 out.add(TypedKey.create(registryKey(), Key.key(id)));
             }
             return out;
+        }
+
+        @Override
+        public Collection<T> resolve() {
+            return resolve(
+                    io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(registryKey()));
         }
 
         @Override
@@ -233,7 +239,7 @@ public final class VUseComponents {
             }
             case ConsumeEffect.PlaySound p -> {
                 m.put("type", "minecraft:play_sound");
-                m.put("sound", p.sound().asString());
+                m.put("sound", SoundHolders.write(p.sound()));
             }
             default -> throw new IllegalArgumentException("Unknown consume effect " + effect);
         }
@@ -269,7 +275,7 @@ public final class VUseComponents {
 
     public record Teleport(float diameter, boolean directionalParticles) implements ConsumeEffect.TeleportRandomly {}
 
-    public record PlaySound(Key sound) implements ConsumeEffect.PlaySound {}
+    public record PlaySound(org.bukkit.Sound sound) implements ConsumeEffect.PlaySound {}
 
     // ----- Reading
 
@@ -282,11 +288,11 @@ public final class VUseComponents {
                 animation = ItemUseAnimation.valueOf(
                         String.valueOf(m.get("animation")).toUpperCase(Locale.ROOT));
             }
-            Key s = sound(m.get("sound"));
+            org.bukkit.Sound s = sound(m.get("sound"));
             return new Cons(
                     number(m.get("consume_seconds"), 1.6f),
                     animation,
-                    s == null ? EAT_SOUND : s,
+                    s,
                     flag(m.get("has_consume_particles"), true),
                     consumeEffects(m.get("on_consume_effects")));
         }
@@ -422,7 +428,7 @@ public final class VUseComponents {
             case Consumable c -> {
                 m.put("consume_seconds", c.consumeSeconds());
                 m.put("animation", c.animation().name().toLowerCase(Locale.ROOT));
-                m.put("sound", c.sound().asString());
+                put(m, "sound", c.sound());
                 m.put("has_consume_particles", c.hasConsumeParticles());
                 m.put("on_consume_effects", consumeEffectsNbt(c.consumeEffects()));
             }
@@ -537,7 +543,7 @@ public final class VUseComponents {
     public record Cons(
             float consumeSeconds,
             ItemUseAnimation animation,
-            Key sound,
+            org.bukkit.Sound sound,
             boolean hasConsumeParticles,
             List<ConsumeEffect> consumeEffects)
             implements Consumable {
@@ -551,7 +557,7 @@ public final class VUseComponents {
     public static final class ConsBuilder implements Consumable.Builder {
         private float seconds;
         private ItemUseAnimation animation;
-        private Key sound;
+        private org.bukkit.Sound sound;
         private boolean particles;
         private final List<ConsumeEffect> effects;
 
@@ -565,7 +571,7 @@ public final class VUseComponents {
 
         /** A builder with Vanilla's defaults (eating for 1.6 seconds). */
         public ConsBuilder() {
-            this(new Cons(1.6f, ItemUseAnimation.EAT, EAT_SOUND, true, List.of()));
+            this(new Cons(1.6f, ItemUseAnimation.EAT, SoundHolders.named(EAT_SOUND), true, List.of()));
         }
 
         @Override
@@ -584,8 +590,8 @@ public final class VUseComponents {
         }
 
         @Override
-        public Consumable.Builder sound(Key k) {
-            sound = java.util.Objects.requireNonNull(k, "sound");
+        public Consumable.Builder sound(org.bukkit.Sound k) {
+            sound = k;
             return this;
         }
 
@@ -786,8 +792,8 @@ public final class VUseComponents {
             List<DamageReduction> damageReductions,
             ItemDamageFunction itemDamage,
             RegistryKeySet<DamageType> bypassedBy,
-            Key blockSound,
-            Key disableSound)
+            org.bukkit.Sound blockSound,
+            org.bukkit.Sound disableSound)
             implements BlocksAttacks {}
 
     /** The builder of {@link Blocking}. */
@@ -797,8 +803,8 @@ public final class VUseComponents {
         private final List<DamageReduction> reductions = new ArrayList<>();
         private ItemDamageFunction damage = new DamageFunction(1, 0, 1);
         private RegistryKeySet<DamageType> bypassed;
-        private Key blockSound;
-        private Key disableSound;
+        private org.bukkit.Sound blockSound;
+        private org.bukkit.Sound disableSound;
 
         @Override
         public BlocksAttacks.Builder blockDelaySeconds(float s) {
@@ -847,13 +853,13 @@ public final class VUseComponents {
         }
 
         @Override
-        public BlocksAttacks.Builder blockSound(Key k) {
+        public BlocksAttacks.Builder blockSound(org.bukkit.Sound k) {
             blockSound = k;
             return this;
         }
 
         @Override
-        public BlocksAttacks.Builder disableSound(Key k) {
+        public BlocksAttacks.Builder disableSound(org.bukkit.Sound k) {
             disableSound = k;
             return this;
         }
@@ -875,8 +881,8 @@ public final class VUseComponents {
             KineticWeapon.Condition damageConditions,
             float forwardMovement,
             float damageMultiplier,
-            Key sound,
-            Key hitSound)
+            org.bukkit.Sound sound,
+            org.bukkit.Sound hitSound)
             implements KineticWeapon {}
 
     /** The builder of {@link Kinetic}. */
@@ -888,8 +894,8 @@ public final class VUseComponents {
         private KineticWeapon.Condition damage;
         private float forward;
         private float multiplier = 1;
-        private Key sound;
-        private Key hitSound;
+        private org.bukkit.Sound sound;
+        private org.bukkit.Sound hitSound;
 
         @Override
         public KineticWeapon.Builder contactCooldownTicks(int t) {
@@ -940,13 +946,13 @@ public final class VUseComponents {
         }
 
         @Override
-        public KineticWeapon.Builder sound(Key k) {
+        public KineticWeapon.Builder sound(org.bukkit.Sound k) {
             sound = k;
             return this;
         }
 
         @Override
-        public KineticWeapon.Builder hitSound(Key k) {
+        public KineticWeapon.Builder hitSound(org.bukkit.Sound k) {
             hitSound = k;
             return this;
         }
@@ -957,15 +963,15 @@ public final class VUseComponents {
         }
     }
 
-    public record Piercing(boolean dealsKnockback, boolean dismounts, Key sound, Key hitSound)
+    public record Piercing(boolean dealsKnockback, boolean dismounts, org.bukkit.Sound sound, org.bukkit.Sound hitSound)
             implements PiercingWeapon {}
 
     /** The builder of {@link Piercing}. */
     public static final class PiercingBuilder implements PiercingWeapon.Builder {
         private boolean knockback = true;
         private boolean dismounts;
-        private Key sound;
-        private Key hitSound;
+        private org.bukkit.Sound sound;
+        private org.bukkit.Sound hitSound;
 
         @Override
         public PiercingWeapon.Builder dealsKnockback(boolean b) {
@@ -980,13 +986,13 @@ public final class VUseComponents {
         }
 
         @Override
-        public PiercingWeapon.Builder sound(Key k) {
+        public PiercingWeapon.Builder sound(org.bukkit.Sound k) {
             sound = k;
             return this;
         }
 
         @Override
-        public PiercingWeapon.Builder hitSound(Key k) {
+        public PiercingWeapon.Builder hitSound(org.bukkit.Sound k) {
             hitSound = k;
             return this;
         }

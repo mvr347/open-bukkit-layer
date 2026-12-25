@@ -10,9 +10,9 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.permissions.Permission;
 
 /**
- * Command senders other than players and the console: command blocks (with the permissions of
- * the console, as operators' command blocks run every command) and Paper's feedback-forwarding
- * sender of {@code Server.createCommandSender}.
+ * Command senders other than players and the console: command blocks (an operator's permissions,
+ * shared by all of them) and Paper's feedback-forwarding sender of {@code Server.createCommandSender}
+ * (the console's permissions).
  */
 final class VSenders {
     private VSenders() {}
@@ -42,31 +42,80 @@ final class VSenders {
         return s;
     }
 
-    /** Permissions of the console: everything. */
+    /**
+     * Server-side senders with an operator's permissions as Bukkit's {@code PermissibleBase} gives
+     * them (permissions whose default is false or not-op are not granted, attachments count).
+     */
     abstract static class Trusted implements CommandSender {
+        /** The permissions this sender answers with. */
+        abstract org.bukkit.permissions.PermissibleBase perm();
+
         @Override
         public boolean hasPermission(String node) {
-            return true;
+            return perm().hasPermission(node);
         }
 
         @Override
         public boolean hasPermission(Permission perm) {
-            return true;
+            return perm().hasPermission(perm);
         }
 
         @Override
         public boolean isPermissionSet(String name) {
-            return true;
+            return perm().isPermissionSet(name);
         }
 
         @Override
         public boolean isPermissionSet(Permission perm) {
-            return true;
+            return perm().isPermissionSet(perm);
+        }
+
+        @Override
+        public org.bukkit.permissions.PermissionAttachment addAttachment(
+                org.bukkit.plugin.Plugin plugin, String name, boolean value) {
+            return perm().addAttachment(plugin, name, value);
+        }
+
+        @Override
+        public org.bukkit.permissions.PermissionAttachment addAttachment(org.bukkit.plugin.Plugin plugin) {
+            return perm().addAttachment(plugin);
+        }
+
+        @Override
+        public org.bukkit.permissions.PermissionAttachment addAttachment(
+                org.bukkit.plugin.Plugin plugin, String name, boolean value, int ticks) {
+            return perm().addAttachment(plugin, name, value, ticks);
+        }
+
+        @Override
+        public org.bukkit.permissions.PermissionAttachment addAttachment(org.bukkit.plugin.Plugin plugin, int ticks) {
+            return perm().addAttachment(plugin, ticks);
+        }
+
+        @Override
+        public void removeAttachment(org.bukkit.permissions.PermissionAttachment attachment) {
+            perm().removeAttachment(attachment);
+        }
+
+        @Override
+        public void recalculatePermissions() {
+            perm().recalculatePermissions();
+        }
+
+        @Override
+        public java.util.Set<org.bukkit.permissions.PermissionAttachmentInfo> getEffectivePermissions() {
+            return perm().getEffectivePermissions();
         }
 
         @Override
         public boolean isOp() {
             return true;
+        }
+
+        @Override
+        public void setOp(boolean value) {
+            throw new UnsupportedOperationException(
+                    "Cannot change operator status of " + getClass().getName());
         }
 
         @Override
@@ -118,6 +167,44 @@ final class VSenders {
     abstract static class CommandBlock extends Trusted implements BlockCommandSender {
         Block block;
 
+        /** One set of permissions for every command block, as on Paper: an operator that stays one. */
+        private static volatile org.bukkit.permissions.PermissibleBase shared;
+
+        @Override
+        org.bukkit.permissions.PermissibleBase perm() {
+            org.bukkit.permissions.PermissibleBase p = shared;
+            if (p == null) {
+                synchronized (CommandBlock.class) {
+                    p = shared;
+                    if (p == null) {
+                        p = new org.bukkit.permissions.PermissibleBase(new org.bukkit.permissions.ServerOperator() {
+                            @Override
+                            public boolean isOp() {
+                                return true;
+                            }
+
+                            @Override
+                            public void setOp(boolean value) {
+                                throw new UnsupportedOperationException("Cannot change operator status of a block");
+                            }
+                        });
+                        shared = p;
+                    }
+                }
+            }
+            return p;
+        }
+
+        @Override
+        public boolean isOp() {
+            return perm().isOp();
+        }
+
+        @Override
+        public void setOp(boolean value) {
+            perm().setOp(value);
+        }
+
         @Override
         public Block getBlock() {
             return block;
@@ -158,6 +245,12 @@ final class VSenders {
     /** Paper's {@code FeedbackForwardingSender}. */
     abstract static class Feedback extends Trusted {
         Consumer<? super Component> feedback;
+
+        /** The console's permissions, attachments included, as Paper's. */
+        @Override
+        org.bukkit.permissions.PermissibleBase perm() {
+            return Layer.server.console.perm();
+        }
 
         @Override
         public String getName() {

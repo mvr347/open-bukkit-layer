@@ -211,9 +211,6 @@ final class VBlockSources {
     }
 
     static boolean blockCall(VWorld world, int x, int y, int z, PosCall call, String what) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> blockCall(world, x, y, z, call, what));
-        }
         var s = org.openbukkit.jvm.Native.scratch();
         java.lang.foreign.MemorySegment pos = s.alloc(org.openbukkit.abi.SoulCore.BlockPos.SIZE);
         pos.set(java.lang.foreign.ValueLayout.JAVA_INT, org.openbukkit.abi.SoulCore.BlockPos.x, x);
@@ -225,7 +222,8 @@ final class VBlockSources {
     }
 
     /** A dispenser's state: its projectile source and a dispense as on a redstone pulse. */
-    public abstract static class VDispenser extends VContainerState implements org.bukkit.block.Dispenser {
+    public abstract static class VDispenser extends VContainerState
+            implements org.bukkit.block.Dispenser, VLootRecords {
         protected VDispenser(VWorld world, int x, int y, int z, int state) {
             super(world, x, y, z, state);
         }
@@ -247,7 +245,7 @@ final class VBlockSources {
     }
 
     /** A dropper's state: a drop as on a redstone pulse. */
-    public abstract static class VDropper extends VContainerState implements org.bukkit.block.Dropper {
+    public abstract static class VDropper extends VContainerState implements org.bukkit.block.Dropper, VLootRecords {
         protected VDropper(VWorld world, int x, int y, int z, int state) {
             super(world, x, y, z, state);
         }

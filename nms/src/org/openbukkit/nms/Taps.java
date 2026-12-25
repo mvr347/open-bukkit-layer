@@ -9,6 +9,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.papermc.paper.network.ChannelInitializeListenerHolder;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
+import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConnectionListener;
 
@@ -58,11 +60,19 @@ public final class Taps {
      * Players in play whose mirror's own channel has a plugin's handler: their connection is
      * tapped from its next packet on ({@link #late}).
      */
-    private static volatile java.util.Set<UUID> late = java.util.Set.of();
+    private static final java.util.Set<UUID> late = ConcurrentHashMap.newKeySet();
+    /** Held while the tap starts or stops; a world's thread only tries it. */
+    private static final java.util.concurrent.locks.ReentrantLock SWITCH =
+            new java.util.concurrent.locks.ReentrantLock();
+
+    /** How long a connection's handshake waits at most for the shadow server's start. */
+    private static final long START_WAIT_MILLIS = 60_000;
 
     private static boolean lateLogged;
     private static final Map<Long, TapChannel> BY_CONNECTION = new ConcurrentHashMap<>();
     private static final Map<UUID, TapChannel> BY_PLAYER = new ConcurrentHashMap<>();
+    /** Connections in their login by the (lower case) name of their hello. */
+    private static final Map<String, TapChannel> LOGGING_IN = new ConcurrentHashMap<>();
 
     @ChannelHandler.Sharable
     private static final class Acceptor extends ChannelInboundHandlerAdapter {
@@ -81,6 +91,11 @@ public final class Taps {
         }
     }
 
+    /** The shadow server's listening channel; null before the start. */
+    static TapChannel.Server server() {
+        return server;
+    }
+
     /** Gives the shadow server its network (at start, before plugins enable). */
     @SuppressWarnings("unchecked")
     static void init(MinecraftServer s) {
@@ -93,13 +108,13 @@ public final class Taps {
         connections = (List<Connection>) Fields.get(listener, ServerConnectionListener.class, "connections");
         Fields.set(s, MinecraftServer.class, "connection", listener);
         server = channel;
-        VirtualChannel.loop().scheduleWithFixedDelay(Taps::check, 1, 1, TimeUnit.SECONDS);
+        VirtualChannel.timers().scheduleWithFixedDelay(Taps::check, 1, 1, TimeUnit.SECONDS);
     }
 
     /** Checks whether to tap at once (a plugin added its first channel listener). */
     public static void wake() {
         if (server != null) {
-            VirtualChannel.loop().execute(Taps::check);
+            VirtualChannel.timers().execute(Taps::check);
         }
     }
 
@@ -107,9 +122,22 @@ public final class Taps {
      * After the player's join listeners: Paper tells the client its chunk cache center only
      * then, Soulshale already did with the join. A tapped connection gets it once more through
      * the plugins' handlers, for plugins that learn a player's view from it (BetterView).
+     * Handlers the listeners added to a connection that is not tapped yet get its packets at
+     * once: the player list goes out next, and TAB leaves out players it did not see there.
      */
     static void afterJoin(UUID player) {
         TapChannel c = BY_PLAYER.get(player);
+        if (c != null) {
+            c.loop.release();
+        } else if (server != null && Mirrors.pluginChannel(player) && SWITCH.tryLock()) {
+            // Not while check() runs: that one finds the player, or the next one does.
+            try {
+                late.add(player);
+                tap(true);
+            } finally {
+                SWITCH.unlock();
+            }
+        }
         net.minecraft.server.level.ServerPlayer p = Mirrors.player(player);
         if (c != null
                 && c.isActive()
@@ -127,37 +155,38 @@ public final class Taps {
 
     /**
      * Starts or stops tapping as plugins add or remove their handlers (on the listening channel
-     * or as Paper's {@link ChannelInitializeListenerHolder} listeners); drops idle connections.
+     * or as Paper's {@link ChannelInitializeListenerHolder} listeners), but not while a tapped
+     * player is online; drops idle connections.
      */
     static void check() {
+        SWITCH.lock();
         try {
             TapChannel.Server s = server;
-            late = Mirrors.pluginChannels();
-            boolean wanted = ChannelInitializeListenerHolder.any()
+            LoginConnections.expire();
+            java.util.Set<UUID> untapped = Mirrors.pluginChannels();
+            late.retainAll(untapped);
+            late.addAll(untapped);
+            // A plugin that replaced the acceptor's child handler (Sonar) wraps every new channel.
+            boolean wrapped =
+                    s.pipeline().get(ACCEPTOR) instanceof Acceptor a && !(a.childHandler instanceof LocalRelay);
+            boolean handlers = ChannelInitializeListenerHolder.any()
+                    || wrapped
                     || s.pipeline().names().stream()
-                            .anyMatch(n -> !n.equals(ACCEPTOR) && !n.startsWith("DefaultChannelPipeline$TailContext"))
+                            .anyMatch(n -> !n.equals(ACCEPTOR) && !n.startsWith("DefaultChannelPipeline$TailContext"));
+            // Such handlers may answer HTTP on the game port (a resource pack server), as on Paper.
+            HttpChannel.check(handlers);
+            // A tapped player's channel is its connection's for plugins (TAB's handler and packets)
+            // until it leaves, also when it was tapped from its handshake for another player's sake.
+            boolean wanted = handlers
                     || !late.isEmpty()
-                    || BY_CONNECTION.values().stream().anyMatch(c -> c.late);
-            if (wanted != tapping) {
-                if (wanted && !Nms.host().packetTap(true)) {
-                    return;
-                }
-                tapping = wanted;
-                if (!wanted) {
-                    Nms.host().packetTap(false);
-                    BY_CONNECTION.values().forEach(Taps::closeQuietly);
-                } else {
-                    Nms.host()
-                            .log(
-                                    NmsHost.INFO,
-                                    "A plugin taps the network (" + s.pipeline().names()
-                                            + "): the server's packets pass the Netty pipelines from now on");
-                }
+                    || BY_CONNECTION.values().stream().anyMatch(c -> c.player != null);
+            if (!tap(wanted)) {
+                return;
             }
             long now = System.nanoTime();
             for (TapChannel c : BY_CONNECTION.values()) {
                 if (now - c.lastPacket > IDLE_NANOS
-                        && (c.player == null || Nms.host().player(c.player) == null)) {
+                        && (c.player == null || !Nms.host().online(c.player))) {
                     closeQuietly(c);
                 } else if (c.player == null) {
                     // A connection that ends before the login is finished gets no quit: its
@@ -173,7 +202,31 @@ public final class Taps {
             }
         } catch (Throwable t) {
             Nms.host().log(NmsHost.ERROR, "Network tap check failed: " + t);
+        } finally {
+            SWITCH.unlock();
         }
+    }
+
+    /** Starts or stops tapping (with {@link #SWITCH} held); false when it cannot start. */
+    private static boolean tap(boolean wanted) {
+        if (wanted == tapping) {
+            return true;
+        }
+        if (wanted && !Nms.host().packetTap(true)) {
+            return false;
+        }
+        tapping = wanted;
+        if (!wanted) {
+            Nms.host().packetTap(false);
+            BY_CONNECTION.values().forEach(Taps::closeQuietly);
+        } else {
+            Nms.host()
+                    .log(
+                            NmsHost.INFO,
+                            "A plugin taps the network (" + server.pipeline().names()
+                                    + "): the server's packets pass the Netty pipelines from now on");
+        }
+        return true;
     }
 
     /**
@@ -194,7 +247,13 @@ public final class Taps {
         if (c == null) {
             if (state == PLAY && player != null && late.contains(player)) {
                 c = late(connection, address, player);
-            } else if (state == HANDSHAKE && direction == SERVERBOUND) {
+            } else if (state == HANDSHAKE
+                    && direction == SERVERBOUND
+                    && Nms.awaitClientbound(START_WAIT_MILLIS) != null) {
+                // A client that connects while the plugins load (a plugin tapped the listening
+                // channel, the shadow server has no registries yet) waits for them: on Paper the
+                // server listens only once they are loaded, and the plugins see every connection.
+                // Without a shadow server it stays untapped.
                 c = open(connection, address);
             }
             // Other connections that started before the tap stay untapped.
@@ -209,6 +268,13 @@ public final class Taps {
         if (state == LOGIN && direction == CLIENTBOUND && c.profile == null) {
             c.profile = profile(body);
         }
+        if (state == LOGIN && direction == SERVERBOUND && c.loginName == null) {
+            String name = helloName(body);
+            if (name != null) {
+                c.loginName = name.toLowerCase(Locale.ROOT);
+                LOGGING_IN.put(c.loginName, c);
+            }
+        }
         if (state == HANDSHAKE && direction == SERVERBOUND) {
             c.clientProtocol = protocol(body);
         }
@@ -216,6 +282,9 @@ public final class Taps {
             // Not while check() asks whether the connection is open (that would release the
             // hold Configuration.begin takes).
             synchronized (c.stateLock) {
+                if (c.state == LOGIN && c.loginName != null) {
+                    LOGGING_IN.remove(c.loginName, c);
+                }
                 boolean configured = c.state == CONFIGURATION && state == PLAY;
                 c.enter(state);
                 if (state == CONFIGURATION) {
@@ -262,6 +331,27 @@ public final class Taps {
             // not a body Mojang's code reads
         }
         return null;
+    }
+
+    /** The name of a login's hello body, null for another packet. */
+    private static String helloName(byte[] body) {
+        ByteBuf buf = Unpooled.wrappedBuffer(body);
+        try {
+            if (LoginProtocols.SERVERBOUND.codec().decode(buf) instanceof ServerboundHelloPacket p) {
+                return p.name();
+            }
+        } catch (RuntimeException e) {
+            // not a body Mojang's code reads
+        }
+        return null;
+    }
+
+    /**
+     * The tapped connection that logs in with {@code name} (as Paper's login connection has it), null
+     * when none is tapped.
+     */
+    public static io.netty.channel.Channel login(String name) {
+        return name == null ? null : LOGGING_IN.get(name.toLowerCase(Locale.ROOT));
     }
 
     /** The packet id of a body (its leading {@code VarInt}); -1 when unreadable. */
@@ -338,7 +428,6 @@ public final class Taps {
         }
         c = new TapChannel(server, id, address);
         c.player = player;
-        c.late = true;
         TapChannel channel = c;
         // Mojang's pipeline as the server's initializer builds it when the channel registers (not
         // through the listening channel: its handlers saw this connection start long ago).
@@ -363,9 +452,7 @@ public final class Taps {
         connections.add(c.connection);
         c.closeFuture().addListener(f -> forget(channel));
         java.util.List<String> moved = Mirrors.tapped(player, c);
-        java.util.Set<UUID> waiting = new java.util.HashSet<>(late);
-        waiting.remove(player);
-        late = waiting;
+        late.remove(player);
         if (!lateLogged) {
             lateLogged = true;
             Nms.host()
@@ -377,8 +464,28 @@ public final class Taps {
         return c;
     }
 
+    /** Puts a connection into the shadow server's connections (a login the tap does not see). */
+    static void list(Connection c) {
+        List<Connection> list = connections;
+        if (list != null) {
+            list.add(c);
+        }
+    }
+
+    /** Takes a connection of {@link #list} out again. */
+    static void unlist(Connection c) {
+        List<Connection> list = connections;
+        if (list != null) {
+            list.remove(c);
+        }
+    }
+
     private static void forget(TapChannel c) {
         BY_CONNECTION.remove(c.id, c);
+        String name = c.loginName;
+        if (name != null) {
+            LOGGING_IN.remove(name, c);
+        }
         UUID p = c.player;
         if (p != null) {
             BY_PLAYER.remove(p, c);
@@ -407,6 +514,7 @@ public final class Taps {
         if (c == null) {
             return;
         }
+        c.loop.hold();
         synchronized (c.stateLock) {
             if (c.state == CONFIGURATION) {
                 c.enter(PLAY);
@@ -415,10 +523,21 @@ public final class Taps {
         }
     }
 
-    /** A player left: the channel closes (plugins see the disconnect). */
+    /**
+     * A player left: the channel closes (plugins see the disconnect). When the same player logs in
+     * again meanwhile, that connection waits in its configuration for this quit: it stays.
+     */
     static void quit(UUID player) {
-        TapChannel c = BY_PLAYER.remove(player);
+        TapChannel c = Mirrors.tap(player);
+        if (c == null) {
+            c = BY_PLAYER.get(player);
+            if (c != null && c.state != PLAY) {
+                return;
+            }
+        }
         if (c != null) {
+            BY_PLAYER.remove(player, c);
+            c.loop.release();
             closeQuietly(c);
         }
     }

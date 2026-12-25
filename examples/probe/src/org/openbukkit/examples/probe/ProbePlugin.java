@@ -18,9 +18,23 @@ import org.bukkit.plugin.java.JavaPlugin;
  * is enabled and the commands it registered.
  */
 public final class ProbePlugin extends JavaPlugin {
+    /** Whether the block tag {@code minecraft:slabs} held oak slabs in {@code onLoad} (GSit reads its seat blocks there). */
+    static boolean slabsOnLoad;
+
+    @Override
+    public void onLoad() {
+        var slabs = org.bukkit.Bukkit.getTag(
+                org.bukkit.Tag.REGISTRY_BLOCKS, org.bukkit.NamespacedKey.minecraft("slabs"), org.bukkit.Material.class);
+        slabsOnLoad = slabs != null && slabs.isTagged(org.bukkit.Material.OAK_SLAB);
+    }
+
     @Override
     public void onEnable() {
         getServer().getScheduler().runTaskLater(this, this::write, 1);
+        var remote = getCommand("ssrcon");
+        if (remote != null) {
+            remote.setExecutor(new RemoteConsoleProbe(this));
+        }
         var command = getCommand("ssprobe");
         if (command != null) {
             command.setExecutor(new ScenarioProbe(this));

@@ -34,9 +34,8 @@ record PaperChunkSnapshotProvider(ServerLevel level, Server server, JavaPlugin p
             }
             CompoundTag tag = data.get();
             ChunkStatus status = tag.read("Status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
-            BelowZeroRetrogen retrogen =
-                    tag.read("below_zero_retrogen", BelowZeroRetrogen.CODEC).orElse(null);
-            if (ChunkSnapshotEligibility.get(status, retrogen) != ChunkSnapshotEligibility.ELIGIBLE) {
+            // no below-zero retrogen since 26.4
+            if (ChunkSnapshotEligibility.get(status, (BelowZeroRetrogen) null) != ChunkSnapshotEligibility.ELIGIBLE) {
                 return null;
             }
             return ChunkSnapshotFactory.snapshotFromChunkData(height, type, sectionDecoder, tag);

@@ -41,7 +41,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         if (NativeProps.hasWeatherFlags()) {
             return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.raining) != 0;
         }
-        return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.weather) != SoulWorlds.weather.CLEAR;
+        return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.weather) != SoulWorlds.WEATHER_CLEAR;
     }
 
     /** The thunder flag, as on Paper also while it does not rain (worlds 1.12). */
@@ -50,7 +50,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         if (NativeProps.hasWeatherFlags()) {
             return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.thundering) != 0;
         }
-        return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.weather) == SoulWorlds.weather.THUNDER;
+        return weather().get(JAVA_INT, SoulWorlds.WeatherInfo.weather) == SoulWorlds.WEATHER_THUNDER;
     }
 
     /** {@code world_prop.RAINING} and {@code THUNDERING} of worlds 1.12. */
@@ -80,11 +80,12 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
 
     @Override
     public void setClearWeatherDuration(int duration) {
-        Ctx.check(setWeather(SoulWorlds.weather.CLEAR, Math.max(duration, 0)), "World.setClearWeatherDuration");
+        Ctx.check(setWeather(SoulWorlds.WEATHER_CLEAR, Math.max(duration, 0)), "World.setClearWeatherDuration");
     }
 
     @Override
     public void setStorm(boolean storm) {
+        if (storm != hasStorm()) PaperRefusals.syncEvent("WeatherChangeEvent");
         boolean thunder = isThundering();
         if (storm != hasStorm()
                 && Events.listens(org.bukkit.event.weather.WeatherChangeEvent.class)
@@ -103,8 +104,8 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         Ctx.check(
                 setWeather(
                         !storm
-                                ? SoulWorlds.weather.CLEAR
-                                : thunder ? SoulWorlds.weather.THUNDER : SoulWorlds.weather.RAIN,
+                                ? SoulWorlds.WEATHER_CLEAR
+                                : thunder ? SoulWorlds.WEATHER_THUNDER : SoulWorlds.WEATHER_RAIN,
                         0),
                 "World.setStorm");
     }
@@ -112,6 +113,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
     /** Thunder off leaves the rain, as on Paper; thunder on rains (the host's thunder is a thunderstorm). */
     @Override
     public void setThundering(boolean thundering) {
+        if (thundering != isThundering()) PaperRefusals.syncEvent("ThunderChangeEvent");
         if (thundering != isThundering()
                 && Events.listens(org.bukkit.event.weather.ThunderChangeEvent.class)
                 && !new org.bukkit.event.weather.ThunderChangeEvent(
@@ -127,8 +129,8 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         Ctx.check(
                 setWeather(
                         thundering
-                                ? SoulWorlds.weather.THUNDER
-                                : hasStorm() ? SoulWorlds.weather.RAIN : SoulWorlds.weather.CLEAR,
+                                ? SoulWorlds.WEATHER_THUNDER
+                                : hasStorm() ? SoulWorlds.WEATHER_RAIN : SoulWorlds.WEATHER_CLEAR,
                         0),
                 "World.setThundering");
     }
@@ -149,7 +151,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         MemorySegment rule = s.str(name);
         MemorySegment out = s.strBuf(64);
         int status = SoulWorlds.game_rule(Native.plugin, world, rule, out);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             WorldApi.info(id);
             return null;
         }
@@ -202,6 +204,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         if (rule instanceof LegacyGameRule<?, T> legacy) {
             return setGameRuleValue(ruleName(legacy.modern), String.valueOf(legacy.toModern(value)));
         }
+        PaperRefusals.syncEvent("PaperWorldGameRuleChangeEvent");
         return setRule(rule, ruleName(rule), String.valueOf(value));
     }
 
@@ -212,7 +215,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
             return false;
         }
         var s = Native.scratch();
-        return SoulWorlds.set_game_rule(Native.plugin, nativeWorld(), s.str(name), s.str(text)) == SoulCore.status.OK;
+        return SoulWorlds.set_game_rule(Native.plugin, nativeWorld(), s.str(name), s.str(text)) == SoulCore.STATUS_OK;
     }
 
     @Override
@@ -271,14 +274,7 @@ public abstract class VWorldRules extends org.bukkit.craftbukkit.CraftWorld {
         io.papermc.paper.world.WorldClock clock = io.papermc.paper.registry.RegistryAccess.registryAccess()
                 .getRegistry(io.papermc.paper.registry.RegistryKey.WORLD_CLOCK)
                 .get(k);
-        return clock != null
-                ? clock
-                : new io.papermc.paper.world.WorldClock() {
-                    @Override
-                    public org.bukkit.NamespacedKey getKey() {
-                        return k;
-                    }
-                };
+        return clock != null ? clock : new org.openbukkit.registry.KeyedClock(k);
     }
 
     private boolean dimensionFlag(String field, boolean fallback) {

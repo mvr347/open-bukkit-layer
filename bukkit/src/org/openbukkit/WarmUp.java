@@ -4,12 +4,15 @@ package org.openbukkit;
 import java.net.InetAddress;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.openbukkit.abi.SoulCore;
+import org.openbukkit.jvm.Native;
 
 /**
  * Prepares what the first login and join would otherwise pay for: the generated player, profile
- * and inventory classes ({@link Impl}), the event classes and the text serializers. Runs once
- * after startup on a low-priority daemon thread and only does pure Java work: no plugin is
- * called, no event fired, nothing native touched, so it may run beside the server thread.
+ * and inventory classes ({@link Impl}), the event classes and the text serializers; with a building
+ * plugin also what its first large edit would. Runs once after startup on a low-priority daemon
+ * thread and only does pure Java work: no plugin is called, no event fired, no native call made, so
+ * it may run beside the server thread.
  */
 final class WarmUp {
     private WarmUp() {}
@@ -53,5 +56,23 @@ final class WarmUp {
         } catch (Throwable ignored) {
             // the first login does it then
         }
+        try {
+            if (NmsMode.running() && NmsChunks.available() && editsSections()) {
+                NmsChunks.warmUp();
+                org.openbukkit.nms.Nms.rehearseChunkEdits();
+            }
+        } catch (Throwable t) {
+            Native.log(SoulCore.LOG_LEVEL_DEBUG, "Chunk edits were not prepared: " + Native.trace(t));
+        }
+    }
+
+    /** Whether an enabled plugin writes into Minecraft's chunk sections. */
+    private static boolean editsSections() {
+        for (VPluginClassLoader loader : VPluginClassLoader.ALL) {
+            if (NmsMode.editsSections(loader.jar())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

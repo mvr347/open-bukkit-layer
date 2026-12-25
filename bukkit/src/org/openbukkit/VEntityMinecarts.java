@@ -42,7 +42,7 @@ final class VEntityMinecarts {
         @Override
         default void setDisplayBlockData(BlockData data) {
             if (data == null) {
-                VEntityKinds.noRemove(this, "DisplayState", "a minecart's display block");
+                VEntityKinds.clear(this, "DisplayState");
                 return;
             }
             merge(this, "DisplayState", VEntityKinds.blockDataNbt(data));
@@ -90,6 +90,27 @@ final class VEntityMinecarts {
         default void setCommand(String command) {
             merge(this, "Command", command == null ? "" : command);
         }
+
+        @Override
+        default net.kyori.adventure.text.Component lastOutput() {
+            Object output = nbt(this).get("LastOutput");
+            return output == null ? net.kyori.adventure.text.Component.empty() : VEntityKinds.text(output);
+        }
+
+        @Override
+        default void lastOutput(net.kyori.adventure.text.Component output) {
+            merge(this, "LastOutput", VEntityKinds.textNbt(output));
+        }
+
+        @Override
+        default int getSuccessCount() {
+            return integer(this, "SuccessCount", 0);
+        }
+
+        @Override
+        default void setSuccessCount(int count) {
+            merge(this, "SuccessCount", count);
+        }
     }
 
     public interface KPoweredMinecart extends PoweredMinecart {
@@ -127,7 +148,7 @@ final class VEntityMinecarts {
         }
     }
 
-    public interface KSpawnerMinecart extends org.bukkit.entity.minecart.SpawnerMinecart, VSpawnerData {
+    public interface KSpawnerMinecart extends org.bukkit.entity.minecart.SpawnerMinecart, VSpawnerTimes {
         @Override
         default Object spawnTag(String key) {
             return nbt(this).get(key);
@@ -194,13 +215,18 @@ final class VEntityMinecarts {
         }
 
         @Override
-        default boolean isIgnited() {
-            return getFuseTicks() > -1;
+        default float getYield() {
+            return floatOf(this, "explosion_power", VEntityMobsMore.TNT_POWER);
+        }
+
+        @Override
+        default void setYield(float yield) {
+            merge(this, "explosion_power", yield);
         }
 
         @Override
         default float getExplosionSpeedFactor() {
-            return floatOf(this, "explosion_speed_factor", 0.75f);
+            return floatOf(this, "explosion_speed_factor", 1f);
         }
 
         @Override

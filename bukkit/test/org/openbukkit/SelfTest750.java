@@ -10,6 +10,7 @@ import com.destroystokyo.paper.event.player.PlayerHandshakeEvent;
 import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import net.kyori.adventure.text.Component;
@@ -26,6 +27,7 @@ import org.bukkit.plugin.EventExecutor;
 import org.openbukkit.abi.SoulCommands.Sender;
 import org.openbukkit.abi.SoulCommands.SuggestRequest;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulEvents;
 
 /**
  * #750: Paper's {@code PlayerHandshakeEvent} of a login and {@code AsyncChatCommandDecorateEvent} of the
@@ -43,6 +45,54 @@ final class SelfTest750 {
     static void run() {
         handshake();
         decorate();
+        commandMessage();
+    }
+
+    /** The message in the answer of {@link #commandMessage}. */
+    private static String answered;
+
+    private static void answer(MemorySegment state, MemorySegment text, int format) {
+        answered = org.openbukkit.jvm.Native.string(text);
+    }
+
+    /** The message of a chat command, whoever runs it: a changed one is the answer, a cancelled change is none. */
+    private static void commandMessage() {
+        AtomicReference<Boolean> cancel = new AtomicReference<>(false);
+        Listener listener = listen(AsyncChatCommandDecorateEvent.class, (l, ev) -> {
+            AsyncChatCommandDecorateEvent d = (AsyncChatCommandDecorateEvent) ev;
+            check(
+                    d.player() == null && d.originalMessage().equals(Component.text("hi")),
+                    "command message: no player, the message");
+            d.result(Component.text("hello"));
+            d.setCancelled(cancel.get());
+        });
+        try (Arena arena = Arena.ofConfined()) {
+            var out = arena.allocate(SoulCore.TextOut.SIZE, 8);
+            out.set(
+                    ADDRESS,
+                    SoulCore.TextOut.set,
+                    org.openbukkit.jvm.Native.upcall(SelfTest750.class, "answer", SoulCore.Fn.TextSetFn));
+            var e = arena.allocate(SoulEvents.CommandMessageEvent.SIZE, 8);
+            byte[] json = "\"hi\"".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var text = arena.allocate(json.length);
+            text.copyFrom(MemorySegment.ofArray(json));
+            e.set(ADDRESS, SoulEvents.CommandMessageEvent.message + SoulCore.Str.ptr, text);
+            e.set(
+                    java.lang.foreign.ValueLayout.JAVA_LONG,
+                    SoulEvents.CommandMessageEvent.message + SoulCore.Str.len,
+                    json.length);
+            e.set(ADDRESS, SoulEvents.CommandMessageEvent.message_out, out);
+            ClientEvents.commandMessage(e).allStages();
+            check(
+                    answered != null && Events.fromJson(answered).equals(Component.text("hello")),
+                    "command message: the changed one is the answer");
+            answered = null;
+            cancel.set(true);
+            ClientEvents.commandMessage(e).allStages();
+            check(answered == null, "command message: a cancelled change leaves it");
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
     }
 
     private static org.bukkit.plugin.Plugin plugin() {
@@ -151,7 +201,7 @@ final class SelfTest750 {
         try (var arena = Arena.ofConfined()) {
             var sender = arena.allocate(Sender.LAYOUT);
             sender.set(JAVA_INT, Sender.size, (int) Sender.SIZE);
-            sender.set(JAVA_INT, Sender.kind, org.openbukkit.abi.SoulCommands.sender.PLAYER);
+            sender.set(JAVA_INT, Sender.kind, org.openbukkit.abi.SoulCommands.SENDER_PLAYER);
             sender.set(JAVA_DOUBLE, Sender.pos + SoulCore.Vec3.x, 3.5);
             sender.set(JAVA_DOUBLE, Sender.pos + SoulCore.Vec3.y, 65);
             sender.set(JAVA_DOUBLE, Sender.pos + SoulCore.Vec3.z, -4.25);
@@ -177,9 +227,9 @@ final class SelfTest750 {
                     .build();
             String node = CommandTrees.of("travel", tree, "").get(1).permission();
             check(
-                    Commands.permissionFor(player, node, at) == org.openbukkit.abi.SoulCommands.permission.ALLOW
+                    Commands.permissionFor(player, node, at) == org.openbukkit.abi.SoulCommands.PERMISSION_ALLOW
                             && Commands.permissionFor(player, node, at.clone().add(1, 0, 0))
-                                    == org.openbukkit.abi.SoulCommands.permission.DENY
+                                    == org.openbukkit.abi.SoulCommands.PERMISSION_DENY
                             && Commands.origin(player) == null,
                     "command requirement checks the current sender location");
             check(

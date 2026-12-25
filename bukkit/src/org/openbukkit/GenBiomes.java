@@ -36,6 +36,11 @@ final class GenBiomes {
         return b;
     }
 
+    /** The key of an id, plains for an unknown one. */
+    String key(int id) {
+        return id < 0 || id >= keys.length ? "minecraft:plains" : keys[id];
+    }
+
     /** The id of a biome key, -1 for null or one the world does not have. */
     int id(String key) {
         Integer id = key == null ? null : ids.get(key);

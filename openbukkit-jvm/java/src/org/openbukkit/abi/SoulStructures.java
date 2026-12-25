@@ -3,66 +3,46 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.structures 1.0: its constants, records and functions. */
+/** Interface soulshale.structures 1.1: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulStructures {
     private SoulStructures() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 0;
+    public static final int VERSION_MINOR = 1;
 
-    /** Constants rotation. */
-    public static final class rotation {
-        private rotation() {}
-        public static final int NONE = 0;
-        public static final int CLOCKWISE_90 = 1;
-        public static final int CLOCKWISE_180 = 2;
-        public static final int COUNTERCLOCKWISE_90 = 3;
-    }
+    // Constants rotation.
+    public static final int ROTATION_NONE = 0;
+    public static final int ROTATION_CLOCKWISE_90 = 1;
+    public static final int ROTATION_CLOCKWISE_180 = 2;
+    public static final int ROTATION_COUNTERCLOCKWISE_90 = 3;
 
-    /** Constants mirror. */
-    public static final class mirror {
-        private mirror() {}
-        public static final int NONE = 0;
-        public static final int LEFT_RIGHT = 1;
-        public static final int FRONT_BACK = 2;
-    }
+    // Constants mirror.
+    public static final int MIRROR_NONE = 0;
+    public static final int MIRROR_LEFT_RIGHT = 1;
+    public static final int MIRROR_FRONT_BACK = 2;
 
-    /** Constants capture_flag. */
-    public static final class capture_flag {
-        private capture_flag() {}
-        public static final int ENTITIES = 1;
-    }
+    // Constants capture_flag.
+    public static final int CAPTURE_FLAG_ENTITIES = 1;
 
-    /** Constants place_flag. */
-    public static final class place_flag {
-        private place_flag() {}
-        public static final int ENTITIES = 1;
-        public static final int STRICT = 2;
-    }
+    // Constants place_flag.
+    public static final int PLACE_FLAG_ENTITIES = 1;
+    public static final int PLACE_FLAG_STRICT = 2;
 
-    /** Constants store_flag. */
-    public static final class store_flag {
-        private store_flag() {}
-        public static final int SAVE = 1;
-    }
+    // Constants store_flag.
+    public static final int STORE_FLAG_SAVE = 1;
 
-    /** Constants forget_flag. */
-    public static final class forget_flag {
-        private forget_flag() {}
-        public static final int DELETE = 1;
-    }
+    // Constants forget_flag.
+    public static final int FORGET_FLAG_DELETE = 1;
 
-    /** Constants palette. */
-    public static final class palette {
-        private palette() {}
-        public static final int RANDOM = -1;
-    }
+    // Constants palette.
+    public static final int PALETTE_RANDOM = -1;
 
     /** Record PlaceSpec: layout, size and field offsets. */
     public static final class PlaceSpec {
@@ -108,7 +88,7 @@ public final class SoulStructures {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.structures";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 1;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -175,12 +155,14 @@ public final class SoulStructures {
     }
     /** structures.capture [read(world)] -> u64 (normal). */
     public static int capture(MemorySegment ctx, MemorySegment world, MemorySegment area, int flags, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("structures.capture");
         Native.bump();
         try {
             return (int) H_capture.H.invokeExact(ctx, world, area, flags, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -190,12 +172,14 @@ public final class SoulStructures {
     }
     /** structures.place [write(world)] -> Bool (normal). */
     public static int place(MemorySegment ctx, MemorySegment world, long template, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("structures.place");
         Native.bump();
         try {
             return (int) H_place.H.invokeExact(ctx, world, template, spec, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -253,6 +237,55 @@ public final class SoulStructures {
         Native.bump();
         try {
             return (int) H_forget.H.invokeExact(plugin, key, flags);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_place_begin {
+        static final MethodHandle H = Native.link(T.TABLE, "structures.place_begin", 80, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_LONG, ADDRESS, ADDRESS), false);
+    }
+    /** structures.place_begin [read(world)] -> u64 (normal). */
+    public static int place_begin(MemorySegment ctx, MemorySegment world, long template, MemorySegment spec, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("structures.place_begin");
+        Native.bump();
+        try {
+            return (int) H_place_begin.H.invokeExact(ctx, world, template, spec, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_place_part {
+        static final MethodHandle H = Native.link(T.TABLE, "structures.place_part", 88, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_LONG, JAVA_INT, ADDRESS), false);
+    }
+    /** structures.place_part [write(world)] -> Bool (normal). */
+    public static int place_part(MemorySegment ctx, MemorySegment world, long placement, int max_blocks, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("structures.place_part");
+        Native.bump();
+        try {
+            return (int) H_place_part.H.invokeExact(ctx, world, placement, max_blocks, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_place_release {
+        static final MethodHandle H = Native.link(T.TABLE, "structures.place_release", 96, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG), false);
+    }
+    /** structures.place_release [global] (normal). */
+    public static int place_release(int plugin, long placement) {
+        Native.bump();
+        try {
+            return (int) H_place_release.H.invokeExact(plugin, placement);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

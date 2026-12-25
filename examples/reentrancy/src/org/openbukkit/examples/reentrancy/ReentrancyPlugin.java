@@ -31,6 +31,9 @@ import org.bukkit.plugin.java.JavaPlugin;
  * {@code reentrancy check <world>} prints what the generator saw and what the world holds. Expected:
  * no deadlock, no crash, the world loads with the generator's blocks and the settings made.
  *
+ * <p>{@code reentrancy settings <world> [plugin]} creates a world, with a plugin generator or the
+ * server's, whose {@code WorldInitEvent} reads and sets every setting ({@link InitSettings}).
+ *
  * <p>{@code reentrancy stress <prefix> <count>} creates {@code count} worlds with structures while
  * a Java thread starts threads and collects garbage without pause: the stronghold search of each
  * world asks the generator's biome provider from server threads that end right after, while the
@@ -43,6 +46,10 @@ public final class ReentrancyPlugin extends JavaPlugin implements Listener {
 
     private Generator generator;
     private volatile boolean initSeen;
+    /** The world whose init sets every setting, and what it saw. */
+    private String settingsWorld;
+
+    private InitSettings settings;
 
     @Override
     public void onEnable() {
@@ -52,6 +59,10 @@ public final class ReentrancyPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onWorldInit(WorldInitEvent event) {
         World world = event.getWorld();
+        if (world.getName().equals(settingsWorld)) {
+            settings = new InitSettings(world);
+            settings.init();
+        }
         if (generator == null || !world.getName().equals(generator.worldName)) {
             return;
         }
@@ -75,6 +86,18 @@ public final class ReentrancyPlugin extends JavaPlugin implements Listener {
                         .environment(World.Environment.NORMAL)
                         .seed(7));
                 sender.sendMessage("reentrancy create " + name + ": " + (world != null ? "loaded" : "null"));
+            }
+            case "settings" -> {
+                settingsWorld = name;
+                WorldCreator creator = new WorldCreator(name).seed(7);
+                if (args.length > 2) {
+                    creator.generator(new Generator(name));
+                }
+                Bukkit.createWorld(creator);
+                for (String line : settings == null ? List.of("no init event") : settings.report()) {
+                    sender.sendMessage("reentrancy settings " + name + ": " + line);
+                }
+                settings = null;
             }
             case "check" -> check(sender, name);
             case "stress" -> {

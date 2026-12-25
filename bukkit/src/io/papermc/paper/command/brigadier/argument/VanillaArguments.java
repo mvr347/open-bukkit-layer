@@ -416,11 +416,8 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
 
     /** A selector that names a player or an entity by its UUID (no {@code @}). */
     private static Selector readName(StringReader r, int start, boolean players) throws CommandSyntaxException {
-        String text = word(r);
-        if (text.isEmpty() || text.length() > 36) {
-            r.setCursor(start);
-            throw INVALID_NAME.createWithContext(r);
-        }
+        // As Vanilla: a (quoted or unquoted) string, a UUID or a name of at most 16 characters
+        String text = r.readString();
         UUID uuid = null;
         if (text.length() == 36 && text.chars().filter(c -> c == '-').count() == 4) {
             try {
@@ -428,6 +425,10 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
             } catch (IllegalArgumentException e) {
                 uuid = null;
             }
+        }
+        if (uuid == null && (text.isEmpty() || text.length() > 16)) {
+            r.setCursor(start);
+            throw INVALID_NAME.createWithContext(r);
         }
         if (uuid != null && players) {
             Entity e = Bukkit.getEntity(uuid);
@@ -485,7 +486,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<EntitySelectorArgumentResolver> entity() {
         return sent(
-                SoulCommands.arg.ENTITY,
+                SoulCommands.ARG_ENTITY,
                 false,
                 type(
                         r -> {
@@ -509,7 +510,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<EntitySelectorArgumentResolver> entities() {
         return sent(
-                SoulCommands.arg.ENTITIES,
+                SoulCommands.ARG_ENTITIES,
                 false,
                 type(
                         r -> {
@@ -527,7 +528,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<PlayerSelectorArgumentResolver> player() {
         return sent(
-                SoulCommands.arg.PLAYER,
+                SoulCommands.ARG_PLAYER,
                 false,
                 type(
                         r -> {
@@ -551,7 +552,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<PlayerSelectorArgumentResolver> players() {
         return sent(
-                SoulCommands.arg.PLAYERS,
+                SoulCommands.ARG_PLAYERS,
                 false,
                 type(
                         r -> {
@@ -683,7 +684,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<BlockPositionResolver> blockPosition() {
         return sent(
-                SoulCommands.arg.BLOCK_POS,
+                SoulCommands.ARG_BLOCK_POS,
                 false,
                 type(
                         r -> {
@@ -705,7 +706,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<FinePositionResolver> finePosition(boolean centerIntegers) {
         return sent(
-                SoulCommands.arg.VEC3,
+                SoulCommands.ARG_VEC3,
                 false,
                 type(
                         r -> {
@@ -786,7 +787,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<RotationResolver> rotation() {
         return sent(
-                SoulCommands.arg.ROTATION,
+                SoulCommands.ARG_ROTATION,
                 false,
                 type(
                         r -> {
@@ -826,7 +827,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<AxisSet> axes() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 false,
                 type(
                         r -> {
@@ -905,7 +906,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<NamedTextColor> namedColor() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 true,
                 type(
                         r -> {
@@ -926,7 +927,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<TextColor> hexColor() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 false,
                 type(
                         r -> {
@@ -947,7 +948,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<Component> component() {
         return sent(
-                SoulCommands.arg.COMPONENT,
+                SoulCommands.ARG_COMPONENT,
                 false,
                 type(
                         r -> {
@@ -1006,7 +1007,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<DisplaySlot> scoreboardDisplaySlot() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 true,
                 type(
                         r -> {
@@ -1030,7 +1031,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<NamespacedKey> namespacedKey() {
         return sent(
-                SoulCommands.arg.IDENTIFIER,
+                SoulCommands.ARG_IDENTIFIER,
                 false,
                 type(
                         r -> {
@@ -1052,7 +1053,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<Key> key() {
         ArgumentType<NamespacedKey> keys = namespacedKey();
-        return sent(SoulCommands.arg.IDENTIFIER, false, type(keys::parse, null, "foo", "foo:bar", "012"));
+        return sent(SoulCommands.ARG_IDENTIFIER, false, type(keys::parse, null, "foo", "foo:bar", "012"));
     }
 
     private static Range<Double> readDoubleRange(StringReader r) throws CommandSyntaxException {
@@ -1093,7 +1094,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<IntegerRangeProvider> integerRange() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 false,
                 type(
                         r -> {
@@ -1119,7 +1120,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<DoubleRangeProvider> doubleRange() {
         return sent(
-                SoulCommands.arg.WORD,
+                SoulCommands.ARG_WORD,
                 false,
                 type(
                         r -> {
@@ -1137,7 +1138,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public ArgumentType<World> world() {
         return sent(
-                SoulCommands.arg.IDENTIFIER,
+                SoulCommands.ARG_IDENTIFIER,
                 true,
                 type(
                         r -> {
@@ -1163,18 +1164,18 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
 
     @Override
     public ArgumentType<GameMode> gameMode() {
-        return sent(SoulCommands.arg.GAME_MODE, false, enumType(GameMode.class, lowerNames(GameMode.values())));
+        return sent(SoulCommands.ARG_GAME_MODE, false, enumType(GameMode.class, lowerNames(GameMode.values())));
     }
 
     @Override
     public ArgumentType<HeightMap> heightMap() {
-        return sent(SoulCommands.arg.WORD, true, enumType(HeightMap.class, lowerNames(HeightMap.values())));
+        return sent(SoulCommands.ARG_WORD, true, enumType(HeightMap.class, lowerNames(HeightMap.values())));
     }
 
     @Override
     public ArgumentType<UUID> uuid() {
         return sent(
-                SoulCommands.arg.UUID,
+                SoulCommands.ARG_UUID,
                 false,
                 type(
                         r -> {
@@ -1193,13 +1194,13 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
 
     @Override
     public ArgumentType<LookAnchor> entityAnchor() {
-        return sent(SoulCommands.arg.WORD, true, enumType(LookAnchor.class, lowerNames(LookAnchor.values())));
+        return sent(SoulCommands.ARG_WORD, true, enumType(LookAnchor.class, lowerNames(LookAnchor.values())));
     }
 
     @Override
     public ArgumentType<Integer> time(int minTime) {
         return sent(
-                SoulCommands.arg.TIME,
+                SoulCommands.ARG_TIME,
                 false,
                 type(
                         r -> {
@@ -1234,19 +1235,19 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
 
     @Override
     public ArgumentType<Mirror> templateMirror() {
-        return sent(SoulCommands.arg.WORD, true, enumType(Mirror.class, lowerNames(Mirror.values())));
+        return sent(SoulCommands.ARG_WORD, true, enumType(Mirror.class, lowerNames(Mirror.values())));
     }
 
     @Override
     public ArgumentType<StructureRotation> templateRotation() {
         return sent(
-                SoulCommands.arg.WORD, true, enumType(StructureRotation.class, lowerNames(StructureRotation.values())));
+                SoulCommands.ARG_WORD, true, enumType(StructureRotation.class, lowerNames(StructureRotation.values())));
     }
 
     @Override
     public <T> ArgumentType<TypedKey<T>> resourceKey(RegistryKey<T> registryKey) {
         return sent(
-                SoulCommands.arg.IDENTIFIER,
+                SoulCommands.ARG_IDENTIFIER,
                 true,
                 type(
                         r -> {
@@ -1267,7 +1268,7 @@ abstract class VanillaArguments implements VanillaArgumentProvider {
     @Override
     public <T> ArgumentType<T> resource(RegistryKey<T> registryKey) {
         return sent(
-                SoulCommands.arg.IDENTIFIER,
+                SoulCommands.ARG_IDENTIFIER,
                 true,
                 type(
                         r -> {

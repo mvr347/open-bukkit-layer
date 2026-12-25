@@ -64,17 +64,17 @@ final class EventStates {
         if (SYSTEM_KINDS.contains(kind)) {
             return BlockSystemEvents.create(kind, header);
         }
-        if (kind >= SoulEvents.event.CHUNK_LOAD && kind <= SoulEvents.event.WORLD_UNLOAD
-                || kind == SoulEvents.event.STRUCTURES_LOCATE) {
+        if (kind >= SoulEvents.EVENT_CHUNK_LOAD && kind <= SoulEvents.EVENT_WORLD_UNLOAD
+                || kind == SoulEvents.EVENT_STRUCTURES_LOCATE) {
             return WorldStateEvents.create(kind, header);
         }
-        if (kind >= SoulEvents.event.VEHICLE_CREATE && kind <= SoulEvents.event.VEHICLE_ENTITY_COLLISION) {
+        if (kind >= SoulEvents.EVENT_VEHICLE_CREATE && kind <= SoulEvents.EVENT_VEHICLE_ENTITY_COLLISION) {
             return VehicleEvents.create(kind, header);
         }
-        if (kind >= SoulEvents.event.TAB_COMPLETE && kind <= SoulEvents.event.PERMISSIONS_CHANGED
-                || kind >= SoulEvents.event.TICK_START && kind <= SoulEvents.event.RESOURCES_RELOADED
-                || kind == SoulEvents.event.ENTITIES_LOAD
-                || kind == SoulEvents.event.ENTITIES_UNLOAD) {
+        if (kind >= SoulEvents.EVENT_TAB_COMPLETE && kind <= SoulEvents.EVENT_PERMISSIONS_CHANGED
+                || kind >= SoulEvents.EVENT_TICK_START && kind <= SoulEvents.EVENT_RESOURCES_RELOADED
+                || kind == SoulEvents.EVENT_ENTITIES_LOAD
+                || kind == SoulEvents.EVENT_ENTITIES_UNLOAD) {
             return ServerStateEvents.create(kind, header);
         }
         Events.State s = GameplayEvents.create(kind, header);
@@ -125,45 +125,47 @@ final class EventStates {
      * InventoryClickEvent} crafts and creative slots. Menu events need the open menu (its view).
      */
     static void implied(Set<Integer> kinds) {
-        if (kinds.contains(SoulEvents.event.PREPARE_RESULT)) {
-            kinds.add(SoulEvents.event.ANVIL_PREPARE);
+        if (kinds.contains(SoulEvents.EVENT_PREPARE_RESULT)) {
+            kinds.add(SoulEvents.EVENT_ANVIL_PREPARE);
         }
-        if (kinds.contains(SoulEvents.event.CAMPFIRE_COOK)) {
-            kinds.add(SoulEvents.event.FURNACE_SMELT);
+        if (kinds.contains(SoulEvents.EVENT_CAMPFIRE_COOK)) {
+            kinds.add(SoulEvents.EVENT_FURNACE_SMELT);
         }
-        if (kinds.contains(SoulEvents.event.VEHICLE_ENTITY_COLLISION)) {
-            kinds.add(SoulEvents.event.VEHICLE_BLOCK_COLLISION);
+        if (kinds.contains(SoulEvents.EVENT_VEHICLE_ENTITY_COLLISION)) {
+            kinds.add(SoulEvents.EVENT_VEHICLE_BLOCK_COLLISION);
         }
         List<Integer> starts = List.of(
-                SoulEvents.event.FURNACE_START_SMELT, SoulEvents.event.CAMPFIRE_START, SoulEvents.event.BREWING_START);
+                SoulEvents.EVENT_FURNACE_START_SMELT, SoulEvents.EVENT_CAMPFIRE_START, SoulEvents.EVENT_BREWING_START);
         if (starts.stream().anyMatch(kinds::contains)) {
             kinds.addAll(starts);
         }
         List<Integer> menus = List.of(
-                SoulEvents.event.INVENTORY_OPEN,
-                SoulEvents.event.INVENTORY_CLICK,
-                SoulEvents.event.INVENTORY_DRAG,
-                SoulEvents.event.INVENTORY_CLOSE,
-                SoulEvents.event.CRAFT_PREPARE,
-                SoulEvents.event.CRAFT_ITEM,
-                SoulEvents.event.ANVIL_PREPARE,
-                SoulEvents.event.ENCHANT_ITEM,
-                SoulEvents.event.PREPARE_RESULT,
-                SoulEvents.event.ENCHANT_PREPARE,
-                SoulEvents.event.INVENTORY_CREATIVE,
-                SoulEvents.event.TRADE_SELECT,
-                SoulEvents.event.PLAYER_TRADE,
-                SoulEvents.event.MENU_SELECT,
-                SoulEvents.event.BUNDLE_SELECT,
-                SoulEvents.event.ANVIL_DAMAGE,
-                SoulEvents.event.BEACON_EFFECT);
+                SoulEvents.EVENT_INVENTORY_OPEN,
+                SoulEvents.EVENT_INVENTORY_CLICK,
+                SoulEvents.EVENT_INVENTORY_DRAG,
+                SoulEvents.EVENT_INVENTORY_CLOSE,
+                SoulEvents.EVENT_CRAFT_PREPARE,
+                SoulEvents.EVENT_CRAFT_ITEM,
+                SoulEvents.EVENT_ITEM_CRAFTED,
+                SoulEvents.EVENT_ANVIL_PREPARE,
+                SoulEvents.EVENT_ENCHANT_ITEM,
+                SoulEvents.EVENT_PREPARE_RESULT,
+                SoulEvents.EVENT_ENCHANT_PREPARE,
+                SoulEvents.EVENT_INVENTORY_CREATIVE,
+                SoulEvents.EVENT_TRADE_SELECT,
+                SoulEvents.EVENT_PLAYER_TRADE,
+                SoulEvents.EVENT_MENU_SELECT,
+                SoulEvents.EVENT_BUNDLE_SELECT,
+                SoulEvents.EVENT_ANVIL_DAMAGE,
+                SoulEvents.EVENT_BEACON_EFFECT,
+                SoulEvents.EVENT_INVENTORY_SLOT_CHANGE);
         if (menus.stream().anyMatch(kinds::contains)) {
             kinds.addAll(List.of(
-                    SoulEvents.event.INVENTORY_OPEN,
-                    SoulEvents.event.INVENTORY_CLOSE,
-                    SoulEvents.event.INVENTORY_CLICK,
-                    SoulEvents.event.CRAFT_ITEM,
-                    SoulEvents.event.INVENTORY_CREATIVE));
+                    SoulEvents.EVENT_INVENTORY_OPEN,
+                    SoulEvents.EVENT_INVENTORY_CLOSE,
+                    SoulEvents.EVENT_INVENTORY_CLICK,
+                    SoulEvents.EVENT_CRAFT_ITEM,
+                    SoulEvents.EVENT_INVENTORY_CREATIVE));
         }
     }
 
@@ -192,6 +194,20 @@ final class EventStates {
         private Runnable done;
         /** Whether an event after a cancelled one is not fired any further (Paper fires it only after one that went through). */
         private boolean chain;
+        /** Whether the layer alone fires the events one after the other, each through all its priorities, as Paper calls them. */
+        private boolean inTurn;
+
+        private Runnable takenBack;
+        /** Runs on each event right before its first listener. */
+        private java.util.function.Consumer<Event> begin;
+        /** How many of the events {@link #begin} is done with. */
+        private int begun;
+
+        private java.util.function.Predicate<Event> stops;
+
+        private boolean apart;
+        /** Whether the last cancellable event alone decides (it starts with the state of those before it). */
+        private boolean lastDecides;
 
         Fire(MemorySegment header, List<Event> events, Runnable after) {
             super(header);
@@ -221,22 +237,63 @@ final class EventStates {
             return this;
         }
 
-        /** Cancels the events before the {@code MONITOR} stage whenever {@code veto} answers true. */
-        Fire veto(java.util.function.BooleanSupplier veto) {
-            this.veto = veto;
+        /**
+         * The events one after the other where the layer has every stage ({@link #allStages}):
+         * each goes through all its priorities before the next starts, as Paper calls them
+         * (a handler of the last sees what the handlers of the first did, and its own changes
+         * come after their monitors).
+         */
+        Fire inTurn() {
+            this.inTurn = true;
             return this;
         }
 
-        private java.util.function.BooleanSupplier veto;
+        /** The last cancellable event decides whether the action is cancelled, as Paper's hit after its collide event. */
+        Fire lastDecides() {
+            this.lastDecides = true;
+            return this;
+        }
 
-        private void vetoed() {
-            if (veto != null && veto.getAsBoolean()) {
-                for (Event e : events) {
-                    if (e instanceof Cancellable c) {
-                        c.setCancelled(true);
-                    }
-                }
+        /** {@link #follow} for a value {@code after} writes back. */
+        Fire follows(java.lang.foreign.ValueLayout layout, long at, java.util.function.DoubleConsumer set) {
+            follow(header, layout, at, set);
+            return this;
+        }
+
+        /** {@link #follows} for a yes or no. */
+        Fire followsFlag(long at, java.util.function.Consumer<Boolean> set) {
+            return follows(java.lang.foreign.ValueLayout.JAVA_INT, at, v -> set.accept(v != 0));
+        }
+
+        /** The events each speak for a part of the action: one that is cancelled leaves the others and the header. */
+        Fire apart() {
+            this.apart = true;
+            return this;
+        }
+
+        /** Runs {@code taken} when another plugin of the server took a cancelling back. */
+        Fire onTakenBack(Runnable taken) {
+            this.takenBack = taken;
+            return this;
+        }
+
+        /** Runs {@code begin} on each event of a chain right before its first listener, after all those before it. */
+        Fire beginning(java.util.function.Consumer<Event> begin) {
+            this.begin = begin;
+            return this;
+        }
+
+        private void begin(int index) {
+            if (begin != null && index >= begun) {
+                begun = index + 1;
+                begin.accept(events.get(index));
             }
+        }
+
+        /** Ends a chain after an event for which {@code stops} holds: the action is cancelled and none after it is fired. */
+        Fire stopping(java.util.function.Predicate<Event> stops) {
+            this.stops = stops;
+            return this;
         }
 
         /** Runs {@code done} after the {@code MONITOR} stage. */
@@ -259,6 +316,28 @@ final class EventStates {
          */
         @Override
         void allStages() {
+            if (inTurn && after == null && events.size() > 1) {
+                boolean cancelled = false;
+                for (int i = 0; i < events.size(); i++) {
+                    if (chain && cancelled) {
+                        break;
+                    }
+                    begin(i);
+                    Event e = events.get(i);
+                    if (cancelled && e instanceof Cancellable c && !c.isCancelled()) {
+                        c.setCancelled(true);
+                    }
+                    for (RegisteredListener l : e.getHandlers().getRegisteredListeners()) {
+                        VPluginManager.callListener(e, l);
+                    }
+                    cancelled = next(cancelled, e);
+                }
+                if (cancellable) {
+                    cancel(cancelled);
+                }
+                done();
+                return;
+            }
             if (events.size() != 1 || after != null) {
                 super.allStages();
                 return;
@@ -267,37 +346,66 @@ final class EventStates {
             boolean written = !cancellable;
             for (RegisteredListener l : e.getHandlers().getRegisteredListeners()) {
                 if (!written && l.getPriority() == EventPriority.MONITOR) {
-                    vetoed();
                     cancel(((Cancellable) e).isCancelled());
                     written = true;
                 }
                 VPluginManager.callListener(e, l);
             }
             if (!written) {
-                vetoed();
                 cancel(((Cancellable) e).isCancelled());
             }
             done();
         }
 
         @Override
-        void stage(EventPriority p) {
-            boolean cancelled = false;
+        void adopt(boolean cancelled) {
             for (Event e : events) {
+                if (e instanceof Cancellable c) {
+                    c.setCancelled(cancelled);
+                }
+            }
+            if (!cancelled) {
+                begun = events.size();
+            }
+            if (!cancelled && takenBack != null) {
+                takenBack.run();
+            }
+        }
+
+        /** Whether the events up to {@code e} cancel the action. */
+        private boolean next(boolean cancelled, Event e) {
+            if (!(e instanceof Cancellable c)) {
+                return cancelled;
+            }
+            return (cancelled && !lastDecides) || c.isCancelled() || stops != null && stops.test(e);
+        }
+
+        @Override
+        void stage(EventPriority p) {
+            if (apart) {
+                for (Event e : events) {
+                    Layer.server.pluginManager.call(e, p);
+                }
+                if (p != EventPriority.MONITOR) {
+                    after.run();
+                }
+                return;
+            }
+            boolean cancelled = false;
+            for (int i = 0; i < events.size(); i++) {
                 if (chain && cancelled) {
                     break;
                 }
-                if (e instanceof Cancellable c) {
-                    c.setCancelled(c.isCancelled() || cancelled);
+                begin(i);
+                Event e = events.get(i);
+                // Only a change: cancelling a pickup again would reset its animation.
+                if (cancelled && e instanceof Cancellable c && !c.isCancelled()) {
+                    c.setCancelled(true);
                 }
                 Layer.server.pluginManager.call(e, p);
-                cancelled |= e instanceof Cancellable c && c.isCancelled();
+                cancelled = next(cancelled, e);
             }
             if (p != EventPriority.MONITOR) {
-                if (veto != null && veto.getAsBoolean()) {
-                    vetoed();
-                    cancelled = true;
-                }
                 if (cancellable) {
                     cancel(cancelled);
                 }

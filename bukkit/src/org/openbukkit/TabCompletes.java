@@ -38,13 +38,13 @@ final class TabCompletes {
             MemorySegment spec = arena.allocate(SoulEvents.SubscribeSpec.LAYOUT);
             MemorySegment out = arena.allocate(JAVA_LONG);
             spec.set(JAVA_INT, SoulEvents.SubscribeSpec.size, (int) SoulEvents.SubscribeSpec.SIZE);
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.kind, SoulEvents.event.TAB_COMPLETE);
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.priority, SoulCore.priority.LOWEST);
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.subscribe_flag.CONCURRENT);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.kind, SoulEvents.EVENT_TAB_COMPLETE);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.priority, SoulCore.PRIORITY_LOWEST);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.SUBSCRIBE_FLAG_CONCURRENT);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.run, upcall);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.drop, MemorySegment.NULL);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.user, MemorySegment.NULL);
-            return SoulEvents.subscribe(Native.plugin, spec, out) == SoulCore.status.OK;
+            return SoulEvents.subscribe(Native.plugin, spec, out) == SoulCore.STATUS_OK;
         }
     }
 
@@ -52,9 +52,9 @@ final class TabCompletes {
         try {
             complete(header.reinterpret(SoulEvents.TabCompleteEvent.SIZE));
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.WARN, "Tab completion failed: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Tab completion failed: " + Native.trace(t));
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     private static void complete(MemorySegment e) {
@@ -67,7 +67,7 @@ final class TabCompletes {
             return;
         }
         var event = new AsyncTabCompleteEvent(player, "/" + command, true, null);
-        Layer.server.pluginManager.callEvent(event);
+        Layer.server.pluginManager.fire(event);
         if (event.isCancelled()) {
             e.set(JAVA_INT, SoulCore.EventHeader.cancelled, 1);
             return;
@@ -79,7 +79,7 @@ final class TabCompletes {
         Events.setText(
                 e.get(ADDRESS, SoulEvents.TabCompleteEvent.suggestions_out),
                 json(event.completions()),
-                SoulCore.text_format.PLAIN);
+                SoulCore.TEXT_FORMAT_PLAIN);
     }
 
     /** The byte offset the completions replace from: the last word of the line, as on Paper. */

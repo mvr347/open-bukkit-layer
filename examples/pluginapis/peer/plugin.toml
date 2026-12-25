@@ -1,0 +1,6 @@
+# The native plugin; wasm-plugin.toml says what differs in the WebAssembly plugin.
+id = "apis-rust"
+name = "Apis Rust"
+version = "1.0.0"
+api = "1.0"
+library = "apis_peer"

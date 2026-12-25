@@ -37,6 +37,7 @@ import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.ServerCommands;
 
 /** Soulshale as a Bukkit {@link Server} (its generated class is {@code org.bukkit.craftbukkit.CraftServer}). */
 public abstract class VServer extends VServerWorlds {
@@ -144,10 +145,27 @@ public abstract class VServer extends VServerWorlds {
 
     VPlayer pending(UUID id, String name) {
         VPlayer p = VPlayer.create(world(0), id, name);
+        p.beginLogin(world(0));
         long now = System.nanoTime();
         pending.values().removeIf(e -> now - e.since() > PENDING_NANOS);
         pending.put(id, new Pending(p, now));
         return p;
+    }
+
+    /** A bot plugin's player Soulshale places at its world's next phase boundary: its player until it joins. */
+    void placing(UUID id, String name, org.bukkit.Location at) {
+        VPlayer p = VPlayer.create((VWorld) at.getWorld(), id, name);
+        p.placing = new FakeSpawn(at);
+        p.beginLogin((VWorld) at.getWorld());
+        pending.put(id, new Pending(p, System.nanoTime()));
+    }
+
+    /** A player {@link #placing} named that did not join. */
+    void placingFailed(UUID id) {
+        Pending e = pending.get(id);
+        if (e != null && e.player().placing != null) {
+            pending.remove(id, e);
+        }
     }
 
     /** An online player, else one who is logging in. */
@@ -165,6 +183,7 @@ public abstract class VServer extends VServerWorlds {
     }
 
     VPlayer joined(UUID id, String name, VWorld world) {
+        var packs = ConfigurePhase.joined(id);
         Pending e = pending.remove(id);
         VPlayer p = e != null ? e.player() : null;
         if (p == null) {
@@ -172,20 +191,27 @@ public abstract class VServer extends VServerWorlds {
         } else if (world != null) {
             p.world = world;
         }
+        if (packs != null) {
+            p.resourcePackStatus = packs;
+        }
         VPlayer before = players.put(id, p);
+        leavers.remove(id);
         if (before != null) {
             joinOrder.remove(before);
             connectOrder.remove(before);
         }
         joinOrder.remove(p);
         joinOrder.add(p);
+        p.arrived();
         connectOrder.remove(p);
         connectOrder.add(p);
+        p.endLogin();
         offline.remove(id);
         offline.put(id, VOfflinePlayer.create(id, name));
         NmsMode.joined(id);
         // The operator defaults with the level the player joined with, and again whenever it
-        // changes (the server has no event for /op and /deop: a cheap check every few ticks).
+        // changes: at PERMISSIONS_CHANGED, and for servers without it for /op and /deop (events
+        // before 1.72) by a cheap check every few ticks.
         p.recalculatePermissions();
         if (!opWatch) {
             opWatch = true;
@@ -203,13 +229,50 @@ public abstract class VServer extends VServerWorlds {
         }
     }
 
+    /** The player whose quit this thread handles or handled last. */
+    private static final ThreadLocal<java.lang.ref.WeakReference<VPlayer>> LEFT = new ThreadLocal<>();
+
+    /**
+     * The online player {@code id}, or the one that just quit on this thread: the server takes it
+     * off its vehicle after the quit event, and the exit and teleport events still name the player,
+     * as on Paper. Null for others.
+     */
+    static VPlayer onlineOrLeaving(UUID id) {
+        VPlayer online = Layer.server.players.get(id);
+        if (online != null) {
+            return online;
+        }
+        java.lang.ref.WeakReference<VPlayer> left = LEFT.get();
+        VPlayer player = left == null ? null : left.get();
+        return player != null && player.getUniqueId().equals(id) ? player : null;
+    }
+
+    /** The players who left last, the latest few: what they shot still names them ({@link #shooter}). */
+    private final Map<UUID, VPlayer> leavers = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<UUID, VPlayer> eldest) {
+            return size() > 256;
+        }
+    });
+
+    /**
+     * The player {@code id} as a projectile's shooter: online, or the object of one who left since,
+     * which Paper's projectile keeps. Null for one who was not here since the server started.
+     */
+    VPlayer shooter(UUID id) {
+        VPlayer online = players.get(id);
+        return online != null ? online : leavers.get(id);
+    }
+
     void left(VPlayer player) {
+        leavers.remove(player.getUniqueId());
+        leavers.put(player.getUniqueId(), player);
+        LEFT.set(new java.lang.ref.WeakReference<>(player));
         players.remove(player.getUniqueId(), player);
         joinOrder.remove(player);
         connectOrder.remove(player);
         VPlayerViews.forget(player.getUniqueId());
         VPlayerBorders.forget(player.getUniqueId());
-        ServerPackets.forget(player.getUniqueId());
         player.leaveScoreboard();
         NmsMode.quit(player.getUniqueId());
         if (players.isEmpty()) {
@@ -236,10 +299,11 @@ public abstract class VServer extends VServerWorlds {
 
     /**
      * The server's name towards plugins ({@code Bukkit.getName()}, the build info's brand name). It contains "paper"
-     * for plugins that look for a known server name, and only letters, digits, spaces, dots, underscores and hyphens,
-     * so tools that accept only such names (VoxelBench's report) show it.
+     * for plugins that look for a known server name, and only letters, digits, dots, underscores and hyphens, so
+     * tools that accept only such names (VoxelBench's report) show it, and no blank, as no known server's name has
+     * one: plugins put it into addresses as it is (JustTPA's update check).
      */
-    static final String NAME = ServerGame.get().brand() + " - Paper-compatible";
+    static final String NAME = ServerGame.get().brand() + "-Paper-compatible";
 
     @Override
     public String getName() {
@@ -368,7 +432,7 @@ public abstract class VServer extends VServerWorlds {
     @Override
     public org.bukkit.inventory.Inventory createInventory(
             org.bukkit.inventory.InventoryHolder owner, org.bukkit.event.inventory.InventoryType type) {
-        return createInventory(owner, type, type.defaultTitle());
+        return createInventory(owner, type, (Component) null);
     }
 
     @Override
@@ -377,12 +441,7 @@ public abstract class VServer extends VServerWorlds {
             org.bukkit.event.inventory.InventoryType type,
             Component title) {
         int size = type == org.bukkit.event.inventory.InventoryType.CHEST ? 27 : type.getDefaultSize();
-        VCustomInventory inventory = VCustomInventory.create(type, size, owner, title);
-        inventory.virtual = switch (type) {
-            case FURNACE, SMOKER, BLAST_FURNACE, BREWING, LECTERN, CRAFTER -> true;
-            default -> false;
-        };
-        return inventory;
+        return VCustomInventory.create(type, size, owner, title);
     }
 
     @Override
@@ -507,7 +566,7 @@ public abstract class VServer extends VServerWorlds {
 
             @Override
             public boolean isProxyEnabled() {
-                return serverFlag(org.openbukkit.abi.SoulServer.tick_flag.PROXY_ENABLED);
+                return serverFlag(org.openbukkit.abi.SoulServer.TICK_FLAG_PROXY_ENABLED);
             }
         };
     }
@@ -621,6 +680,43 @@ public abstract class VServer extends VServerWorlds {
     }
 
     @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound) {
+        if (sound.seed().isEmpty()) PaperRefusals.SOUND_SEED.check();
+        net.kyori.adventure.sound.Sound seeded = seeded(sound);
+        for (Player p : getOnlinePlayers()) p.playSound(seeded);
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
+        PaperRefusals.PLAY_SOUND.check();
+        net.kyori.adventure.sound.Sound seeded = seeded(sound);
+        for (World w : getWorlds()) w.playSound(seeded, x, y, z);
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
+        if (sound.seed().isEmpty()) PaperRefusals.SOUND_SEED.check();
+        net.kyori.adventure.sound.Sound seeded = seeded(sound);
+        if (emitter == net.kyori.adventure.sound.Sound.Emitter.self()) {
+            for (Player p : getOnlinePlayers()) p.playSound(seeded, emitter);
+        } else if (emitter instanceof org.bukkit.entity.Entity entity) {
+            PaperRefusals.SOUND_EMITTER.check();
+            entity.getWorld().playSound(seeded, entity);
+        } else {
+            throw new IllegalArgumentException("Sound emitter must be an Entity or self(), but was: " + emitter);
+        }
+    }
+
+    /** The sound with one seed for every player, as Paper draws it once. */
+    private static net.kyori.adventure.sound.Sound seeded(net.kyori.adventure.sound.Sound sound) {
+        return sound.seed().isPresent()
+                ? sound
+                : net.kyori.adventure.sound.Sound.sound(sound)
+                        .seed(java.util.concurrent.ThreadLocalRandom.current().nextLong())
+                        .build();
+    }
+
+    @Override
     public Iterable<? extends net.kyori.adventure.audience.Audience> audiences() {
         List<net.kyori.adventure.audience.Audience> out = new ArrayList<>(players.values());
         out.add(console);
@@ -635,6 +731,13 @@ public abstract class VServer extends VServerWorlds {
         } catch (NumberFormatException e) {
             return 10;
         }
+    }
+
+    /** {@code status-contact-details}: the contact the server list shows, null when not set. */
+    @Override
+    public String getContact() {
+        String c = property("status-contact-details", "");
+        return c.isEmpty() ? null : c;
     }
 
     /** The message of the day a plugin set, null while it is the configured one. */
@@ -665,7 +768,7 @@ public abstract class VServer extends VServerWorlds {
     public void motd(Component motd) {
         Component m = motd == null ? Component.empty() : motd;
         var s = Native.scratch();
-        Ctx.check(SoulServer.set_motd(Native.plugin, s.text(Texts.json(m), SoulCore.text_format.JSON)), "Server.motd");
+        Ctx.check(SoulServer.set_motd(Native.plugin, s.text(Texts.json(m), SoulCore.TEXT_FORMAT_JSON)), "Server.motd");
         this.motd = m;
     }
 
@@ -706,7 +809,7 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public boolean hasWhitelist() {
-        return VOfflinePlayer.onList(SoulServer.access_list.WHITELIST_ON, new UUID(0, 0), "");
+        return VOfflinePlayer.onList(SoulServer.ACCESS_LIST_WHITELIST_ON, new UUID(0, 0), "");
     }
 
     /** Switches the whitelist on or off, as {@code /whitelist on|off}. */
@@ -714,7 +817,7 @@ public abstract class VServer extends VServerWorlds {
     public void setWhitelist(boolean on) {
         Native.scratch();
         Ctx.check(
-                Api.accessSet(SoulServer.access_list.WHITELIST_ON, new UUID(0, 0), "", on, ""), "Server.setWhitelist");
+                Api.accessSet(SoulServer.ACCESS_LIST_WHITELIST_ON, new UUID(0, 0), "", on, ""), "Server.setWhitelist");
     }
 
     @Override
@@ -777,8 +880,9 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public void shutdown() {
+        String stop = ServerCommands.line("stop");
         var s = Native.scratch();
-        Ctx.check(SoulCommands.run_console(Native.plugin, s.str("stop")), "Server.shutdown");
+        Ctx.check(SoulCommands.run_console(Native.plugin, s.str(stop)), "Server.shutdown");
     }
 
     // ----- Players
@@ -807,16 +911,21 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public org.bukkit.entity.Entity getEntity(UUID id) {
+        PaperRefusals.ENTITIES.check();
+        return VEntityBase.hidden(id) ? null : known(id);
+    }
+
+    /** {@link #getEntity}, also one the server adds only after the running event. */
+    final org.bukkit.entity.Entity known(UUID id) {
         VPlayer player = players.get(id);
         if (player != null) {
             return player;
         }
-        if (Ctx.asyncTask()) return scheduler.onWorldAndWait(VScheduler.GLOBAL, () -> getEntity(id));
         RuntimeException failure = null;
         for (VWorld w : worlds) {
             if (w == null) continue;
             try {
-                org.bukkit.entity.Entity e = w.getEntity(id);
+                org.bukkit.entity.Entity e = w.known(id);
                 if (e != null) return e;
             } catch (IllegalStateException | UnsupportedOperationException e) {
                 failure = e;
@@ -885,6 +994,16 @@ public abstract class VServer extends VServerWorlds {
     }
 
     @Override
+    final OfflinePlayer offlineObject(UUID id) {
+        VOfflinePlayer o = offline.get(id);
+        if (o != null) {
+            return o;
+        }
+        Player p = players.get(id);
+        return VOfflinePlayer.create(id, p != null ? p.getName() : null);
+    }
+
+    @Override
     public OfflinePlayer getOfflinePlayer(String name) {
         Player p = getPlayerExact(name);
         if (p != null) {
@@ -942,7 +1061,7 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public Set<OfflinePlayer> getOperators() {
-        return onList(SoulServer.access_list.OPERATOR, "Server.getOperators");
+        return onList(SoulServer.ACCESS_LIST_OPERATOR, "Server.getOperators");
     }
     // ----- Commands and messages
 
@@ -976,8 +1095,16 @@ public abstract class VServer extends VServerWorlds {
                 return to.size();
             }
         }
+        if (PacketTranslations.keys(message)) {
+            // Paper sends to each: the console logs the plugins' translations, not their keys.
+            for (VPlayer p : players.values()) {
+                p.sendMessage(message);
+            }
+            console.sendMessage(message);
+            return players.size() + 1;
+        }
         var s = Native.scratch();
-        SoulServer.broadcast(Native.plugin, s.text(Texts.json(message), SoulCore.text_format.JSON));
+        SoulServer.broadcast(Native.plugin, s.text(Texts.json(message), SoulCore.TEXT_FORMAT_JSON));
         // Paper counts every recipient: the players and the console.
         return players.size() + 1;
     }
@@ -1012,7 +1139,17 @@ public abstract class VServer extends VServerWorlds {
     @Override
     public boolean dispatchCommand(CommandSender sender, String line) {
         if (sender == null || line == null) throw new IllegalArgumentException("Sender and command are required");
-        return commandMap.dispatch(sender, line) || VanillaDispatch.run(sender, line, false);
+        PaperRefusals.DISPATCH_COMMAND.check(line);
+        String label = line.strip().split(" ", 2)[0];
+        if (commandMap.getCommand(label.toLowerCase(java.util.Locale.ROOT)) == null && !VanillaDispatch.knows(label)) {
+            return false;
+        }
+        String blocked = VanillaDispatch.blockedLabel(label);
+        if (blocked != null) {
+            String own = "/" + VanillaDispatch.relabel(line.strip(), blocked);
+            return CommandOrder.run(() -> VanillaDispatch.run(sender, own, false));
+        }
+        return CommandOrder.run(() -> commandMap.dispatch(sender, line) || VanillaDispatch.run(sender, line, false));
     }
 
     /**
@@ -1034,8 +1171,9 @@ public abstract class VServer extends VServerWorlds {
      */
     @Override
     public void reloadData() {
+        String reload = ServerCommands.line("reload");
         var s = Native.scratch();
-        Ctx.check(SoulCommands.run_console(Native.plugin, s.str("reload")), "Server.reloadData");
+        Ctx.check(SoulCommands.run_console(Native.plugin, s.str(reload)), "Server.reloadData");
         PaperCommands.reload();
     }
 
@@ -1057,7 +1195,7 @@ public abstract class VServer extends VServerWorlds {
                   - version $1-
                 """);
         } catch (java.io.IOException e) {
-            Native.log(SoulCore.log_level.WARN, "Could not write commands.yml: " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not write commands.yml: " + e);
         }
     }
 
@@ -1110,7 +1248,7 @@ public abstract class VServer extends VServerWorlds {
                 aliases: now-in-commands.yml
                 """);
         } catch (java.io.IOException e) {
-            Native.log(SoulCore.log_level.WARN, "Could not write bukkit.yml: " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not write bukkit.yml: " + e);
         }
     }
 
@@ -1182,16 +1320,19 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ) {
+        java.util.Objects.requireNonNull(world, "world");
         return isPrimaryThread();
     }
 
     @Override
     public boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ, int squareRadiusChunks) {
+        java.util.Objects.requireNonNull(world, "world");
         return isPrimaryThread();
     }
 
     @Override
     public boolean isOwnedByCurrentRegion(World world, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {
+        java.util.Objects.requireNonNull(world, "world");
         return isPrimaryThread();
     }
 
@@ -1310,30 +1451,6 @@ public abstract class VServer extends VServerWorlds {
         @Override
         public void restart() {
             VServer.this.restart();
-        }
-
-        private org.bukkit.configuration.file.YamlConfiguration load(String file) {
-            return ConfigFiles.load(new File(file));
-        }
-
-        @Override
-        public org.bukkit.configuration.file.YamlConfiguration getConfig() {
-            return load("spigot.yml");
-        }
-
-        @Override
-        public org.bukkit.configuration.file.YamlConfiguration getSpigotConfig() {
-            return load("spigot.yml");
-        }
-
-        @Override
-        public org.bukkit.configuration.file.YamlConfiguration getBukkitConfig() {
-            return load("bukkit.yml");
-        }
-
-        @Override
-        public org.bukkit.configuration.file.YamlConfiguration getPaperConfig() {
-            return load("paper.yml");
         }
 
         @Override

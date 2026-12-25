@@ -5,6 +5,8 @@ This repository contains parts under different licences:
 
 - openbukkit-jvm/ (the native JVM host plugin, the Java bindings of the C plugin interface
   defined in the soulshale-abi crate and their generator, and scripts/): Apache License 2.0, see openbukkit-jvm/LICENSE.
+- plugin-apis/ (the library plugin authors put into their plugins to call functions of other
+  plugins and offer their own): Apache License 2.0, see plugin-apis/LICENSE.
 - embedding/ (the C header of that interface, the bindings generators, wrappers and example
   hosts for other languages): Apache License 2.0, see embedding/LICENSE.
 - Everything else, in particular bukkit/ (the implementation of the Bukkit/Paper API on
@@ -35,3 +37,5 @@ Copyright (c) 2020-2023 GeyserMC), unmodified, inside compat/openbukkit-compat-f
 META-INF/LICENSE-cumulus.txt. The Floodgate API classes of compat/floodgate
 (org.geysermc.floodgate.*) are the Open Bukkit Layer's own implementation, written from Floodgate's public
 API (MIT); they contain no Floodgate code.
+The spark API classes of bukkit/ (me.lucko.spark.api.*) are the Open Bukkit Layer's own
+implementation, written from spark's public API (MIT); they contain no spark code.

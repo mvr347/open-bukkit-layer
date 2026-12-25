@@ -19,6 +19,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.MutableCallSite;
+import java.lang.invoke.VarHandle;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Map;
@@ -44,17 +45,47 @@ public final class Native {
     public static int loads;
     /**
      * The read epoch: advanced by every host call that may change a world or call back into
-     * plugins (all but the critical, read-only ones) and by every callback into the plugin.
+     * plugins (all but the read-only ones) and by every callback into the plugin.
      * A value read from the host stays valid while the epoch is unchanged (one call into the
-     * plugin at a time). Only the {@link #owner} thread advances it and may rely on it.
+     * plugin at a time). Only the {@linkplain #owns owning} thread advances it and may rely on it.
      */
     public static long epoch;
     /**
-     * The thread running the plugin's current serialized callback, null outside one. Threads
-     * that run code of the plugin outside its lock (concurrent packet listeners, async tasks)
-     * neither advance nor use {@link #epoch}.
+     * The id of the thread running the plugin's current serialized callback, 0 outside one ({@link
+     * #own}). Threads that run code of the plugin outside its lock (concurrent packet listeners,
+     * async tasks) neither advance nor use {@link #epoch}. An id, not the thread: every callback
+     * writes it twice, and an object in a static field costs the collector's write barrier.
      */
-    public static volatile Thread owner;
+    private static volatile long owner;
+
+    private static final VarHandle OWNER;
+
+    static {
+        try {
+            OWNER = MethodHandles.lookup().findStaticVarHandle(Native.class, "owner", long.class);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    /**
+     * This thread runs the current callback, or with false, no thread does. A release store: a
+     * thread only asks whether the owner is itself ({@link #owns}), and always sees its own writes.
+     */
+    public static void own(boolean on) {
+        OWNER.setRelease(on ? Thread.currentThread().threadId() : 0L);
+    }
+
+    /** Whether this thread runs the current callback. */
+    public static boolean owns() {
+        return owns(Thread.currentThread());
+    }
+
+    /** Whether {@code thread} runs the current callback. */
+    static boolean owns(Thread thread) {
+        return owner == thread.threadId();
+    }
+
     /** Address of a native function {@code int noop(int)} (measurements). */
     public static long noop;
     /** Address of {@code u64 upcall_loop(fn(int) -> int, u64 n)} (measurements). */
@@ -71,9 +102,9 @@ public final class Native {
         markThread = LINKER.downcallHandle(fn, FunctionDescriptor.ofVoid());
     }
 
-    /** Advances {@link #epoch} on the {@link #owner} thread (a host call starts or ended). */
+    /** Advances {@link #epoch} on the {@linkplain #owns owning} thread (a host call starts or ended). */
     public static void bump() {
-        if (Thread.currentThread() == owner) {
+        if (owns()) {
             epoch++;
         }
     }
@@ -211,7 +242,7 @@ public final class Native {
     }
 
     private static long enterUpcall() {
-        Scratch scratch = SCRATCH.get();
+        Scratch scratch = mine();
         if (!scratch.marked) {
             markThread(scratch);
         }
@@ -232,8 +263,30 @@ public final class Native {
         }
     }
 
+    /** Whether the calling thread is one of the host's (it called Java code), not one Java started. */
+    public static boolean hostThread() {
+        return mine().marked;
+    }
+
     private static void leaveUpcall(long saved) {
-        SCRATCH.get().leave(saved);
+        mine().leave(saved);
+    }
+
+    /**
+     * Runs {@code body}, which makes host calls of its own, while the caller already prepared the
+     * arguments of its call: they stay as they are.
+     */
+    public static void nested(Runnable body) {
+        Scratch scratch = mine();
+        long saved = scratch.enter();
+        Consumer<MemorySegment> each = scratch.each;
+        try {
+            body.run();
+        } finally {
+            scratch.each = each;
+            scratch.leave(saved);
+            SINK.get().reset();
+        }
     }
 
     /**
@@ -304,6 +357,26 @@ public final class Native {
     // ----- Scratch memory: one reusable buffer per thread, reset by every call that uses it.
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+    /** The scratch asked for last, to skip the thread-local lookup while one thread calls the host. */
+    private static Scratch lastScratch;
+
+    /**
+     * The calling thread's scratch memory. A {@link java.util.concurrent.ForkJoinPool} worker (what
+     * {@code CompletableFuture.supplyAsync} runs on) never comes from {@link #lastScratch}: the common
+     * pool clears its thread-locals after each task, so the same call would get another scratch as soon
+     * as another thread called the host in between, and a list result would lose its elements.
+     */
+    private static Scratch mine() {
+        Scratch s = lastScratch;
+        Thread t = Thread.currentThread();
+        if (s == null || s.thread != t) {
+            s = SCRATCH.get();
+            if (!(t instanceof java.util.concurrent.ForkJoinWorkerThread)) {
+                lastScratch = s;
+            }
+        }
+        return s;
+    }
 
     /**
      * Debug and test runs ({@code -ea} or {@code -Dopenbukkit.abi.checks=true}): every scratch
@@ -321,6 +394,10 @@ public final class Native {
     /** Per-thread scratch memory for arguments and results of one host call. */
     public static final class Scratch {
         private static final int INITIAL = 64 * 1024;
+        private final Thread thread = Thread.currentThread();
+        /** Gets the elements of the list result in progress ({@link #forEach}). */
+        private Consumer<MemorySegment> each;
+
         private MemorySegment buf = Arena.ofAuto().allocate(INITIAL, 16);
         // ABI records hold raw addresses. Keep earlier buffers alive through nested callbacks.
         private ArrayList<MemorySegment> retained;
@@ -439,8 +516,10 @@ public final class Native {
         /** A {@code BlockPos} record. */
         public MemorySegment pos(int x, int y, int z) {
             MemorySegment rec = alloc(SoulCore.BlockPos.SIZE);
-            rec.set(JAVA_INT, SoulCore.BlockPos.x, x);
-            rec.set(JAVA_INT, SoulCore.BlockPos.y, y);
+            // x and y in one write: a call that takes the position by value reads them as one,
+            // which waits for two smaller writes to reach the memory (every platform is
+            // little-endian).
+            rec.set(JAVA_LONG, SoulCore.BlockPos.x, (long) y << 32 | x & 0xFFFFFFFFL);
             rec.set(JAVA_INT, SoulCore.BlockPos.z, z);
             return rec;
         }
@@ -533,7 +612,7 @@ public final class Native {
 
     /** Between calls on the owner thread, after a whole idle interval without large requests. */
     public static void trimIdleBuffers() {
-        Scratch s = SCRATCH.get();
+        Scratch s = mine();
         if (s.at != 0 || s.floor != 0) {
             return;
         }
@@ -546,7 +625,7 @@ public final class Native {
 
     /** The calling thread's scratch memory, reset. */
     public static Scratch scratch() {
-        return SCRATCH.get().reset();
+        return mine().reset();
     }
 
     /**
@@ -554,7 +633,7 @@ public final class Native {
      * arguments live in the scratch (its allocations come after theirs).
      */
     public static Scratch scratchKept() {
-        return SCRATCH.get();
+        return mine();
     }
 
     /** Reads a {@code Str} record. */
@@ -635,26 +714,32 @@ public final class Native {
 
     /**
      * Reads a string result: {@code call} gets a {@code StrBuf} and returns a status; a buffer
-     * that was too small is grown once to the size the host asked for. Null on failure.
+     * that was too small grows to the size the host asks for. Null on failure.
      */
     public static String readString(Function<MemorySegment, Integer> call) {
+        return readString(256, call);
+    }
+
+    /** {@link #readString(Function)} with a first buffer of {@code cap} bytes. */
+    public static String readString(long cap, Function<MemorySegment, Integer> call) {
         Scratch s = scratchKept();
-        MemorySegment buf = s.strBuf(256);
+        MemorySegment buf = s.strBuf(cap);
         int status = call.apply(buf);
-        if (status == SoulCore.status.BUFFER_TOO_SMALL) {
-            buf = s.strBuf(buf.get(JAVA_LONG, SoulCore.StrBuf.len));
+        // The value can grow between two calls of another thread than its world's.
+        while (status == SoulCore.STATUS_BUFFER_TOO_SMALL
+                && buf.get(JAVA_LONG, SoulCore.StrBuf.len) > buf.get(JAVA_LONG, SoulCore.StrBuf.cap)) {
+            buf = s.strBuf(buf.get(JAVA_LONG, SoulCore.StrBuf.len) + 64);
             status = call.apply(buf);
         }
-        return status == SoulCore.status.OK ? string(buf, true) : null;
+        return status == SoulCore.STATUS_OK ? string(buf, true) : null;
     }
 
     // ----- List sinks: the host pushes the elements of a list result one after another.
 
-    private static final ThreadLocal<Consumer<MemorySegment>> EACH = new ThreadLocal<>();
     private static volatile MemorySegment eachPush;
 
     private static void eachPush(MemorySegment state, MemorySegment item) {
-        Consumer<MemorySegment> f = EACH.get();
+        Consumer<MemorySegment> f = mine().each;
         if (f != null) {
             f.accept(item.reinterpret(Long.MAX_VALUE));
         }
@@ -671,16 +756,17 @@ public final class Native {
             fn = upcall(Native.class, "eachPush", SoulCore.ListSink.PUSH);
             eachPush = fn;
         }
-        Consumer<MemorySegment> previous = EACH.get();
-        EACH.set(f);
+        Scratch scratch = mine();
+        Consumer<MemorySegment> previous = scratch.each;
+        scratch.each = f;
         try {
-            MemorySegment rec = scratchKept().alloc(SoulCore.ListSink.SIZE);
+            MemorySegment rec = scratch.alloc(SoulCore.ListSink.SIZE);
             rec.set(JAVA_INT, SoulCore.ListSink.size, (int) SoulCore.ListSink.SIZE);
             rec.set(ADDRESS, SoulCore.ListSink.state, MemorySegment.NULL);
             rec.set(ADDRESS, SoulCore.ListSink.push, fn);
             return call.apply(rec);
         } finally {
-            EACH.set(previous);
+            scratch.each = previous;
         }
     }
 
@@ -688,13 +774,13 @@ public final class Native {
     public static java.util.List<String> strings(Function<MemorySegment, Integer> call) {
         java.util.List<String> out = new java.util.ArrayList<>();
         int status = forEach(call, item -> out.add(string(item)));
-        return status == SoulCore.status.OK ? out : null;
+        return status == SoulCore.STATUS_OK ? out : null;
     }
 
     /** The UUIDs of a list result of {@code Uuid} elements. */
     public static java.util.List<UUID> uuids(Function<MemorySegment, Integer> call) {
         java.util.List<UUID> out = new java.util.ArrayList<>();
         int status = forEach(call, item -> out.add(uuid(item)));
-        return status == SoulCore.status.OK ? out : null;
+        return status == SoulCore.STATUS_OK ? out : null;
     }
 }

@@ -1,0 +1,58 @@
+name: Build Windows (OBL v0.1.54, znver4)
+
+on:
+  push:
+    branches: [feat/mc26.4.1-v0.1.54-zen4]
+  workflow_dispatch:
+    inputs:
+      target_cpu:
+        description: "Rust target-cpu for openbukkit_jvm.dll (znver4 for Ryzen 7000/9000)"
+        default: "znver4"
+        required: false
+        type: choice
+        options:
+          - znver4
+          - x86-64-v3
+          - x86-64
+      profile:
+        description: "Cargo build profile"
+        default: "release"
+        required: false
+        type: choice
+        options:
+          - release
+          - release-fast
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+
+jobs:
+  build-native:
+    name: Build openbukkit_jvm.dll (windows-x86_64, ${{ inputs.target_cpu || 'znver4' }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: obl-win-${{ inputs.target_cpu || 'znver4' }}-${{ inputs.profile || 'release' }}
+      - name: Build openbukkit-jvm
+        shell: bash
+        env:
+          RUSTFLAGS: "-C target-cpu=${{ inputs.target_cpu || 'znver4' }}"
+        run: |
+          PROFILE="${{ inputs.profile || 'release' }}"
+          cargo build --profile "$PROFILE" --locked -p openbukkit-jvm --target x86_64-pc-windows-msvc
+          mkdir -p out
+          cp "target/x86_64-pc-windows-msvc/$PROFILE/openbukkit_jvm.dll" out/openbukkit_jvm.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbukkit-jvm-windows-x86_64-${{ inputs.target_cpu || 'znver4' }}
+          path: out/openbukkit_jvm.dll
+          if-no-files-found: error

@@ -31,13 +31,6 @@ public abstract class VWorldBorder implements WorldBorder {
     }
 
     private MemorySegment read() {
-        if (Ctx.asyncTask()) {
-            byte[] copy = Layer.server.scheduler.onWorldAndWait(
-                    world.id, () -> read().toArray(java.lang.foreign.ValueLayout.JAVA_BYTE));
-            MemorySegment info = Native.scratch().alloc(SoulWorlds.BorderInfo.SIZE);
-            info.copyFrom(MemorySegment.ofArray(copy));
-            return info;
-        }
         MemorySegment info = Native.scratch().alloc(SoulWorlds.BorderInfo.SIZE);
         info.set(JAVA_INT, SoulWorlds.BorderInfo.size, (int) SoulWorlds.BorderInfo.SIZE);
         Ctx.check(SoulWorlds.border(Ctx.current(), Api.world(world.id), info), "WorldBorder");
@@ -93,6 +86,7 @@ public abstract class VWorldBorder implements WorldBorder {
 
     @Override
     public boolean isInside(Location location) {
+        VEntityKinds.notNull(location, "location");
         MemorySegment info = read();
         double half = info.get(JAVA_DOUBLE, SoulWorlds.BorderInfo.diameter) / 2;
         double cx = info.get(JAVA_DOUBLE, SoulWorlds.BorderInfo.center_x);
@@ -109,20 +103,13 @@ public abstract class VWorldBorder implements WorldBorder {
 
     /** Changes the border (on the world's owner): the current values, changed by {@code change}, set at once. */
     private void change(java.util.function.Consumer<MemorySegment> change) {
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(world.id, () -> {
-                change(change);
-                return null;
-            });
-            return;
-        }
         MemorySegment info = read();
         MemorySegment next = Native.scratchKept().alloc(SoulWorlds.BorderInfo.SIZE);
         MemorySegment.copy(info, 0, next, 0, SoulWorlds.BorderInfo.SIZE);
         next.set(JAVA_INT, SoulWorlds.BorderInfo.size, (int) SoulWorlds.BorderInfo.SIZE);
         change.accept(next);
         int status = SoulWorlds.set_border(Ctx.current(), Api.world(world.id), next);
-        if (status == SoulCore.status.INVALID_ARGUMENT) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException("WorldBorder: a value is outside the border's limits");
         }
         Ctx.check(status, "WorldBorder");

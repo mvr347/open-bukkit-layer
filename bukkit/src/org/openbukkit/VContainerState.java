@@ -14,6 +14,7 @@ import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
+import org.openbukkit.abi.SoulBlocks;
 
 /**
  * The state of a container block (chest, barrel, shulker box, dispenser, dropper, hopper,
@@ -55,95 +56,46 @@ public abstract class VContainerState extends VTileState implements Container {
         }
     }
 
-    public void setLootTable(org.bukkit.loot.LootTable table, long seed) {
-        setLootTable(table);
-        setSeed(seed);
+    /** {@link VLootRecords} of the kinds that are lootable. */
+    public Object lootTag(String key) {
+        return get(key);
     }
 
-    public void setSeed(long seed) {
-        put("LootTableSeed", seed);
+    public void lootTag(String key, Object value) {
+        put(key, value);
     }
 
-    public long getSeed() {
-        return get("LootTableSeed") instanceof Number n ? n.longValue() : 0;
+    public Long kept(VLootRecords.Kept value) {
+        return keptLoot(this, value);
     }
 
-    /** Soulshale refills no lootable container (Paper's replenishable lootables are off). */
-    public boolean isRefillEnabled() {
-        return false;
+    public boolean keep(VLootRecords.Kept value, long to) {
+        return keepLoot(this, value, to);
     }
 
-    public boolean hasBeenFilled() {
-        return getLastFilled() != -1;
-    }
-
-    /** The plugins' looting and refill records, kept with the block entity (under a {@code Bukkit.} key). */
-    private static final String LOOTABLE = "Bukkit.OpenBukkitLootable";
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> lootable() {
-        return get(LOOTABLE) instanceof Map<?, ?> m
-                ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
-                : new java.util.LinkedHashMap<>();
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> looted() {
-        return lootable().get("looted") instanceof Map<?, ?> m
-                ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
-                : new java.util.LinkedHashMap<>();
-    }
-
-    private long lootableLong(String key) {
-        return lootable().get(key) instanceof Number n ? n.longValue() : -1;
-    }
-
-    public boolean hasPlayerLooted(java.util.UUID player) {
-        return getLastLooted(player) != null;
-    }
-
-    /** Paper's default {@code restrict-player-reloot}: a player loots a container once. */
-    public boolean canPlayerLoot(java.util.UUID player) {
-        return getLastLooted(player) == null;
-    }
-
-    public Long getLastLooted(java.util.UUID player) {
-        return looted().get(String.valueOf(player)) instanceof Number n ? n.longValue() : null;
-    }
-
-    public boolean setHasPlayerLooted(java.util.UUID player, boolean looted) {
-        Map<String, Object> players = looted();
-        boolean before = players.containsKey(player.toString());
-        if (looted) {
-            players.put(player.toString(), System.currentTimeMillis());
-        } else {
-            players.remove(player.toString());
+    /** {@link VLootRecords#kept} of the block a state writes through to. */
+    static Long keptLoot(VTileState tile, VLootRecords.Kept value) {
+        if (!tile.writesThrough() || !NativeProps.hasBlocks16()) {
+            return null;
         }
-        Map<String, Object> data = lootable();
-        data.put("looted", players);
-        put(LOOTABLE, data);
-        return before;
+        int prop = switch (value) {
+            case SEED -> SoulBlocks.BLOCK_PROP_LOOT_SEED;
+            case LAST_FILLED -> SoulBlocks.BLOCK_PROP_LOOT_LAST_FILLED;
+            case NEXT_REFILL -> SoulBlocks.BLOCK_PROP_LOOT_NEXT_REFILL;
+        };
+        return NativeProps.blockLong(tile, prop, value.what);
     }
 
-    public boolean hasPendingRefill() {
-        long next = getNextRefill();
-        return next != -1 && next > getLastFilled();
-    }
-
-    public long getLastFilled() {
-        return lootableLong("lastFilled");
-    }
-
-    public long getNextRefill() {
-        return lootableLong("nextRefill");
-    }
-
-    public long setNextRefill(long refillAt) {
-        long before = getNextRefill();
-        Map<String, Object> data = lootable();
-        data.put("nextRefill", refillAt < 0 ? -1L : refillAt);
-        put(LOOTABLE, data);
-        return before;
+    /** {@link VLootRecords#keep} of the block a state writes through to. */
+    static boolean keepLoot(VTileState tile, VLootRecords.Kept value, long to) {
+        if (!tile.writesThrough() || !NativeProps.hasBlocks16()) {
+            return false;
+        }
+        int prop = value == VLootRecords.Kept.SEED
+                ? SoulBlocks.BLOCK_PROP_LOOT_SEED
+                : SoulBlocks.BLOCK_PROP_LOOT_NEXT_REFILL;
+        NativeProps.setBlock(tile, prop, () -> NativeProps.integer(to), value.what);
+        return true;
     }
 
     // ----- Chest
@@ -264,7 +216,8 @@ public abstract class VContainerState extends VTileState implements Container {
     }
 
     /** A chest: its inventory is both halves of a double chest. */
-    public abstract static class VChest extends VContainerState implements org.bukkit.block.Chest, VLidded {
+    public abstract static class VChest extends VContainerState
+            implements org.bukkit.block.Chest, VLidded, VLootRecords {
         protected VChest(VWorld world, int x, int y, int z, int state) {
             super(world, x, y, z, state);
         }
@@ -274,7 +227,7 @@ public abstract class VContainerState extends VTileState implements Container {
         public boolean isBlocked() {
             return isPlaced()
                     && NativeProps.blockNumber(
-                                    this, org.openbukkit.abi.SoulBlocks.block_prop.CHEST_BLOCKED, "Chest.isBlocked")
+                                    this, org.openbukkit.abi.SoulBlocks.BLOCK_PROP_CHEST_BLOCKED, "Chest.isBlocked")
                             != 0;
         }
 
@@ -455,9 +408,29 @@ public abstract class VContainerState extends VTileState implements Container {
             }
         }
 
+        /**
+         * {@code CompoundContainer} has contents only through {@code getItem}, so what reads them (from
+         * the first slot on) rolls the loot tables of both halves.
+         */
         @Override
         VItemStack slot(int index) {
-            return index < left.getSize() ? left.slot(index) : right.slot(index - left.getSize());
+            if (index == 0) right.slot(0, true);
+            return half(index);
+        }
+
+        private VItemStack half(int index) {
+            int right = index - left.getSize();
+            return right < 0 ? left.slot(index, index == 0) : this.right.slot(right, right == 0);
+        }
+
+        @Override
+        public org.bukkit.inventory.ItemStack getItem(int index) {
+            return half(index);
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return left.isEmpty() && right.isEmpty();
         }
 
         @Override
@@ -470,12 +443,34 @@ public abstract class VContainerState extends VTileState implements Container {
         }
 
         @Override
+        void putAll(int first, VItemStack[] stacks) {
+            NativeBatch.checkStacks(stacks);
+            int split = Math.clamp(left.getSize() - first, 0, stacks.length);
+            left.putAll(first, java.util.Arrays.copyOfRange(stacks, 0, split));
+            right.putAll(first + split - left.getSize(), java.util.Arrays.copyOfRange(stacks, split, stacks.length));
+        }
+
+        @Override
         public org.bukkit.inventory.ItemStack[] getContents() {
+            left.slot(0, true);
+            right.slot(0, true);
             org.bukkit.inventory.ItemStack[] a = left.getContents();
             org.bukkit.inventory.ItemStack[] b = right.getContents();
             org.bukkit.inventory.ItemStack[] out = java.util.Arrays.copyOf(a, a.length + b.length);
             System.arraycopy(b, 0, out, a.length, b.length);
             return out;
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return left.getMaxStackSize();
+        }
+
+        /** As on Paper: both halves. */
+        @Override
+        public void setMaxStackSize(int size) {
+            left.setMaxStackSize(size);
+            right.setMaxStackSize(size);
         }
 
         @Override

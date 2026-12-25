@@ -33,4 +33,23 @@ public class CraftMerchantView extends CraftInventoryView implements MerchantVie
     public Merchant getMerchant() {
         return CraftInventoryMerchant.bukkit(trader);
     }
+
+    @Override
+    public void updateRecipes() {
+        if (!(getHandle() instanceof net.minecraft.world.inventory.MerchantMenu menu)) {
+            return;
+        }
+        net.minecraft.world.entity.player.Player viewer = trader.getTradingPlayer();
+        if (viewer == null || viewer.containerMenu != menu) {
+            return;
+        }
+        viewer.sendMerchantOffers(
+                menu.containerId,
+                trader.getOffers(),
+                menu.getTraderLevel(),
+                trader.getVillagerXp(),
+                trader.showProgressBar(),
+                trader.canRestock());
+        menu.slotsChanged(menu.getSlot(0).container);
+    }
 }

@@ -33,6 +33,24 @@ public final class Wire {
             return at;
         }
 
+        /** Moves the reader to {@code at}. */
+        public void seek(int at) {
+            if (at < 0 || at > data.length) {
+                throw new Malformed("no byte " + at);
+            }
+            this.at = at;
+        }
+
+        /** The bytes from the position to the end, without consuming them. */
+        public byte[] peekRest() {
+            return Arrays.copyOfRange(data, at, data.length);
+        }
+
+        /** The bytes from {@code start} to {@code end}. */
+        public byte[] range(int start, int end) {
+            return Arrays.copyOfRange(data, start, end);
+        }
+
         public boolean more() {
             return at < data.length;
         }
@@ -177,7 +195,7 @@ public final class Wire {
             return Arrays.copyOfRange(data, start, at);
         }
 
-        void skip(int n) {
+        public void skip(int n) {
             need(n);
             at += n;
         }

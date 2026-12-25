@@ -24,7 +24,7 @@ import org.openbukkit.abi.SoulCore;
  * loader (handlers on the global java.util.logging loggers, AWT's main app context, executors
  * the JDK's cleaner keeps, MySQL's connection cleanup executor) is released too.
  */
-final class Leftovers {
+public final class Leftovers {
     private Leftovers() {}
 
     /** {@code Thread.holder.task}, {@code ThreadPoolExecutor.Worker.this$0}: readable with the JVM's add-opens. */
@@ -53,7 +53,7 @@ final class Leftovers {
     static void clear(ClassLoader root, ClassLoader own) {
         Map<ClassLoader, Boolean> seen = new IdentityHashMap<>();
         dropDrivers(root, seen);
-        dropShutdownHooks(root, seen);
+        takeShutdownHooks(hook -> old(hook, root, seen));
         resetAppContext(root, own, seen);
         dropLogHandlers(root, seen);
         releaseCleanerExecutors(root, seen);
@@ -106,12 +106,12 @@ final class Leftovers {
         }
         if (locals > 0) {
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "openbukkit-jvm: dropped " + locals + " thread-local value(s) of the old plugins");
         }
         if (stopped > 0) {
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "openbukkit-jvm: stopped " + stopped + " thread(s) the old plugins left running: "
                             + String.join(", ", left));
         }
@@ -283,26 +283,100 @@ final class Leftovers {
         }
     }
 
-    /** Drops the shutdown hooks (threads not started yet) of the old plugin. */
-    private static void dropShutdownHooks(ClassLoader root, Map<ClassLoader, Boolean> seen) {
+    /** The longest wait for the shutdown hooks of the plugins. */
+    private static final long HOOKS_MILLIS = 10_000;
+
+    /**
+     * Runs the shutdown hooks of the plugins, whose classes come from loaders below {@code host}
+     * (their databases close and write what is left there), and waits for them: the server ends
+     * the process without the JVM's own shutdown, which would run them.
+     */
+    public static void runShutdownHooks(ClassLoader host) {
+        Map<ClassLoader, Boolean> seen = new IdentityHashMap<>();
+        List<Thread> hooks = takeShutdownHooks(hook -> {
+            Object task = task(hook);
+            ClassLoader loader = (task != null ? task : hook).getClass().getClassLoader();
+            return loader != host && old(loader, host, seen);
+        });
+        for (Thread hook : hooks) {
+            try {
+                hook.start();
+            } catch (IllegalThreadStateException e) {
+                // the plugin ran it itself
+            }
+        }
+        long end = System.nanoTime() + HOOKS_MILLIS * 1_000_000;
+        for (Thread hook : hooks) {
+            try {
+                hook.join(Math.max(1, (end - System.nanoTime()) / 1_000_000));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (hook.isAlive()) {
+                Native.log(
+                        SoulCore.LOG_LEVEL_WARN,
+                        "openbukkit-jvm: the shutdown hook " + hook.getName() + " ("
+                                + hook.getClass().getName() + ") still runs, the stop goes on");
+            }
+        }
+    }
+
+    /**
+     * Deletes the files of {@code File.deleteOnExit}, the last registered first, which the JVM's own
+     * shutdown would do after the hooks. Files registered later wait for the next call.
+     */
+    public static void deleteExitFiles() {
+        List<String> files;
+        try {
+            Class<?> hook = Class.forName("java.io.DeleteOnExitHook");
+            Field f = field(hook, "files");
+            synchronized (hook) {
+                if (f == null || !(f.get(null) instanceof java.util.Collection<?> registered)) {
+                    return;
+                }
+                files = new ArrayList<>();
+                registered.forEach(file -> files.add((String) file));
+                registered.clear();
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return;
+        }
+        for (String file : files.reversed()) {
+            new java.io.File(file).delete();
+        }
+    }
+
+    /** Whether a shutdown hook is the old plugin's. */
+    private static boolean old(Thread hook, ClassLoader root, Map<ClassLoader, Boolean> seen) {
+        return old(hook.getContextClassLoader(), root, seen)
+                || old(hook.getClass().getClassLoader(), root, seen)
+                || (task(hook) != null && old(task(hook).getClass().getClassLoader(), root, seen));
+    }
+
+    /** Takes shutdown hooks (threads not started yet) out of the JVM. */
+    private static List<Thread> takeShutdownHooks(java.util.function.Predicate<Thread> which) {
+        List<Thread> taken = new ArrayList<>();
         try {
             Class<?> hooks = Class.forName("java.lang.ApplicationShutdownHooks");
             Field f = field(hooks, "hooks");
             synchronized (hooks) {
                 Map<?, ?> map = (Map<?, ?>) f.get(null);
                 if (map == null) {
-                    return;
+                    return taken;
                 }
-                map.keySet()
-                        .removeIf(k -> k instanceof Thread t
-                                && (old(t.getContextClassLoader(), root, seen)
-                                        || old(t.getClass().getClassLoader(), root, seen)
-                                        || (task(t) != null
-                                                && old(task(t).getClass().getClassLoader(), root, seen))));
+                map.keySet().removeIf(k -> {
+                    if (!(k instanceof Thread hook) || !which.test(hook)) {
+                        return false;
+                    }
+                    taken.add(hook);
+                    return true;
+                });
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
             // left registered
         }
+        return taken;
     }
 
     /** Drops a thread's thread-local values whose key or value comes from the old plugin; how many. */

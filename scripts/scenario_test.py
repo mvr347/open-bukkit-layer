@@ -26,6 +26,13 @@ Step syntax (strings):
                            (load bot actions; the clicks go to the menu opened last),
                            !customclick <id> [key=value ...] (a dialog's custom click with inputs)
   rejoin                   disconnect the bots and join again with the same names
+  relogin                  the bots join a second time while they are online: the server ends their
+                           older sessions
+  join <prefix> <n>        n further bots named <prefix>00000 ... join at the same time
+  guests <prefix> <n>      the same without waiting for them (they need not get in)
+  leave <prefix>           those bots disconnect
+  edit <file> <old> => <new>  replaces a text in a server file (a plugin's config before its reload)
+  more <n>                 more bots connect, n in all (they need not get in)
   wait <seconds>
   until <a|b> <regex> [s]  waits until the bot got a matching chat line (at most s seconds, 20)
   await <s> <query> ~ <regex>
@@ -36,9 +43,38 @@ Step syntax (strings):
                            views (boss bars, scoreboard, teams, own border), the one-shot effects
                            they got since the last view step and what the vanilla client would
                            refuse ("view: violation ...")
+  names <label>            like chat, after the bots printed the names in other entities' data:
+                           custom names ("view: name ...") and named items ("view: item ...")
+  tablist <label>          like chat, after the bots printed the player list as their clients show
+                           it ("view: tab <place> <name> shown='...' order=... team=...")
+  players <label>          like chat, after the bots printed the other players they see in the world
+                           ("view: player <name> invisible=...")
+  skins <label>            like chat, after the bots printed the skins of their player list
+                           ("view: skin <name> <url>")
   probe <label> <query>    records a probe answer (ssprobe queries: player, perm, blocks, ...)
   run <label> <command>    records what a console command prints to the log
+  data <label> <target>    records what `data get <target>` prints, as data (Paper's own keys left out)
+  rcon <label> <client> <command>
+                           records the answer to a command of that RCON client (a name; each has a
+                           connection of its own, kept open), of a scenario with "rcon": True
+  log <label> <regex>      records the log lines so far that match (what a plugin reported at its start)
   motd <label>             records the server list entries of 8 requests (description, players)
+  axiom <a|b> <packet> <JSON>
+                           the bot sends a packet of the Axiom client mod (scripts/axiom_client.py)
+  axiom <a|b> received <label>
+                           records what the server's Axiom plugin sent the bot since the last time
+  movement <spec>          switches how both bots move (the load bot's --movement: still, random,
+                           straight:walk, ...), e.g. a walk for an anti-cheat plugin to watch
+In a bot step {eid:<world> <x> <y> <z> <r> <TYPE or player>} is the entity id of the entity of that
+type (or that player) nearest to the place on that server (for !attack and !interact).
+A scenario's "services" (redis, mariadb) start per side before its server (scripts/scenario_services.py).
+
+--flows runs the release gate (scenarios.FLOWS, the jars pinned in --lock): besides the
+differences, a scenario fails on what Soulshale's log must never show (HAZARDS: refused plugin
+calls, threads in a wait cycle or waiting longer than 10 s, the watchdog, a crash, an emergency save, a server that
+does not stop) and on anti-cheat flags (GrimAC) only Soulshale raised. Every finding has a key
+"<scenario> | <kind>: <detail>"; findings whose key a line of scripts/flows-known.txt matches are
+known (tracked by their ticket) and do not fail the run, any other does.
 """
 
 import argparse
@@ -57,9 +93,12 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import axiom_client  # noqa: E402
 import plugin_lock  # noqa: E402
 import plugin_test as pt  # noqa: E402
+import scenario_services  # noqa: E402
 import scenarios as sc  # noqa: E402
+import snbt  # noqa: E402
 
 BOTS = {"a": "pt00000", "b": "pt00001"}
 STEP_PAUSE = 1.2
@@ -74,6 +113,44 @@ GAP_STATUSES = ("no-reference", "unsupported")
 
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------- rcon
+
+RCON_PASSWORD = "scenario-test"
+# A server's RCON port above its game port.
+RCON_PORTS = 50
+
+
+class Rcon:
+    """One RCON connection."""
+
+    def __init__(self, port):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=15)
+        if self._request(3, RCON_PASSWORD)[0] == -1:
+            raise RuntimeError("RCON login refused")
+
+    def _request(self, kind, body):
+        data = struct.pack("<ii", 7, kind) + body.encode() + b"\0\0"
+        self.sock.sendall(struct.pack("<i", len(data)) + data)
+        return self._packet()
+
+    def _read(self, n):
+        data = b""
+        while len(data) < n:
+            part = self.sock.recv(n - len(data))
+            if not part:
+                raise RuntimeError("the RCON connection was closed")
+            data += part
+        return data
+
+    def _packet(self):
+        data = self._read(struct.unpack("<i", self._read(4))[0])
+        return struct.unpack("<i", data[:4])[0], data[8:-2].decode(errors="replace")
+
+    def run(self, command):
+        """The answer (of one packet: at most 4096 characters)."""
+        return self._request(2, command)[1]
 
 
 # ---------------------------------------------------------------- text
@@ -122,14 +199,14 @@ def mask(text, extra=()):
 class Bots:
     """The load bot with --log-chat: two bots, their chat lines by bot name."""
 
-    def __init__(self, binary, port, logpath, count):
+    def __init__(self, binary, port, logpath, count, prefix="pt", rate=1):
         self.lines = []
         self.joined = 0
         self.lock = threading.Lock()
         self.err = open(logpath, "w")
-        self.proc = subprocess.Popen([binary, "--host", "127.0.0.1", "--port", str(port), "--prefix", "pt",
+        self.proc = subprocess.Popen([binary, "--host", "127.0.0.1", "--port", str(port), "--prefix", prefix,
                                       "--movement", "still", "--chat-interval", "0", "--view-distance", "3",
-                                      "--log-chat", "--join-rate", "1"],
+                                      "--log-chat", "--join-rate", str(rate)],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True)
         threading.Thread(target=self._read, daemon=True).start()
         self.send(f"target {count}")
@@ -228,6 +305,14 @@ class Side:
         self.seq = 0
         self.server = None
         self.bots = None
+        # The bots of `join` steps by their prefix.
+        self.guests = {}
+        # The RCON clients by name.
+        self.rcon = {}
+        self.hung = False
+        self.log_text = ""
+        self.all_errors = self.errors = []
+        self.services = scenario_services.Services(scenario.get("services", []), self.work)
         self.prepare(jars)
 
     def prepare(self, jars):
@@ -264,14 +349,22 @@ class Side:
                 fh.write('profile = "paper"\n\n[plugins.openbukkit]\nauto-update = false\n')
         shutil.copy2(self.args.probe, plugins)
         for j in jars:
-            shutil.copy2(j, plugins)
+            if j.endswith(".soul"):
+                if self.kind == "soulshale":
+                    shutil.copy2(j, os.path.join(plugins, re.sub(r"[^\w.-]", "_", os.path.basename(j))))
+            else:
+                shutil.copy2(j, plugins)
         for path, content in self.scenario.get("files", {}).items():
             full = os.path.join(self.work, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w") as fh:
-                fh.write(content)
+            with open(full, "wb" if isinstance(content, bytes) else "w") as fh:
+                fh.write(content if isinstance(content, bytes) else self.services.fill(content))
+        properties = dict(self.scenario.get("properties", {}))
+        if self.scenario.get("rcon"):
+            properties |= {"enable-rcon": "true", "rcon.password": RCON_PASSWORD, "rcon.port": self.port + RCON_PORTS}
         with open(os.path.join(self.work, "server.properties"), "w") as fh:
-            fh.write(pt.PROPERTIES.format(port=self.port) + "gamemode=survival\nwhite-list=false\nenforce-whitelist=false\n")
+            fh.write(pt.PROPERTIES.format(port=self.port) + "gamemode=survival\nwhite-list=false\nenforce-whitelist=false\n"
+                     + "".join(f"{k}={v}\n" for k, v in properties.items()))
         with open(os.path.join(self.work, "eula.txt"), "w") as fh:
             fh.write("eula=true\n")
 
@@ -297,13 +390,21 @@ class Side:
         return True
 
     def join_bots(self, logname):
-        self.bots = Bots(self.args.loadbot, self.port, os.path.join(self.work, logname),
-                         self.scenario.get("bots", 2))
+        count = self.scenario.get("bots", 2)
+        self.bots = Bots(self.args.loadbot, self.port, os.path.join(self.work, logname), count)
+        return self.wait_joined(self.bots, count)
+
+    def join_guests(self, prefix, count):
+        self.guests[prefix] = Bots(self.args.loadbot, self.port, os.path.join(self.work, f"join-{prefix}.log"),
+                                   count, prefix, rate=20)
+        return self.wait_joined(self.guests[prefix], count)
+
+    def wait_joined(self, bots, count):
         end = time.time() + 60
-        while self.bots.joined < self.scenario.get("bots", 2) and time.time() < end:
+        while bots.joined < count and time.time() < end:
             time.sleep(0.5)
-        if self.bots.joined < self.scenario.get("bots", 2):
-            self.error = f"bots did not join ({self.bots.joined})"
+        if bots.joined < count:
+            self.error = f"bots did not join ({bots.joined})"
             return False
         return True
 
@@ -344,11 +445,16 @@ class Side:
         return {"error": "no probe answer"}
 
     def stop(self):
-        if self.bots:
-            self.bots.quit()
-        if self.server:
+        for client in self.rcon.values():
+            client.sock.close()
+        for bots in [self.bots, *self.guests.values()]:
+            if bots:
+                bots.quit()
+        if self.server and hasattr(self.server, "proc"):
             if self.server.proc.poll() is None:
                 self.server.stop()
+                # Killed after the stop's time limit: the server hung.
+                self.hung = self.server.proc.returncode == -9
             else:
                 self.server.logfile.close()
 
@@ -360,7 +466,18 @@ def step(side, s, masks, drop=()):
         side.server.send(rest)
         time.sleep(STEP_PAUSE)
     elif word in BOTS:
+        rest = re.sub(r"\{eid:([^}]*)\}", lambda m: str(side.probe("eid " + m.group(1))), rest)
         side.bots.send(f"say @{BOTS[word]} {rest}")
+        time.sleep(STEP_PAUSE)
+    elif word == "axiom":
+        who, kind, args = rest.split(" ", 2)
+        if kind == "received":
+            jars = [f for f in os.listdir(os.path.join(side.work, "plugins")) if "axiom" in f.lower() and f.endswith(".jar")]
+            return "axiom:" + args, axiom_client.received(side, BOTS[who], os.path.join(side.work, "plugins", jars[0]))
+        axiom_client.send(side, BOTS[who], kind, json.loads(args))
+        time.sleep(STEP_PAUSE)
+    elif word == "movement":
+        side.bots.send(f"movement {rest}")
         time.sleep(STEP_PAUSE)
     elif word == "fill":
         # After the teleport to the platform its chunks are still being generated; a fill that
@@ -377,10 +494,54 @@ def step(side, s, masks, drop=()):
             if answer is None or answer.group(1) is None or time.time() >= end:
                 break
             time.sleep(1)
+    elif word == "join":
+        prefix, count = rest.split()
+        if not side.join_guests(prefix, int(count)):
+            raise RuntimeError(side.error)
+    elif word == "guests":
+        # Like join, for bots that need not get in.
+        prefix, count = rest.split()
+        side.guests[prefix] = Bots(side.args.loadbot, side.port, os.path.join(side.work, f"guests-{prefix}.log"),
+                                   int(count), prefix)
+    elif word == "leave":
+        side.guests.pop(rest).quit()
+    elif word == "edit":
+        path, _, change = rest.partition(" ")
+        old, _, new = change.partition(" => ")
+        full = os.path.join(side.work, path)
+        with open(full) as fh:
+            text = fh.read()
+        if old not in text:
+            raise RuntimeError(f"{path} has no {old!r}")
+        with open(full, "w") as fh:
+            fh.write(text.replace(old, new, 1))
+    elif word == "more":
+        side.bots.send(f"target {rest}")
+        time.sleep(STEP_PAUSE)
     elif word == "rejoin":
         side.bots.quit()
         if not side.join_bots("rejoin.log"):
             raise RuntimeError(side.error)
+    elif word == "relogin":
+        older = side.bots
+        joined = side.join_bots("relogin.log")
+        older.quit()
+        if not joined:
+            raise RuntimeError(side.error)
+    elif word == "restart":
+        # The server saves, stops and starts again on the same folder (the bots join again): what
+        # plugins load at the next start (Multiverse's worlds). A path given is deleted while the
+        # server is stopped, as an admin removes a world folder. The earlier starts' logs stay in
+        # server.log.1 and count for the errors of the run.
+        side.bots.quit()
+        side.server.stop()
+        if rest:
+            shutil.rmtree(os.path.join(side.work, rest))
+        with open(side.server.logpath + ".1", "a") as out, open(side.server.logpath, errors="replace") as fh:
+            out.write(fh.read())
+        side.start()
+        if not side.ready():
+            raise RuntimeError(f"restart: {side.error}")
     elif word == "wait":
         time.sleep(float(rest))
     elif word == "await":
@@ -404,11 +565,13 @@ def step(side, s, masks, drop=()):
                 if any(l["bot"] == BOTS[who] and rx.search(chat_text(l)) for l in side.bots.lines):
                     break
             time.sleep(0.3)
-    elif word in ("chat", "view"):
-        if word == "view":
-            side.bots.send("say !view")
+    elif word in ("chat", "view", "names", "tablist", "players", "skins"):
+        everyone = [side.bots, *side.guests.values()]
+        if word != "chat":
+            for bots in everyone:
+                bots.send("say !" + word)
             time.sleep(STEP_PAUSE)
-        lines = side.bots.take()
+        lines = [l for bots in everyone for l in bots.take()]
         got = {}
         for l in lines:
             if l["kind"] == "tablist":
@@ -431,6 +594,27 @@ def step(side, s, masks, drop=()):
         side.server.send(command)
         time.sleep(RUN_WAIT)
         return "console:" + label, console_lines(side.server.text()[start:], masks, drop)
+    elif word == "data":
+        label, _, target = rest.partition(" ")
+        start = len(side.server.text())
+        side.server.send("data get " + target)
+        time.sleep(RUN_WAIT)
+        lines = console_lines(side.server.text()[start:], masks, drop)
+        return "data:" + label, [entity_data(l) for l in lines]
+    elif word == "rcon":
+        label, client, command = rest.split(" ", 2)
+        if client not in side.rcon:
+            side.rcon[client] = Rcon(side.port + RCON_PORTS)
+        return "rcon:" + label, [mask(line.replace("§", "&"), masks)
+                                  for line in side.rcon[client].run(command).split("\n")]
+    elif word == "log":
+        label, _, rx = rest.partition(" ")
+        return "log:" + label, [l for l in console_lines(side.server.text(), masks, drop) if re.search(rx, l)]
+    elif word == "files":
+        # The names in a folder of the server (None if it is missing): what a plugin left on disk.
+        label, _, path = rest.partition(" ")
+        full = os.path.join(side.work, path)
+        return "files:" + label, sorted(os.listdir(full)) if os.path.isdir(full) else None
     elif word == "motd":
         # Several requests: plugins may pick one of their entries at random.
         entries = [server_list(side.port) for _ in range(8)]
@@ -441,15 +625,29 @@ def step(side, s, masks, drop=()):
 
 
 # Console output lines: the log prefix of either server (time, thread, level, the layer's logger
-# name) is cut; lines of logins, chat, commands of players, stack frames and the slow tick and task
-# warnings (timing only, like Paper's "Can't keep up") are left out.
+# name) is cut; lines of logins, chat, commands of players, stack frames and the slow tick, task and
+# overload warnings (timing only, like Paper's "Can't keep up") are left out.
 LOG_PREFIX = re.compile(r"^\[\d\d:\d\d:\d\d(?: [A-Z]+)?\](?: \[[^\]]*/[A-Z]+\])?: (?:\[(?:open)?bukkit\] )?(?:System chat: )?")
 LOG_NOISE = re.compile(r"issued server command|logged in|lost connection|UUID of player|Can't keep up|\[Not Secure\]"
                        r"|^\s+at |^\s*$|moved too quickly|Disconnecting|dropped \d+s after joining"
                        r"|synchronous chunk loads blocked the tick|stopped every world (for|\d+ more times)"
                        r"|ms on the server thread; further slow ones|more slow tasks of "
-                       r"|Map color cache build successfully")
+                       r"|Map color cache build successfully|is overloaded \(|entity movement updates every")
 RUN_WAIT = 4.0
+
+
+def entity_data(line):
+    """A line of `data get` with its SNBT read (compounds have no order), without Paper's own keys."""
+    _, sep, text = line.partition(" has the following ")
+    if not sep:
+        return line
+    return without_paper_keys(snbt.parse_snbt(text.partition(": ")[2]))
+
+
+def without_paper_keys(data):
+    if isinstance(data, dict):
+        return {k: without_paper_keys(v) for k, v in data.items() if not snbt.PAPER_KEYS.search(k)}
+    return [without_paper_keys(v) for v in data] if isinstance(data, list) else data
 
 
 def console_lines(text, masks, drop=()):
@@ -478,6 +676,7 @@ PRELUDE = [
 def run_side(side):
     """Starts the server, runs the prelude and the steps; the recorded results by label."""
     try:
+        side.services.start()
         side.start()
         if not side.ready():
             return
@@ -494,9 +693,17 @@ def run_side(side):
         side.error = f"harness: {e}"
     finally:
         side.stop()
+        side.services.stop()
         text = side.server.text() if side.server else ""
+        earlier = os.path.join(side.work, "server.log.1")
+        if os.path.exists(earlier):
+            with open(earlier, errors="replace") as fh:
+                text = fh.read() + text
+        side.log_text = text
         side.all_errors = [pt.strip_ansi(l).strip()[:300] for l in text.splitlines()
-                           if "/ERROR]" in l or "ERROR]:" in l or l.startswith("Exception in thread")]
+                           if "/ERROR]" in l or "ERROR]:" in l or l.startswith("Exception in thread")
+                           or "PacketEvents caught an unhandled exception while calling your listener" in l
+                           or "was refused (reason=" in l]
         side.errors = side.all_errors[:10]
 
 
@@ -516,6 +723,45 @@ def new_errors(paper, soul, masks):
         if error_key(l, masks) not in seen and not pt.ENVIRONMENT.search(l) and l not in out:
             out.append(l)
     return out
+
+
+# What Soulshale's log must never show in the release gate (--flows): a plugin call the host
+# refused, a thread in a cycle of waits or waiting longer than 10 s for a world, a lock or a chunk
+# (shorter waits are a slow tick: debug level, like Paper's "Can't keep up"), the watchdog, a crash
+# and an emergency save. Paper logs none of these lines.
+HAZARDS = [
+    ("refused", re.compile(r"was refused \(reason=|not possible in this phase")),
+    ("slow wait", re.compile(r"A thread waits longer than \d+ s")),
+    ("watchdog", re.compile(r"has not responded for")),
+    ("crash", re.compile(r"crash report|crash-\d{4}-|panicked at|Encountered an unexpected exception")),
+    ("emergency save", re.compile(r"(?i)emergency save")),
+]
+# The probe's own reader thread (Baseline: a plugin thread reading positions) waits for busy
+# worlds by design; its waits are the harness's, not a plugin's.
+OWN_THREAD = re.compile(r"\[probe position [^\]]*/WARN\]")
+# A GrimAC alert as its console prints it: "<player> failed <check> (x<n>)".
+GRIM_FLAG = re.compile(r"\w+ failed ([\w-]+) \(x\d+")
+
+
+def hazards(side, masks):
+    """The HAZARDS lines of a server's log, one per kind and text (numbers masked)."""
+    out = []
+    for line in side.log_text.splitlines():
+        if OWN_THREAD.search(line):
+            continue
+        for kind, rx in HAZARDS:
+            if rx.search(line):
+                key = f"{kind}: {error_key(line, masks)[:240]}"
+                if key not in out:
+                    out.append(key)
+    if side.hung:
+        out.append("hang: the server did not stop within 60 s")
+    return out
+
+
+def grim_flags(side):
+    """The checks GrimAC flagged in a server's log (which bot is timing: both bots do the same)."""
+    return {m.group(1) for m in GRIM_FLAG.finditer(pt.strip_ansi(side.log_text))}
 
 
 def compare(paper, soul):
@@ -551,7 +797,9 @@ def unmet(scenario, soul):
 def run_scenario(args, scenario, jars, port):
     paper = Side("paper", args, scenario, jars, port)
     soul = Side("soulshale", args, scenario, jars, port + 1)
-    threads = [threading.Thread(target=run_side, args=(s,)) for s in (paper, soul)]
+    # "no_reference": Paper cannot even start with the scenario's plugins; Soulshale runs alone.
+    alone = scenario.get("no_reference")
+    threads = [threading.Thread(target=run_side, args=(s,)) for s in ((soul,) if alone else (paper, soul))]
     for t in threads:
         t.start()
     for t in threads:
@@ -563,13 +811,16 @@ def run_scenario(args, scenario, jars, port):
            "paper": paper.results, "soulshale": soul.results}
     # A side that did not run, or a reference that does not run the scenario's plugins, leaves
     # nothing to compare: never a pass.
+    if args.flows:
+        out["hazards"] = hazards(soul, scenario.get("mask", []))
+        out["flags"] = sorted(grim_flags(soul) - grim_flags(paper))
     failed = [f"{name} run failed: {e}" for name, e in (("Paper", paper.error), ("Soulshale", soul.error)) if e]
     unsupported = scenario.get("unsupported")
     if unsupported and not all(s.plugin_problem and s.server and re.search(unsupported["log"], s.server.text())
                                for s in (paper, soul)):
         unsupported = None
-    gap = None
-    if not unsupported and scenario.get("reference_gap"):
+    gap = alone
+    if not unsupported and not alone and scenario.get("reference_gap"):
         when = scenario.get("gap_when")
         holds = re.search(when[1], json.dumps(paper.results.get(when[0]))) if when else paper.plugin_problem
         gap = scenario["reference_gap"] if holds else None
@@ -598,7 +849,51 @@ def run_scenario(args, scenario, jars, port):
     if soul.plugin_problem:
         out["diffs"]["_plugins"] = (paper.plugin_problem, soul.plugin_problem)
     out["status"] = "differs" if out["diffs"] else "errors" if out["new_errors"] else status
+    if out["status"] == status and (out.get("hazards") or out.get("flags")):
+        out["status"] = "hazards"
     return out
+
+
+def findings(r):
+    """The release gate's findings of a scenario result: "<scenario> | <kind>: <detail>"."""
+    keys = [f"broken: {r['error']}"] if r["status"] == "broken" else []
+    keys += [f"hazard: {h}" for h in r.get("hazards", [])]
+    keys += [f"flag: {f}" for f in r.get("flags", [])]
+    keys += [f"error: {error_key(e, [])}" for e in r.get("new_errors", [])]
+    keys += [f"diff: {label}" for label in sorted(r.get("diffs", {}))]
+    return [f"{r['name']} | {k}" for k in keys]
+
+
+def load_known(path):
+    """The registered findings of the release gate: [(regex, reason)] (tab separated lines)."""
+    out = []
+    with open(path) as fh:
+        for line in fh:
+            if line.strip() and not line.startswith("#"):
+                rx, _, why = line.rstrip("\n").partition("\t")
+                out.append((re.compile(rx), why))
+    return out
+
+
+def classify(results, known):
+    """Marks each finding of the release gate known (a registered line matches its key) or new;
+    a scenario whose findings are all known gets the status "known". The registered lines that
+    matched nothing (their cause is fixed: remove them)."""
+    used = set()
+    for r in results:
+        if r["status"] in ("pass", "skip") + GAP_STATUSES:
+            continue
+        r["known"], r["unregistered"] = [], []
+        for key in findings(r):
+            hit = next(((i, why) for i, (rx, why) in enumerate(known) if rx.search(key)), None)
+            if hit:
+                used.add(hit[0])
+                r["known"].append(f"{key} ({hit[1]})")
+            else:
+                r["unregistered"].append(key)
+        if r["known"] and not r["unregistered"]:
+            r["status"] = "known"
+    return [known[i][1] for i in range(len(known)) if i not in used]
 
 
 # ---------------------------------------------------------------- templates
@@ -710,7 +1005,7 @@ def retests(args, catalogue, gaps, results):
             continue
         row["retest"] = "re-tested with " + ", ".join(what)
         retest = dict(s, name=f"{s['name']} (newest: {', '.join(what)})", retest_of=s["name"])
-        jars, why = resolve_jars(ns, plugin_lock.LockedStore(args.cache, newer, args.java_home), catalogue, s["plugins"])
+        jars, why = resolve_jars(ns, plugin_lock.LockedStore(args.cache, newer, args.java_home), catalogue, s)
         if why:
             results.append({"name": retest["name"], "plugins": s["plugins"], "status": "broken",
                             "retest_of": s["name"], "error": why})
@@ -721,9 +1016,18 @@ def retests(args, catalogue, gaps, results):
 
 # ---------------------------------------------------------------- main
 
-def resolve_jars(args, store, catalogue, names):
-    jars = []
-    for n in names:
+def resolve_jars(args, store, catalogue, scenario):
+    jars, gots = [], []
+    for n in scenario.get("native", []):
+        # Soulshale plugin packages, from the lock only (built from their pinned source).
+        entry = plugin_lock.entry_for(plugin_lock.load(args.lock), n)
+        if entry is None:
+            return None, f"{n}: not in {args.lock}"
+        try:
+            jars.append(plugin_lock.jar(n, entry, args.cache, args.java_home))
+        except Exception as e:  # noqa: BLE001 - a broken download or build skips the scenario with the reason
+            return None, f"{n}: {e}"
+    for n in scenario["plugins"]:
         if n.startswith("local:"):
             jar = os.path.join(args.local, n[len("local:"):] + ".jar")
             if not os.path.exists(jar):
@@ -738,11 +1042,19 @@ def resolve_jars(args, store, catalogue, names):
             got = store.fetch(entry) if entry else {"skip": "not found"}
         if "jar" not in got:
             return None, f"{n}: {got['skip']}"
-        more, why = store.closure(got)
+        gots.append((n, got))
+    # The dependencies after all named plugins: one of them may provide another's dependency.
+    own = pt.provided([got for _, got in gots])
+    # Plugins the layer provides itself in this setup (its own voicechat API next to Soulshale
+    # Voice): a dependency on them takes no jar.
+    provided = {pt.norm(n) for n in scenario.get("layer_provides", [])}
+    for n, got in gots:
+        more, why = store.closure(got, own, provided)
         if why:
             return None, f"{n}: {why}"
         jars += [j for j in more if j not in jars]
-    return jars, None
+    why = pt.double_provider([j for j in jars if not j.endswith(".soul")])
+    return (None, why) if why else (jars, None)
 
 
 def main():
@@ -766,11 +1078,17 @@ def main():
     ap.add_argument("--start-timeout", type=int, default=240)
     ap.add_argument("--suite", action="store_true",
                     help="the fixed set (scenarios.SUITE) with the pinned jars of --lock only; exit 1 unless all pass")
+    ap.add_argument("--flows", action="store_true",
+                    help="the release gate (scenarios.FLOWS) with the pinned jars of --lock; exit 1 on a finding"
+                         " not registered in --known")
+    ap.add_argument("--known", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "flows-known.txt"))
     ap.add_argument("--lock", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins.lock.json"))
     ap.add_argument("--pin", action="store_true", help="renew --lock for the fixed set (see plugin_lock.py) and stop")
     args = ap.parse_args()
+    pt.run_gate()
     if args.pin:
-        names = sorted({p for s in sc.SCENARIOS if s["name"] in sc.SUITE for p in s["plugins"] if ":" not in p})
+        names = sorted({p for s in sc.SCENARIOS + sc.FLOWS if s["name"] in sc.SUITE or s in sc.FLOWS
+                        for p in s["plugins"] if ":" not in p})
         lock = plugin_lock.load(args.lock) if os.path.exists(args.lock) else {}
         plugin_lock.save(args.lock, plugin_lock.pin(lock, names))
         return
@@ -783,19 +1101,21 @@ def main():
     scenarios = sc.SCENARIOS
     if args.suite:
         scenarios = [s for s in scenarios if s["name"] in sc.SUITE]
+    if args.flows:
+        scenarios = sc.FLOWS
     if args.only:
         wanted = {pt.norm(x) for x in args.only.split(",")}
         scenarios = [s for s in scenarios if pt.norm(s["name"]) in wanted]
     args.paper_template = paper_template(args)
     args.soulshale_template = soulshale_template(args)
-    if args.suite:
+    if args.suite or args.flows:
         store = plugin_lock.LockedStore(args.cache, plugin_lock.load(args.lock), args.java_home)
     else:
         store = pt.Store(os.path.join(args.cache, "plugin-test"))
     results = []
     todo = []
     for s in scenarios:
-        jars, why = resolve_jars(args, store, catalogue, s["plugins"])
+        jars, why = resolve_jars(args, store, catalogue, s)
         if why:
             results.append({"name": s["name"], "plugins": s["plugins"], "status": "skip", "skip": why})
         else:
@@ -823,9 +1143,10 @@ def main():
         if args.suite:
             held = {r["name"] for r in results if r["status"] in GAP_STATUSES}
             results += list(ex.map(one, retests(args, catalogue, [s for s, _, _ in todo if s["name"] in held], results)))
-    order = {s["name"]: i for i, s in enumerate(sc.SCENARIOS)}
+    order = {s["name"]: i for i, s in enumerate(sc.SCENARIOS + sc.FLOWS)}
     results.sort(key=lambda r: (order.get(r.get("retest_of", r["name"]), 999), "retest_of" in r))
-    report(args, results)
+    stale = classify(results, load_known(args.known)) if args.flows else []
+    report(args, results, stale)
     broken = [r for r in results if r["status"] == "broken"]
     for r in broken:
         log(f"FAILED {r['name']}: {r['error']}")
@@ -839,6 +1160,16 @@ def main():
     for r in closed:
         log(f"FAILED {r['name']}: the known gap of {r['retest_of']} no longer holds ({r['status']}): renew the pins "
             "(scripts/scenario-test.sh --pin, nms/paper.txt) and adjust its marker in scripts/scenarios.py")
+    if args.flows:
+        for r in results:
+            for key in r.get("unregistered", []):
+                log(f"FAILED {key}")
+        for why in stale:
+            log(f"registered but not seen (fixed? remove it from {args.known}): {why}")
+        # A scenario skipped (a pinned jar missing) is not checked: also a failure.
+        if any(r["status"] not in ("pass", "known") + GAP_STATUSES for r in results):
+            sys.exit(1)
+        return
     if broken or closed or args.suite and any(r["status"] not in ("pass",) + GAP_STATUSES for r in results):
         sys.exit(1)
 
@@ -848,13 +1179,14 @@ def short(v, n=300):
     return (s if len(s) <= n else s[:n] + " ...").replace("|", "\\|").replace("\n", " ")
 
 
-def report(args, results):
+def report(args, results, stale=()):
     with open(os.path.join(args.out, "report.json"), "w") as fh:
         json.dump(results, fh, indent=1, ensure_ascii=False)
     count = {}
     for r in results:
         count[r["status"]] = count.get(r["status"], 0) + 1
-    lines = [f"# Scenario test (Paper {args.paper_version} vs. Soulshale)" + (": fixed set" if args.suite else ""), "",
+    title = ": fixed set" if args.suite else ": plugin flows (release gate)" if args.flows else ""
+    lines = [f"# Scenario test (Paper {args.paper_version} vs. Soulshale){title}", "",
              ", ".join(f"{v} {k}" for k, v in sorted(count.items())), "",
              "| Scenario | Plugins | Status | Differences |", "|---|---|---|---|"]
     for r in results:
@@ -870,6 +1202,9 @@ def report(args, results):
                 detail = f"no reference: {r['reference_gap']}" + ("; " + detail if detail else "")
             if r.get("unsupported"):
                 detail = f"unsupported: {r['unsupported']}" + ("; " + detail if detail else "")
+            if r.get("hazards") or r.get("flags"):
+                detail = (detail + "; " if detail else "") + "; ".join(r.get("hazards", [])[:3] + [
+                    f"Grim flags only on Soulshale: {', '.join(r['flags'])}"] * bool(r.get("flags")))
             if r.get("retest"):
                 detail += f" ({r['retest']})"
         lines.append(f"| {r['name']} | {', '.join(r['plugins'])} | {r['status']} | {short(detail)} |")
@@ -878,7 +1213,15 @@ def report(args, results):
         lines += ["", "## Errors only Soulshale logged", ""]
         for r in errors:
             lines += [f"### {r['name']}", ""] + [f"- `{short(e, 300)}`" for e in r["new_errors"][:15]] + [""]
-    if args.suite:
+    gate = [r for r in results if r.get("known") or r.get("unregistered")]
+    if gate:
+        lines += ["", "## Release gate findings", ""]
+        for r in gate:
+            lines += [f"- NEW `{short(k, 400)}`" for k in r["unregistered"]]
+            lines += [f"- known `{short(k, 400)}`" for k in r["known"]]
+    if stale:
+        lines += ["", "## Registered but not seen (fixed? remove the line)", ""] + [f"- {short(w)}" for w in stale]
+    if args.suite or args.flows:
         lock = plugin_lock.load(args.lock)
         lines += ["", "## Pinned plugins", "", "| Plugin | Version | SHA-256 |", "|---|---|---|"]
         lines += [f"| {k} | {e.get('version', '')} | `{e.get('sha256', '')[:16]}` |" for k, e in sorted(lock.items())]

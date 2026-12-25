@@ -39,7 +39,7 @@ final class KeyedClasses {
         }
         MethodHandle ctor = NEW.computeIfAbsent(base, b -> Impl.constructor(b, NamespacedKey.class, String.class));
         try {
-            return ctor.invoke(key, KeyedStandIn.translationKey(kind.equals("mob_effect") ? "effect" : kind, key));
+            return ctor.invoke(key, KeyedStandIn.translationKey(translationKind(kind), key));
         } catch (Throwable t) {
             throw Native.rethrow(t);
         }
@@ -123,7 +123,7 @@ final class KeyedClasses {
                         .replace('.', '_');
     }
 
-    public abstract static class Ench extends Enchantment {
+    public abstract static class Ench extends Enchantment implements KeyedElement<Enchantment> {
         private final NamespacedKey key;
         private final String tk;
 
@@ -386,7 +386,7 @@ final class KeyedClasses {
         }
     }
 
-    public abstract static class Effect extends PotionEffectType {
+    public abstract static class Effect extends PotionEffectType implements KeyedElement<PotionEffectType> {
         private final NamespacedKey key;
         private final String tk;
 
@@ -556,7 +556,16 @@ final class KeyedClasses {
         }
     }
 
-    public abstract static class Rule<T> extends GameRule<T> {
+    /** What Vanilla's translation keys of a registry's entries start with where it is not the registry's name. */
+    private static String translationKind(String registry) {
+        return switch (registry) {
+            case "mob_effect" -> "effect";
+            case "game_rule" -> "gamerule";
+            default -> registry;
+        };
+    }
+
+    public abstract static class Rule<T> extends GameRule<T> implements KeyedElement<GameRule<T>> {
         private final NamespacedKey key;
         private final String tk;
 
@@ -565,9 +574,10 @@ final class KeyedClasses {
             this.tk = tk;
         }
 
+        /** The full key ({@code minecraft:pvp}) as on Paper; {@code World.getGameRules} has the short names. */
         @Override
         public String getName() {
-            return key.getKey();
+            return key.toString();
         }
 
         /** The rule's Vanilla default, a Boolean or an Integer. */
@@ -603,9 +613,14 @@ final class KeyedClasses {
         public String translationKey() {
             return tk;
         }
+
+        @Override
+        public String toString() {
+            return org.openbukkit.LegacyGameRule.text("CraftGameRule", key);
+        }
     }
 
-    public abstract static class Event extends GameEvent {
+    public abstract static class Event extends GameEvent implements KeyedElement<GameEvent> {
         private final NamespacedKey key;
 
         protected Event(NamespacedKey key, String tk) {
@@ -634,7 +649,7 @@ final class KeyedClasses {
         }
     }
 
-    public abstract static class Struct extends Structure {
+    public abstract static class Struct extends Structure implements KeyedElement<Structure> {
         private final NamespacedKey key;
 
         protected Struct(NamespacedKey key, String tk) {
@@ -660,7 +675,7 @@ final class KeyedClasses {
         }
     }
 
-    public abstract static class StructType extends StructureType {
+    public abstract static class StructType extends StructureType implements KeyedElement<StructureType> {
         private final NamespacedKey key;
 
         protected StructType(NamespacedKey key, String tk) {
@@ -673,7 +688,7 @@ final class KeyedClasses {
         }
     }
 
-    public abstract static class Instrument extends MusicInstrument {
+    public abstract static class Instrument extends MusicInstrument implements KeyedElement<MusicInstrument> {
         private final NamespacedKey key;
         private final String tk;
 

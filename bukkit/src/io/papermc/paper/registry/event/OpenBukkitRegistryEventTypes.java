@@ -5,6 +5,7 @@ import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.lifecycle.event.handler.LifecycleEventHandler;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEventType;
 import io.papermc.paper.registry.RegistryBuilder;
+import io.papermc.paper.registry.RegistryElement;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.event.type.RegistryEntryAddConfiguration;
@@ -23,9 +24,9 @@ public final class OpenBukkitRegistryEventTypes implements RegistryEventTypeProv
     public OpenBukkitRegistryEventTypes() {}
 
     @Override
-    public <T, B extends RegistryBuilder<T>> RegistryEntryAddEventType<T, B> registryEntryAdd(
-            RegistryEventProvider<T, B> type) {
-        String name = "registry_entry_add:" + type.registryKey().key().asString();
+    public <T extends RegistryElement.Modifiable<T, E, B>, E, B extends RegistryBuilder<T>>
+            RegistryEntryAddEventType<T, B> registryEntryAdd(RegistryKey<T> key) {
+        String name = "registry_entry_add:" + key.key().asString();
         return new RegistryEntryAddEventType<>() {
             @Override
             public String name() {
@@ -35,17 +36,16 @@ public final class OpenBukkitRegistryEventTypes implements RegistryEventTypeProv
             @Override
             public RegistryEntryAddConfiguration<T> newHandler(
                     LifecycleEventHandler<? super RegistryEntryAddEvent<T, B>> handler) {
-                return new EntryAdd<>(type.registryKey(), handler);
+                return new EntryAdd<>(key, handler);
             }
         };
     }
 
     @Override
-    public <T, B extends RegistryBuilder<T>>
+    public <T extends RegistryElement.Modifiable<T, E, B>, E, B extends RegistryBuilder<T>>
             LifecycleEventType.Prioritizable<BootstrapContext, RegistryComposeEvent<T, B>> registryCompose(
-                    RegistryEventProvider<T, B> type) {
-        return PaperCommands.prioritized(
-                "registry_compose:" + type.registryKey().key().asString());
+                    RegistryKey<T> key) {
+        return PaperCommands.prioritized("registry_compose:" + key.key().asString());
     }
 
     /**

@@ -28,10 +28,51 @@ public interface VPlayerViews extends Player {
     /** The plugin key of the deprecated methods without a plugin. */
     Object NO_PLUGIN = new Object();
 
-    /** Forgets what a player that left saw, as Paper's player object goes with it. */
-    static void forget(UUID viewer) {
-        INVERTED.remove(viewer);
-        UNLISTED.remove(viewer);
+    /**
+     * Whether the server ends a hide with the hidden player's session, or when another entity
+     * leaves its world (players 1.25).
+     */
+    private static boolean endsWithEntity() {
+        return SoulPlayers.hostMinor() >= 25;
+    }
+
+    /**
+     * Forgets a player that left: what it saw, as Paper's player object goes with it, and that
+     * others had it hidden ({@code CraftPlayer.onEntityRemove}).
+     */
+    static void forget(UUID player) {
+        INVERTED.remove(player);
+        UNLISTED.remove(player);
+        if (endsWithEntity()) {
+            forgetInverted(player);
+        }
+    }
+
+    /**
+     * An entity leaves its world, or its default visibility changed: nobody has it hidden (or
+     * shown) any more.
+     */
+    static void removed(UUID entity) {
+        if (endsWithEntity()) {
+            forgetInverted(entity);
+        }
+    }
+
+    /** No plugin inverts the entity's visibility for anybody any more. */
+    private static void forgetInverted(UUID entity) {
+        for (Map<UUID, Set<Object>> mine : INVERTED.values()) {
+            mine.remove(entity);
+        }
+    }
+
+    /** Whether a plugin inverted the entity's visibility for a player. */
+    static boolean inverted(UUID entity) {
+        for (Map<UUID, Set<Object>> mine : INVERTED.values()) {
+            if (mine.containsKey(entity)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Set<Object> inverters(UUID target, boolean create) {
@@ -63,30 +104,18 @@ public interface VPlayerViews extends Player {
                 return;
             }
             boolean changed = add ? by.isEmpty() : by.size() == 1;
-            boolean deferred = false;
             if (changed) {
+                PaperRefusals.visibility(this, entity, hide);
                 if (!hide && entity instanceof VPlayer shown && NmsMode.running()) {
                     NmsMode.syncProfile(shown);
                 }
-                int status = VWorldGaps.Unspawned.isUnspawned(entity)
-                        ? org.openbukkit.abi.SoulCore.status.WRONG_OWNER
-                        : send(getUniqueId(), entity.getUniqueId(), hide);
-                if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER
-                        && (Events.depth > 0 || VWorldGaps.Unspawned.isUnspawned(entity))) {
-                    deferred = true;
-                    VPlayer viewer = (VPlayer) this;
-                    int wid = viewer.worldId();
-                    Layer.server.scheduler.onWorld(wid, () -> {
-                        if (!viewer.leaving && viewer.isOnline() && entity.isValid() && viewer.worldId() == wid) {
-                            send(viewer.getUniqueId(), entity.getUniqueId(), !canSee(entity));
-                        }
-                    });
-                } else {
-                    Ctx.check(status, "Player visibility");
-                }
+                Ctx.check(send(getUniqueId(), entity.getUniqueId(), hide), "Player visibility");
             }
             if (add) {
                 by.add(plugin);
+                if (endsWithEntity()) {
+                    Facades.watchHidden(entity);
+                }
             } else {
                 by.remove(plugin);
             }
@@ -98,9 +127,7 @@ public interface VPlayerViews extends Player {
                 if (hide && unlisted != null) {
                     unlisted.remove(entity.getUniqueId());
                 }
-                if (!deferred) {
-                    ClientEvents.visibility(this, entity, hide);
-                }
+                ClientEvents.visibility(this, entity, hide);
             }
         });
     }
@@ -134,8 +161,10 @@ public interface VPlayerViews extends Player {
 
     @Override
     default boolean canSee(Entity entity) {
-        return entity.isVisibleByDefault()
-                == inverters(entity.getUniqueId(), false).isEmpty();
+        // a player always sees itself (SPIGOT-7312)
+        return entity.getUniqueId().equals(getUniqueId())
+                || entity.isVisibleByDefault()
+                        == inverters(entity.getUniqueId(), false).isEmpty();
     }
 
     @Override

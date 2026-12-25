@@ -35,27 +35,63 @@ import org.bukkit.plugin.java.JavaPlugin;
  * {@code ssbehave <id> <command> [args]}; each answer is one JSON line {@code {"id", "result"}} in
  * {@code out.jsonl} of the data folder. Commands: {@code begin}, {@code end} (the events since
  * begin), {@code reset}, {@code state}, {@code eid <entity>}, {@code policy <event> <action>|clear},
- * {@code call <target> <method> [args]}, {@code seq <call>; <call>...} (in one tick), {@code api [target]}, {@code fuzz <seed> <n> [segment]},
- * {@code fuzzasync <seed> <n>}, {@code coverage}, {@code genworld <kind> <seed> <radius>} ({@link GenWorlds}). Players can run {@code /bcmd [args]}.
+ * {@code call <target> <method> [args]}, {@code seq <call>; <call>...} (in one tick), {@code wait <ticks>} (answers after them), {@code api [target]}, {@code fuzz <seed> <n> [segment]},
+ * {@code fuzzasync <seed> <n>}, {@code chain <seed> <n>} (random calls without a reset),
+ * {@code persist} (save and load back, then the state), {@code coverage}, {@code probe} (the calls {@link Probe} saw fail), {@code probe-paths} (Probe's console, scheduler and thread paths), {@code genworld <kind> <seed> <radius>} ({@link GenWorlds}), {@code shop <call>} ({@link Shops}). Players can run {@code /bcmd [args]}.
  */
 public final class BehavePlugin extends JavaPlugin {
     static BehavePlugin INSTANCE;
     Recorder recorder;
+    Probe probe = new Probe(this);
     Fixture fixture;
     Fuzz fuzz;
+    Shops shops;
+
+    @Override
+    public void onLoad() {
+        probe.phase("onLoad");
+    }
 
     @Override
     public void onEnable() {
         INSTANCE = this;
         recorder = new Recorder(this);
         recorder.registerAll();
+        getServer()
+                .getMessenger()
+                .registerIncomingPluginChannel(
+                        this, Probe.CHANNEL, (channel, player, data) -> probe.pluginMessage(player));
         fixture = new Fixture(this);
         fuzz = new Fuzz(this, fixture);
+        shops = new Shops(this);
+        probe.phase("onEnable");
+    }
+
+    /** The probe of the stop: its failures in probe-disable.json of the data folder (the harness reads it after the stop). */
+    @Override
+    public void onDisable() {
+        probe.begin();
+        probe.phase("onDisable");
+        try {
+            Path dir = getDataFolder().toPath();
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("probe-disable.json"), json(probe.take()) + "\n", StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            getLogger().severe("cannot write probe-disable.json: " + e);
+        }
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (command.getName().equals("bcmd")) {
+            if (args.length > 0 && args[0].equals("probe")) {
+                probe.command(
+                        sender instanceof org.bukkit.entity.Player
+                                ? "PlayerCommand"
+                                : sender instanceof org.bukkit.command.BlockCommandSender
+                                        ? "CommandBlock"
+                                        : "ConsoleCommand");
+            }
             sender.sendMessage(Component.text("bcmd " + String.join(" ", args)));
             return args.length == 0 || !args[0].equals("usage");
         }
@@ -66,6 +102,10 @@ public final class BehavePlugin extends JavaPlugin {
         String[] rest = Arrays.copyOfRange(args, 2, args.length);
         if (args[1].equals("fuzzasync")) {
             fuzz.randomAsync(Long.parseLong(rest[0]), Integer.parseInt(rest[1]), r -> answer(id, r));
+            return true;
+        }
+        if (args[1].equals("wait")) {
+            Bukkit.getScheduler().runTaskLater(this, () -> answer(id, "ok"), Long.parseLong(rest[0]));
             return true;
         }
         Object result;
@@ -82,6 +122,7 @@ public final class BehavePlugin extends JavaPlugin {
         return switch (cmd) {
             case "begin" -> {
                 recorder.take();
+                probe.begin();
                 fuzz.takeInside();
                 yield "ok";
             }
@@ -92,12 +133,17 @@ public final class BehavePlugin extends JavaPlugin {
             }
             case "reset" -> {
                 recorder.policy.clear();
+                recorder.traced.clear();
                 fixture.reset();
                 yield "ok";
             }
             case "state" -> fixture.state();
             case "eid" -> {
-                Entity e = a[0].startsWith("pt") ? Bukkit.getPlayerExact(a[0]) : fixture.entity(a[0]);
+                Entity e = a[0].startsWith("pt")
+                        ? Bukkit.getPlayerExact(a[0])
+                        : a[0].startsWith("@tag:")
+                                ? (Entity) fixture.tagged(a[0].substring(5), Entity.class)
+                                : fixture.entity(a[0]);
                 yield e == null ? -1 : e.getEntityId();
             }
             case "policy" -> {
@@ -106,6 +152,10 @@ public final class BehavePlugin extends JavaPlugin {
                 } else {
                     recorder.policy.put(a[0], a[1]);
                 }
+                yield "ok";
+            }
+            case "trace" -> {
+                recorder.traced.add(a[0]);
                 yield "ok";
             }
             case "call" -> call(a);
@@ -120,16 +170,152 @@ public final class BehavePlugin extends JavaPlugin {
             case "api" -> fuzz.battery(a.length > 0 ? a[0] : "");
             case "fuzz" ->
                 fuzz.random(Long.parseLong(a[0]), Integer.parseInt(a[1]), a.length > 2 ? Integer.parseInt(a[2]) : 25);
+            case "chain" -> fuzz.chain(Long.parseLong(a[0]), Integer.parseInt(a[1]));
+            case "persist" -> fixture.persist();
             case "coverage" -> coverage();
+            case "probe" -> probe.take();
+            case "probe-paths" -> {
+                probe.paths();
+                yield "ok";
+            }
             case "genworld" -> GenWorlds.run(a);
+            case "shop" -> shops.run(a);
+            case "model" -> model();
+            case "click" -> Clicks.run(a, fixture.a(), fixture.world(), recorder.policy);
+            case "large" -> LargeItems.run(a[0], fixture.a(), fixture.world());
+            case "hand" -> HandItems.run(recorder.eventClasses(), a, fixture.a(), fixture.world(), fixture);
+            case "copies" -> ItemCopies.run(a[0], fixture.a(), fixture.world());
+            case "spawncopy" -> SpawnCopies.run(a, fixture.a(), fixture.world());
+            case "growth" -> Growth.run(a, fixture.a(), fixture.world());
+            case "death" -> DeathItems.run(a, fixture.a(), fixture.world(), fixture);
             default -> Map.of("error", "unknown command " + cmd);
         };
     }
 
-    /** {@code call <target> <method> [args]}: one call with arguments parsed from the words. */
-    private Object call(String[] a) {
-        Object target = fixture.target(a[0]);
-        Class<?> api = fixture.apiOf(a[0]);
+    private static final List<Class<?>> LOOTABLE_BLOCKS = List.of(
+            org.bukkit.block.Chest.class,
+            org.bukkit.block.Barrel.class,
+            org.bukkit.block.Hopper.class,
+            org.bukkit.block.Dispenser.class,
+            org.bukkit.block.Dropper.class,
+            org.bukkit.block.Crafter.class,
+            org.bukkit.block.ShulkerBox.class,
+            org.bukkit.block.BrushableBlock.class);
+
+    /** The block state {@code @last} calls: the one the last {@code @state:} or {@code @live:} got. */
+    private org.bukkit.block.BlockState last;
+
+    /** The event whose handler runs calls ({@link Recorder#policy}). */
+    org.bukkit.event.Event current;
+
+    /**
+     * {@code call <target> <method> [args]}: one call with arguments parsed from the words. In an
+     * event's handler {@code event} is the event, {@code eentity} an entity or vehicle event's own entity (the item a hopper picks up),
+     * {@code shot} the projectile of a bow's and
+     * {@code eitem} the item of an enchantment or a hopper's move; {@code enchants clear} and
+     * {@code enchants <name> <level>} change the enchantments the event adds; {@code brewed <slot>
+     * <item>} sets a result of a finished brew.
+     * {@code @state:x,y,z} is a new copy of the block's state, {@code @live:x,y,z} the state that
+     * writes through, {@code @last} the one of these before and {@code @copy} its snapshot
+     * inventory. As an argument {@code @picked} is a copy of the item a hopper picks up.
+     * {@code @tile:x,y,z} is a block's live inventory, {@code @taginv:tag} an entity's,
+     * {@code @block:x,y,z} the block.
+     * {@code lying <scenario> [x,y,z]} lists the amounts of the items on the ground by kind ({@code *}
+     * for one with data) and what the container there holds.
+     */
+    Object call(String[] a) {
+        if (a[0].equals("lying")) {
+            var items = new java.util.TreeMap<String, Integer>();
+            for (var item : fixture.world().getEntitiesByClass(org.bukkit.entity.Item.class)) {
+                ItemStack stack = item.getItemStack();
+                // Drops at random from the sea below the platform.
+                if (stack.getType() == org.bukkit.Material.KELP) continue;
+                items.merge(stack.getType() + (stack.hasItemMeta() ? "*" : ""), stack.getAmount(), Integer::sum);
+            }
+            var inside = a.length > 2 ? fixture.container(a[2]) : null;
+            if (inside != null) {
+                for (ItemStack stack : inside.getContents()) {
+                    if (stack != null) items.merge("in " + stack.getType(), stack.getAmount(), Integer::sum);
+                }
+            }
+            return Map.of("call", a[0] + " " + a[1], "r", items.toString());
+        }
+        // "@tag=" where ":" separates the words (a policy's calls)
+        boolean tagged = a[0].startsWith("@tag:") || a[0].startsWith("@tag=");
+        Object target =
+                tagged ? fixture.tagged(a[0].substring(5), org.bukkit.entity.Entity.class) : fixture.target(a[0]);
+        Class<?> api = !tagged
+                ? fixture.apiOf(a[0])
+                : target == null
+                        ? org.bukkit.entity.Entity.class
+                        : ((org.bukkit.entity.Entity) target).getType().getEntityClass();
+        if (a[0].equals("event") && current != null) {
+            target = current;
+            api = current.getClass();
+        } else if (a[0].equals("shot") && current instanceof org.bukkit.event.entity.EntityShootBowEvent shoot) {
+            target = shoot.getProjectile();
+            api = org.bukkit.entity.Entity.class;
+        } else if (a[0].equals("damager") && current instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit) {
+            target = hit.getDamager();
+            api = hit.getDamager().getType().getEntityClass();
+        } else if (a[0].equals("lightning")
+                && current instanceof org.bukkit.event.weather.LightningStrikeEvent strike) {
+            target = strike.getLightning();
+            api = org.bukkit.entity.LightningStrike.class;
+        } else if (a[0].equals("eentity")) {
+            target = current instanceof org.bukkit.event.vehicle.VehicleEvent vehicle
+                    ? vehicle.getVehicle()
+                    : current instanceof org.bukkit.event.inventory.InventoryPickupItemEvent pickup
+                            ? pickup.getItem()
+                            : ((org.bukkit.event.entity.EntityEvent) current).getEntity();
+            api = org.bukkit.entity.Entity.class;
+        } else if (a[0].equals("eitem")) {
+            target = current instanceof org.bukkit.event.enchantment.EnchantItemEvent enchant
+                    ? enchant.getItem()
+                    : ((org.bukkit.event.inventory.InventoryMoveItemEvent) current).getItem();
+            api = ItemStack.class;
+        } else if (a[0].equals("brewed") && current instanceof org.bukkit.event.inventory.BrewEvent brew) {
+            brew.getResults().set(Integer.parseInt(a[1]), (ItemStack) parse(ItemStack.class, ItemStack.class, a[2]));
+            return Map.of("brewed", brew.getResults().size());
+        } else if (a[0].equals("enchants")
+                && current instanceof org.bukkit.event.enchantment.EnchantItemEvent enchant) {
+            var adds = enchant.getEnchantsToAdd();
+            if (a[1].equals("clear")) {
+                adds.clear();
+            } else {
+                adds.put(
+                        org.bukkit.Registry.ENCHANTMENT.getOrThrow(NamespacedKey.minecraft(a[1])),
+                        Integer.parseInt(a[2]));
+            }
+            return Map.of("enchants", adds.size());
+        }
+        if (a[0].startsWith("@state:") || a[0].startsWith("@live:") || a[0].equals("@last")) {
+            if (!a[0].equals("@last")) {
+                String[] p = a[0].substring(a[0].indexOf(':') + 1).split(",");
+                last = fixture.world()
+                        .getBlockAt(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]))
+                        .getState(a[0].startsWith("@state:"));
+            }
+            target = last;
+            api = LOOTABLE_BLOCKS.stream()
+                    .filter(c -> c.isInstance(last))
+                    .findFirst()
+                    .orElse(org.bukkit.block.BlockState.class);
+        }
+        if (a[0].startsWith("@tile:") || a[0].startsWith("@tile=")) {
+            target = fixture.container(a[0].substring(6));
+            api = org.bukkit.inventory.Inventory.class;
+        } else if (a[0].startsWith("@block:") || a[0].startsWith("@block=")) {
+            String[] p = a[0].substring(7).split(",");
+            target = fixture.world().getBlockAt(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+            api = org.bukkit.block.Block.class;
+        } else if (a[0].startsWith("@taginv")) {
+            target = fixture.tagged(a[0].substring(8), org.bukkit.inventory.Inventory.class);
+            api = org.bukkit.inventory.Inventory.class;
+        } else if (a[0].equals("@copy")) {
+            target = ((org.bukkit.block.Container) last).getSnapshotInventory();
+            api = org.bukkit.inventory.Inventory.class;
+        }
         if (api == null) {
             return Map.of("error", "unknown target " + a[0]);
         }
@@ -158,8 +344,20 @@ public final class BehavePlugin extends JavaPlugin {
 
     private static final Object NO = new Object();
 
-    private Object parse(Type generic, Class<?> c, String w) {
+    Object parse(Type generic, Class<?> c, String w) {
         try {
+            if (w.startsWith("@tag:") || w.startsWith("@tag=")) {
+                Object t = fixture.tagged(w.substring(5), c);
+                return t != null ? t : NO;
+            }
+            if (w.startsWith("@tile:")) {
+                Object t = fixture.container(w.substring(6));
+                return t != null && c.isInstance(t) ? t : NO;
+            }
+            if (w.equals("@picked") && current instanceof org.bukkit.event.inventory.InventoryPickupItemEvent pickup) {
+                ItemStack picked = pickup.getItem().getItemStack().clone();
+                return c == ItemStack.class ? picked : c == ItemStack[].class ? new ItemStack[] {picked} : NO;
+            }
             if (w.startsWith("@")) {
                 Object t = fixture.target(w.substring(1));
                 return t != null && c.isInstance(t) ? t : NO;
@@ -177,17 +375,37 @@ public final class BehavePlugin extends JavaPlugin {
                 return Float.parseFloat(w);
             } else if (c == boolean.class || c == Boolean.class) {
                 return w.equals("true") || w.equals("false") ? Boolean.parseBoolean(w) : NO;
+            } else if (c == java.util.UUID.class) {
+                return java.util.UUID.fromString(w);
             } else if (c == String.class) {
                 return w.replace('_', ' ');
             } else if (Component.class.isAssignableFrom(c)) {
                 return Component.text(w.replace('_', ' '));
+            } else if (c == org.bukkit.block.data.BlockData.class) {
+                return Bukkit.createBlockData(w.toLowerCase(java.util.Locale.ROOT));
             } else if (c == Material.class) {
                 Material m = Material.matchMaterial(w);
                 return m == null ? NO : m;
+            } else if (c == ItemStack[].class) {
+                String[] p = w.split(",");
+                ItemStack[] items = new ItemStack[p.length];
+                for (int i = 0; i < p.length; i++) {
+                    if (!p[i].equals("null")) items[i] = (ItemStack) parse(ItemStack.class, ItemStack.class, p[i]);
+                }
+                return items;
+            } else if (c == ItemStack.class && w.indexOf('[') > 0) {
+                // An item with components, as in a command.
+                return Bukkit.getItemFactory().createItemStack(w);
             } else if (c == ItemStack.class) {
                 String[] p = w.split("x");
                 Material m = Material.matchMaterial(p[0]);
                 return m == null ? NO : new ItemStack(m, p.length > 1 ? Integer.parseInt(p[1]) : 1);
+            } else if (c == ItemStack[].class) {
+                return parse(ItemStack.class, ItemStack.class, w) instanceof ItemStack i ? new ItemStack[] {i} : NO;
+            } else if (c == org.bukkit.util.Vector.class) {
+                String[] p = w.split(",");
+                return new org.bukkit.util.Vector(
+                        Double.parseDouble(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2]));
             } else if (c == Location.class) {
                 String[] p = w.split(",");
                 return new Location(
@@ -197,6 +415,10 @@ public final class BehavePlugin extends JavaPlugin {
                         Double.parseDouble(p[2]));
             } else if (c == NamespacedKey.class) {
                 NamespacedKey k = NamespacedKey.fromString(w);
+                return k == null ? NO : k;
+            } else if (c == org.bukkit.attribute.Attribute.class) {
+                Object k = org.bukkit.Registry.ATTRIBUTE.get(
+                        NamespacedKey.minecraft(w.toLowerCase(java.util.Locale.ROOT)));
                 return k == null ? NO : k;
             } else if (c.isEnum()) {
                 for (Object k : c.getEnumConstants()) {
@@ -210,6 +432,29 @@ public final class BehavePlugin extends JavaPlugin {
             return NO;
         }
         return NO;
+    }
+
+    /** The model data of the item in the player's hand as its meta gives it, and through a copy of the meta. */
+    private Map<String, Object> model() {
+        ItemStack held = fixture.a().getInventory().getItemInMainHand();
+        ItemStack copy = held.clone();
+        copy.setItemMeta(copy.getItemMeta());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("copy", held.isSimilar(copy));
+        var meta = held.getItemMeta();
+        out.put("saved", held.isSimilar(ItemStack.deserialize(held.serialize())));
+        out.put("has", meta.hasCustomModelData() + " " + meta.hasCustomModelDataComponent());
+        if (meta.hasCustomModelData()) {
+            out.put("data", meta.getCustomModelData());
+        }
+        var model = meta.getCustomModelDataComponent();
+        out.put("component", model.getFloats() + " " + model.getFlags() + " " + model.getStrings());
+        ItemStack plain = new ItemStack(held.getType());
+        var one = plain.getItemMeta();
+        one.setCustomModelData(1);
+        plain.setItemMeta(one);
+        out.put("like one", held.isSimilar(plain));
+        return out;
     }
 
     private Map<String, Object> coverage() {
@@ -230,9 +475,11 @@ public final class BehavePlugin extends JavaPlugin {
         out.put("covered", covered.size());
         out.put("events_registered", recorder.registered.size());
         out.put("events_seen", new TreeSet<>(recorder.seen));
+        out.put("events_registered_names", new TreeSet<>(recorder.registered));
         List<String> uncovered = new ArrayList<>(all);
         uncovered.removeAll(covered);
         out.put("uncovered", uncovered);
+        out.put("keys", new TreeSet<>(Fuzz.KEYS));
         return out;
     }
 

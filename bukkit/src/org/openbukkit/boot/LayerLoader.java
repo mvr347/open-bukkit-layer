@@ -149,7 +149,8 @@ public final class LayerLoader extends URLClassLoader {
         if (OPENED.containsKey(name)) {
             return defineOpened(name);
         }
-        if (attached ? !HANDLES.containsKey(name) : !mojangMembers(name)) {
+        boolean meta = name.equals(META_ITEM);
+        if (!meta && (attached ? !HANDLES.containsKey(name) : !mojangMembers(name))) {
             return super.findClass(name);
         }
         URL url = findResource(name.replace('.', '/') + ".class");
@@ -158,11 +159,45 @@ public final class LayerLoader extends URLClassLoader {
         }
         try (java.io.InputStream in = url.openStream()) {
             byte[] bytes = in.readAllBytes();
-            bytes = attached ? declareHandle(name, bytes) : withoutMojangMembers(name, bytes);
+            bytes = meta
+                    ? metaTexts(bytes, attached)
+                    : attached ? declareHandle(name, bytes) : withoutMojangMembers(name, bytes);
             return defineClass(name, bytes, 0, bytes.length);
         } catch (java.io.IOException e) {
             throw new ClassNotFoundException(name, e);
         }
+    }
+
+    private static final String META_ITEM = "org.bukkit.craftbukkit.inventory.CraftMetaItem";
+
+    /**
+     * {@code CraftMetaItem} with its {@code displayName} declared as Mojang's {@code Component}, as on
+     * Paper, or without NMS mode as Adventure's: plugins read the field's type to tell what to set.
+     */
+    public static byte[] metaTexts(byte[] bytes, boolean mojang) {
+        java.lang.constant.ClassDesc text = java.lang.constant.ClassDesc.of(
+                mojang ? "net.minecraft.network.chat.Component" : "net.kyori.adventure.text.Component");
+        java.lang.classfile.ClassFile cf = java.lang.classfile.ClassFile.of();
+        java.lang.classfile.CodeTransform typed = (code, e) -> {
+            if (e instanceof java.lang.classfile.instruction.FieldInstruction f
+                    && f.name().equalsString("displayName")) {
+                if (f.opcode() == java.lang.classfile.Opcode.PUTFIELD) {
+                    code.checkcast(text);
+                }
+                code.fieldAccess(f.opcode(), f.owner().asSymbol(), "displayName", text);
+            } else {
+                code.with(e);
+            }
+        };
+        return cf.transformClass(cf.parse(bytes), (cb, e) -> {
+            if (e instanceof java.lang.classfile.FieldModel f && f.fieldName().equalsString("displayName")) {
+                cb.withField("displayName", text, f.flags().flagsMask());
+            } else if (e instanceof java.lang.classfile.MethodModel m) {
+                cb.transformMethod(m, java.lang.classfile.MethodTransform.transformingCode(typed));
+            } else {
+                cb.with(e);
+            }
+        });
     }
 
     private Class<?> defineOpened(String name) throws ClassNotFoundException {

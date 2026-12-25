@@ -48,9 +48,7 @@ public abstract class VHumanInventory extends VInventory
 
     @Override
     public void setArmorContents(ItemStack[] items) {
-        for (int i = 0; i < 4; i++) {
-            setItem(36 + i, items != null && i < items.length ? items[i] : null);
-        }
+        putAll(36, copies(items, 4));
     }
 
     @Override
@@ -60,9 +58,7 @@ public abstract class VHumanInventory extends VInventory
 
     @Override
     public void setExtraContents(ItemStack[] items) {
-        for (int i = 0; i < 3; i++) {
-            setItem(40 + i, items != null && i < items.length ? items[i] : null);
-        }
+        putAll(40, copies(items, 3));
     }
 
     @Override

@@ -47,7 +47,7 @@ public interface VPlayerBorders extends Player {
                 ClientPackets.send(
                         id,
                         ((VWorldBorder) getWorld().getWorldBorder()).initializePacket(),
-                        SoulNetwork.packet_send.SKIP_LISTENERS);
+                        SoulNetwork.PACKET_SEND_SKIP_LISTENERS);
             }
             return;
         }
@@ -104,24 +104,24 @@ public interface VPlayerBorders extends Player {
             for (String name : PACKETS) {
                 if (SoulNetwork.packet_id(
                                 Native.plugin,
-                                SoulNetwork.packet_state.PLAY,
-                                SoulNetwork.packet_direction.CLIENTBOUND,
+                                SoulNetwork.PACKET_STATE_PLAY,
+                                SoulNetwork.PACKET_DIRECTION_CLIENTBOUND,
                                 s.str(name),
                                 id)
-                        != SoulCore.status.OK) {
+                        != SoulCore.STATUS_OK) {
                     continue;
                 }
                 spec.fill((byte) 0);
                 spec.set(JAVA_INT, SoulNetwork.PacketSpec.size, (int) SoulNetwork.PacketSpec.SIZE);
-                spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, SoulNetwork.packet_state.PLAY);
-                spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, SoulNetwork.packet_direction.CLIENTBOUND);
+                spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, SoulNetwork.PACKET_STATE_PLAY);
+                spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, SoulNetwork.PACKET_DIRECTION_CLIENTBOUND);
                 spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, id.get(JAVA_INT, 0));
-                spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.priority.NORMAL);
+                spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.PRIORITY_NORMAL);
                 // Runs on the network threads; it only reads a concurrent map.
                 spec.set(
                         JAVA_INT,
                         SoulNetwork.PacketSpec.flags,
-                        SoulNetwork.packet_listen.IGNORE_CANCELLED | SoulNetwork.packet_listen.CONCURRENT);
+                        SoulNetwork.PACKET_LISTEN_IGNORE_CANCELLED | SoulNetwork.PACKET_LISTEN_CONCURRENT);
                 spec.set(ADDRESS, SoulNetwork.PacketSpec.run, run);
                 SoulNetwork.subscribe(Native.plugin, spec, handle);
             }
@@ -136,7 +136,7 @@ public interface VPlayerBorders extends Player {
                     ev.set(JAVA_INT, SoulNetwork.PacketEvent.cancelled, 1);
                 }
             }
-            return SoulCore.status.OK;
+            return SoulCore.STATUS_OK;
         }
     }
 
@@ -189,7 +189,7 @@ public interface VPlayerBorders extends Player {
                                     .varInt(Layer.server.getMaxWorldSize())
                                     .varInt(warningBlocks)
                                     .varInt(warningTicks)),
-                    SoulNetwork.packet_send.SKIP_LISTENERS);
+                    SoulNetwork.PACKET_SEND_SKIP_LISTENERS);
         }
 
         private void changed() {

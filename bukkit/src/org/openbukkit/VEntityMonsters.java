@@ -53,7 +53,7 @@ final class VEntityMonsters {
         @Override
         default void setCarriedBlock(BlockData block) {
             if (block == null || block.getMaterial().isAir()) {
-                VEntityKinds.noRemove(this, "carriedBlockState", "an enderman's carried block");
+                VEntityKinds.clear(this, "carriedBlockState");
                 return;
             }
             merge(this, "carriedBlockState", VEntityKinds.blockDataNbt(block));
@@ -80,22 +80,48 @@ final class VEntityMonsters {
 
         @Override
         default void setAnchorLocation(Location at) {
-            setPos(this, "anchor_pos", VEntityKinds.notNull(at, "Anchor"), "a phantom's anchor");
+            setPos(this, "anchor_pos", VEntityKinds.notNull(at, "Anchor"));
         }
     }
 
     // ----- Piglins and hoglins
 
-    public interface KPiglinAbstract extends PiglinAbstract {
+    /** Zoglins: Bukkit's age lock and breeding, which do nothing for them (as Paper). */
+    public interface KZoglin extends Zoglin {
         @Override
         default boolean getAgeLock() {
-            return VEntityKinds.bool(this, "AgeLocked");
+            return false;
         }
 
         @Override
-        default void setAgeLock(boolean lock) {
-            VEntityKinds.merge(this, "AgeLocked", VEntityKinds.b(lock));
+        default void setAgeLock(boolean lock) {}
+
+        @Override
+        default boolean canBreed() {
+            return false;
         }
+
+        @Override
+        default void setBreed(boolean breed) {}
+    }
+
+    /** Piglins and piglin brutes: Bukkit's age lock and breeding, which do nothing for them (as Paper). */
+    public interface KPiglinAbstract extends PiglinAbstract {
+        @Override
+        default boolean getAgeLock() {
+            return false;
+        }
+
+        @Override
+        default void setAgeLock(boolean lock) {}
+
+        @Override
+        default boolean canBreed() {
+            return false;
+        }
+
+        @Override
+        default void setBreed(boolean breed) {}
 
         @Override
         default boolean isImmuneToZombification() {
@@ -117,6 +143,14 @@ final class VEntityMonsters {
         @Override
         default void setIsAbleToHunt(boolean flag) {
             merge(this, "CannotHunt", b(!flag));
+        }
+    }
+
+    /** Vanilla's {@code InventoryCarrier}: the mob's own inventory. */
+    public interface KCarrier extends org.bukkit.inventory.InventoryHolder {
+        @Override
+        default org.bukkit.inventory.Inventory getInventory() {
+            return VMobInventory.create((org.bukkit.entity.Entity) this);
         }
     }
 
@@ -198,7 +232,7 @@ final class VEntityMonsters {
 
         @Override
         default void setPatrolTarget(Block block) {
-            setPos(this, "patrol_target", block == null ? null : block.getLocation(), "a raider's patrol target");
+            setPos(this, "patrol_target", block == null ? null : block.getLocation());
         }
     }
 
@@ -294,7 +328,7 @@ final class VEntityMonsters {
 
         @Override
         default void setBound(Location at) {
-            setPos(this, "bound_pos", at, "a vex's bound");
+            setPos(this, "bound_pos", at);
         }
 
         @Override
@@ -302,29 +336,46 @@ final class VEntityMonsters {
             return nbt(this).containsKey("life_ticks");
         }
 
+        /** The ticks left, also while they do not run ({@link #setLimitedLifetime}). */
         @Override
         default int getLimitedLifetimeTicks() {
-            return integer(this, "life_ticks", 0);
+            return VEntityKinds.live(this, VEntityMobState.DETAILS)
+                    ? VEntityMobState.number(this, VEntityMobState.VEX_LIFE_TICKS, "Vex.getLimitedLifetimeTicks")
+                    : integer(this, "life_ticks", 0);
         }
 
+        /** Sets the ticks left; whether they run stays. */
         @Override
         default void setLimitedLifetimeTicks(int ticks) {
-            merge(this, "life_ticks", ticks);
+            if (VEntityKinds.live(this, VEntityMobState.DETAILS)) {
+                VEntityMobState.set(this, VEntityMobState.VEX_LIFE_TICKS, ticks, "Vex.setLimitedLifetimeTicks");
+            } else {
+                merge(this, "life_ticks", ticks);
+            }
         }
 
+        /** Sets the ticks left and lets them run, below 0 stops them. */
         @Override
         default void setLifeTicks(int ticks) {
-            merge(this, "life_ticks", ticks);
+            if (VEntityKinds.live(this, VEntityMobState.DETAILS)) {
+                setLimitedLifetimeTicks(ticks);
+                setLimitedLifetime(ticks >= 0);
+            } else if (ticks < 0) {
+                VEntityKinds.clear(this, "life_ticks");
+            } else {
+                merge(this, "life_ticks", ticks);
+            }
         }
 
+        /** Whether the ticks left run; they stay when they stop. */
         @Override
         default void setLimitedLifetime(boolean limited) {
-            if (limited) {
-                if (!hasLimitedLifetime()) {
-                    merge(this, "life_ticks", 0);
-                }
-            } else {
-                VEntityKinds.noRemove(this, "life_ticks", "a vex's limited lifetime");
+            if (VEntityKinds.live(this, VEntityMobState.DETAILS)) {
+                VEntityMobState.set(this, VEntityMobState.VEX_LIMITED_LIFE, limited, "Vex.setLimitedLifetime");
+            } else if (!limited) {
+                VEntityKinds.clear(this, "life_ticks");
+            } else if (!hasLimitedLifetime()) {
+                merge(this, "life_ticks", 0);
             }
         }
     }

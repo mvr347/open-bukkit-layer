@@ -96,7 +96,7 @@ public final class CraftEventFactory {
 
     /** Bukkit's entity of a Mojang entity (its mirror's), null for one only a plugin's level has. */
     private static org.bukkit.entity.Entity bukkit(net.minecraft.world.entity.Entity entity) {
-        return entity == null ? null : org.bukkit.Bukkit.getEntity(entity.getUUID());
+        return entity == null ? null : org.openbukkit.NativeAccess.entity(entity.getUUID());
     }
 
     private static org.bukkit.World world(net.minecraft.world.level.Level level) {

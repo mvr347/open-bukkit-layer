@@ -27,6 +27,6 @@ public interface VPlayerProgress extends Player {
         if (advancement == null) {
             throw new IllegalArgumentException("advancement");
         }
-        return new VAdvancements.VProgress(getUniqueId(), advancement);
+        return new VAdvancements.VProgress((VPlayer) this, advancement);
     }
 }

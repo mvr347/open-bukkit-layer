@@ -123,17 +123,17 @@ public final class VPluginScoreboard implements Scoreboard {
     /** A number format as {@code soulshale.client} takes it. */
     static ClientApi.Format format(NumberFormat f) {
         if (f == null) {
-            return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.number_format.NONE, Component.empty());
+            return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.NUMBER_FORMAT_NONE, Component.empty());
         }
         if (f instanceof StyledFormat st) {
             return new ClientApi.Format(
-                    org.openbukkit.abi.SoulScoreboard.number_format.STYLED,
+                    org.openbukkit.abi.SoulScoreboard.NUMBER_FORMAT_STYLED,
                     Component.empty().style(st.style()));
         }
         if (f instanceof FixedFormat x) {
-            return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.number_format.FIXED, x.component());
+            return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.NUMBER_FORMAT_FIXED, x.component());
         }
-        return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.number_format.BLANK, Component.empty());
+        return new ClientApi.Format(org.openbukkit.abi.SoulScoreboard.NUMBER_FORMAT_BLANK, Component.empty());
     }
 
     /** Vanilla's {@code Team.Visibility} names by id. */
@@ -184,8 +184,8 @@ public final class VPluginScoreboard implements Scoreboard {
     // ----- Objectives
 
     private static String checkName(String name, String what) {
-        if (name == null || name.isEmpty()) {
-            throw new IllegalArgumentException(what + " cannot be null or empty");
+        if (name == null) {
+            throw new IllegalArgumentException(what + " cannot be null");
         }
         if (name.length() > MAX_NAME) {
             throw new IllegalArgumentException(what + " '" + name + "' is longer than the limit of 32767 characters");
@@ -196,13 +196,7 @@ public final class VPluginScoreboard implements Scoreboard {
     @Override
     public synchronized Objective registerNewObjective(
             String name, Criteria criteria, Component displayName, RenderType renderType) {
-        // an empty name is allowed, as on Paper
-        if (name == null) {
-            throw new IllegalArgumentException("Objective name cannot be null");
-        }
-        if (!name.isEmpty()) {
-            checkName(name, "Objective name");
-        }
+        checkName(name, "Objective name");
         if (criteria == null) {
             throw new IllegalArgumentException("Criteria cannot be null");
         }
@@ -324,7 +318,10 @@ public final class VPluginScoreboard implements Scoreboard {
 
     @Override
     public synchronized void resetScores(String entry) {
-        entry(entry);
+        if (entry == null) {
+            // as Paper: no entry has no scores to reset
+            return;
+        }
         boolean any = false;
         for (Obj o : objectives.values()) {
             any |= o.scores.remove(entry) != null;
@@ -815,7 +812,7 @@ public final class VPluginScoreboard implements Scoreboard {
             synchronized (VPluginScoreboard.this) {
                 objective.live();
                 if (!objective.criteria.getName().equals("trigger")) {
-                    throw new IllegalStateException("The objective's criteria is not trigger");
+                    throw new IllegalArgumentException("The objective's criteria is not trigger");
                 }
                 create().locked = !triggerable;
             }
@@ -1029,7 +1026,8 @@ public final class VPluginScoreboard implements Scoreboard {
 
         @Override
         public void setDisplayName(String s) {
-            displayName(s == null ? null : LEGACY.deserialize(s));
+            if (s == null) throw new IllegalArgumentException("Display name cannot be null");
+            displayName(LEGACY.deserialize(s));
         }
 
         @Override

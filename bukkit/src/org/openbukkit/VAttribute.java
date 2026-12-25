@@ -64,9 +64,9 @@ public abstract class VAttribute implements AttributeInstance {
 
     private static int operation(AttributeModifier.Operation op) {
         return switch (op) {
-            case ADD_NUMBER -> SoulEntities.attribute_op.ADD_VALUE;
-            case ADD_SCALAR -> SoulEntities.attribute_op.ADD_MULTIPLIED_BASE;
-            case MULTIPLY_SCALAR_1 -> SoulEntities.attribute_op.ADD_MULTIPLIED_TOTAL;
+            case ADD_NUMBER -> SoulEntities.ATTRIBUTE_OP_ADD_VALUE;
+            case ADD_SCALAR -> SoulEntities.ATTRIBUTE_OP_ADD_MULTIPLIED_BASE;
+            case MULTIPLY_SCALAR_1 -> SoulEntities.ATTRIBUTE_OP_ADD_MULTIPLIED_TOTAL;
         };
     }
 
@@ -80,8 +80,8 @@ public abstract class VAttribute implements AttributeInstance {
                 continue;
             }
             AttributeModifier.Operation op = switch (m.operation()) {
-                case SoulEntities.attribute_op.ADD_MULTIPLIED_BASE -> AttributeModifier.Operation.ADD_SCALAR;
-                case SoulEntities.attribute_op.ADD_MULTIPLIED_TOTAL -> AttributeModifier.Operation.MULTIPLY_SCALAR_1;
+                case SoulEntities.ATTRIBUTE_OP_ADD_MULTIPLIED_BASE -> AttributeModifier.Operation.ADD_SCALAR;
+                case SoulEntities.ATTRIBUTE_OP_ADD_MULTIPLIED_TOTAL -> AttributeModifier.Operation.MULTIPLY_SCALAR_1;
                 default -> AttributeModifier.Operation.ADD_NUMBER;
             };
             out.add(new AttributeModifier(key, m.amount(), op, org.bukkit.inventory.EquipmentSlotGroup.ANY));
@@ -104,18 +104,27 @@ public abstract class VAttribute implements AttributeInstance {
 
     @Override
     public void addModifier(AttributeModifier modifier) {
-        entity.attributeModifier(
-                attribute, modifier.getKey(), modifier.getAmount(), operation(modifier.getOperation()), true);
+        add(modifier, false);
     }
 
     @Override
     public void addTransientModifier(AttributeModifier modifier) {
-        addModifier(modifier);
+        add(modifier, true);
+    }
+
+    private void add(AttributeModifier modifier, boolean unsaved) {
+        entity.addAttributeModifier(
+                attribute,
+                new VEntity.Modifier(
+                        modifier.getKey().toString(),
+                        modifier.getAmount(),
+                        operation(modifier.getOperation()),
+                        unsaved));
     }
 
     @Override
     public void removeModifier(AttributeModifier modifier) {
-        entity.attributeModifier(attribute, modifier.getKey(), 0, 0, false);
+        entity.removeAttributeModifier(attribute, modifier.getKey().toString());
     }
 
     /** Paper's key of a modifier known by UUID (the old API): {@code minecraft:<uuid>}. */
@@ -141,6 +150,6 @@ public abstract class VAttribute implements AttributeInstance {
         if (key == null) {
             throw new IllegalArgumentException("Key cannot be null");
         }
-        entity.attributeModifier(attribute, new org.bukkit.NamespacedKey(key.namespace(), key.value()), 0, 0, false);
+        entity.removeAttributeModifier(attribute, key.asString());
     }
 }

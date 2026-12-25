@@ -40,7 +40,7 @@ final class VanillaPermissions {
             });
         } catch (UnsupportedOperationException e) {
             Native.log(
-                    SoulCore.log_level.DEBUG, "The server lists no commands: no minecraft.command.<name> permissions");
+                    SoulCore.LOG_LEVEL_DEBUG, "The server lists no commands: no minecraft.command.<name> permissions");
         }
         Permission root = DefaultPermissions.registerPermission(
                 "minecraft", "Gives the user all of Minecraft's commands and utilities", PermissionDefault.OP);

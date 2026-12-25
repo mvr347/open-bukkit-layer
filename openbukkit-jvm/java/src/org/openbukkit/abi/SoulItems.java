@@ -3,23 +3,24 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.items 1.2: its constants, records and functions. */
+/** Interface soulshale.items 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulItems {
     private SoulItems() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 2;
+    public static final int VERSION_MINOR = 3;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.items";
     public static final int MAJOR = 1;
-    public static final int MINOR = 2;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -374,6 +375,51 @@ public final class SoulItems {
         Native.bump();
         try {
             return (int) H_reset_component.H.invokeExact(plugin, stack, name);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_wire_len {
+        static final MethodHandle H = Native.link(T.TABLE, "items.wire_len", 192, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Bytes.LAYOUT, ADDRESS), false);
+    }
+    /** items.wire_len [global] -> u32 (normal). */
+    public static int wire_len(int plugin, MemorySegment wire, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_wire_len.H.invokeExact(plugin, wire, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_from_wire {
+        static final MethodHandle H = Native.link(T.TABLE, "items.from_wire", 200, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Bytes.LAYOUT, ADDRESS), false);
+    }
+    /** items.from_wire [global] -> ItemStack (normal). */
+    public static int from_wire(int plugin, MemorySegment wire, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_from_wire.H.invokeExact(plugin, wire, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_to_wire {
+        static final MethodHandle H = Native.link(T.TABLE, "items.to_wire", 208, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), false);
+    }
+    /** items.to_wire [global] -> Bytes (normal). */
+    public static int to_wire(int plugin, long stack, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_to_wire.H.invokeExact(plugin, stack, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

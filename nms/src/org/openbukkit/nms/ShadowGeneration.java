@@ -12,7 +12,6 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.status.WorldGenContext;
 import net.minecraft.world.level.dimension.LevelStem;
-import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
@@ -33,19 +32,9 @@ final class ShadowGeneration {
         RegistryAccess registries = Nms.registries();
         long seed = Nms.host().seed(level.dimensionName());
         ChunkGenerator vanilla = vanilla(registries, type);
-        // as Mojang's chunk map: the noise settings' state, a flat stone one for other generators
-        RandomState random = vanilla instanceof NoiseBasedChunkGenerator noise
-                ? RandomState.create(
-                        registries.lookupOrThrow(Registries.NOISE),
-                        seed,
-                        noise.generatorSettings().value())
-                : RandomState.create(
-                        registries.lookupOrThrow(Registries.NOISE),
-                        seed,
-                        false,
-                        net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),
-                        63,
-                        net.minecraft.world.level.levelgen.NoiseRouterData.none());
+        // as Mojang's chunk map: the generator's state (a flat stone one for generators without noise)
+        RandomState random =
+                RandomState.createForGenerator(registries.lookupOrThrow(Registries.NOISE), seed, vanilla, level);
         ChunkGenerator generator = Nms.host().chunkGenerator(level.dimensionName(), level, vanilla);
         ServerChunkCache cache = level.getChunkSource();
         ChunkMap map = cache.chunkMap;

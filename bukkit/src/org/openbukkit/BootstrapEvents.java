@@ -100,7 +100,7 @@ final class BootstrapEvents {
             handler.accept(event);
         } catch (Throwable t) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "Lifecycle event " + type + " of " + plugin.getName() + " failed: " + Native.trace(t));
         }
     }
@@ -333,6 +333,12 @@ final class BootstrapEvents {
         }
 
         @Override
+        public Collection<T> resolve() {
+            return resolve(
+                    io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(registryKey()));
+        }
+
+        @Override
         public Collection<T> resolve(org.bukkit.Registry<T> registry) {
             List<T> out = new ArrayList<>();
             for (TypedKey<T> k : values()) {
@@ -404,6 +410,11 @@ final class BootstrapEvents {
             @Override
             public Tag getOrCreateTag(TagKey tag) {
                 return new TagRef(tag);
+            }
+
+            @Override
+            public io.papermc.paper.registry.event.RegistryFactory factory() {
+                return RegistryHolderFactory.INSTANCE;
             }
 
             @Override

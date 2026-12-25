@@ -52,7 +52,7 @@ final class StructuresApi {
         var s = Native.scratch();
         MemorySegment out = s.alloc(Long.BYTES);
         int status = SoulStructures.find(Native.plugin, s.str(key), out);
-        if (status == SoulCore.status.NOT_FOUND) return null;
+        if (status == SoulCore.STATUS_NOT_FOUND) return null;
         Ctx.check(status, "Structure lookup");
         long template = out.get(JAVA_LONG, 0);
         try {
@@ -104,11 +104,11 @@ final class StructuresApi {
         spec.set(JAVA_INT, SoulStructures.PlaceSpec.mirror, mirror.ordinal());
         spec.set(JAVA_FLOAT, SoulStructures.PlaceSpec.integrity, integrity);
         spec.set(JAVA_LONG, SoulStructures.PlaceSpec.seed, seed);
-        spec.set(JAVA_INT, SoulStructures.PlaceSpec.flags, entities ? SoulStructures.place_flag.ENTITIES : 0);
+        spec.set(JAVA_INT, SoulStructures.PlaceSpec.flags, entities ? SoulStructures.PLACE_FLAG_ENTITIES : 0);
         spec.set(JAVA_INT, SoulStructures.PlaceSpec.palette, palette);
         MemorySegment out = s.alloc(Integer.BYTES);
+        // As Paper (placeInWorld's result unused): placing nothing, as at integrity 0, is no error.
         Ctx.check(SoulStructures.place(Ctx.current(), world(s, world), template, spec, out), "Structure.place");
-        if (out.get(JAVA_INT, 0) == 0) throw new IllegalStateException("Structure was not placed");
     }
 
     /**
@@ -122,7 +122,7 @@ final class StructuresApi {
         MemorySegment.copy(
                 s.pos(x + sx - 1, y + sy - 1, z + sz - 1), 0, box, SoulCore.BlockBox.max, SoulCore.BlockPos.SIZE);
         MemorySegment out = s.alloc(Long.BYTES);
-        int flags = entities ? SoulStructures.capture_flag.ENTITIES : 0;
+        int flags = entities ? SoulStructures.CAPTURE_FLAG_ENTITIES : 0;
         Ctx.check(SoulStructures.capture(Ctx.current(), world(s, world), box, flags, out), "Structure capture");
         return out.get(JAVA_LONG, 0);
     }

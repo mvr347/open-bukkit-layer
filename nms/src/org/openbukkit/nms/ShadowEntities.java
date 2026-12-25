@@ -32,21 +32,42 @@ final class ShadowEntities implements LevelEntityGetter<Entity> {
         Fields.set(level, ServerLevel.class, "entityManager", manager);
     }
 
+    /**
+     * The entity the layer knows in this world, for a packet listener on a network thread: Paper's
+     * lookup answers there without waiting for the world, and waiting could stall the world on it.
+     */
+    private Entity here(Entity e) {
+        return e != null && e.level() == level ? e : null;
+    }
+
     @Override
     public Entity get(int id) {
         Entity known = Mirrors.byNetworkId(id);
+        if (!Nms.host().mayWaitForWorld()) {
+            return here(known);
+        }
         if (known != null) {
             Entity current = get(known.getUUID());
             return current != null && current.getId() == id ? current : null;
         }
         String dimension = level.dimensionName();
-        return Nms.host().readWorld(dimension, () -> (Entity) Nms.host().entity(dimension, id));
+        return Nms.host().readWorld(dimension, () -> asked((Entity) Nms.host().entity(dimension, id)));
     }
 
     @Override
     public Entity get(UUID id) {
+        if (!Nms.host().mayWaitForWorld()) {
+            return here(Mirrors.byUuid(id));
+        }
         String dimension = level.dimensionName();
-        return Nms.host().readWorld(dimension, () -> (Entity) Nms.host().entity(dimension, id));
+        return Nms.host().readWorld(dimension, () -> asked((Entity) Nms.host().entity(dimension, id)));
+    }
+
+    private static Entity asked(Entity e) {
+        if (e != null) {
+            EntityEdits.asked(e);
+        }
+        return e;
     }
 
     @Override

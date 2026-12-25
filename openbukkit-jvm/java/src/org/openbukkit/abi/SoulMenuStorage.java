@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -71,12 +72,14 @@ public final class SoulMenuStorage {
     }
     /** menu_storage.attach [write(player)] (normal). */
     public static int attach(MemorySegment ctx, MemorySegment player, long session, long first, long second) {
+        if (Native.CHECKS) WaitGuard.enter("menu_storage.attach");
         Native.bump();
         try {
             return (int) H_attach.H.invokeExact(ctx, player, session, first, second);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -86,12 +89,14 @@ public final class SoulMenuStorage {
     }
     /** menu_storage.restore [write(player)] -> Bool (normal). */
     public static int restore(MemorySegment ctx, MemorySegment player, long stack, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_storage.restore");
         Native.bump();
         try {
             return (int) H_restore.H.invokeExact(ctx, player, stack, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -101,12 +106,14 @@ public final class SoulMenuStorage {
     }
     /** menu_storage.restore_saved [write(player)] -> Bool (normal). */
     public static int restore_saved(MemorySegment ctx, MemorySegment player, long stack, MemorySegment receipt, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_storage.restore_saved");
         Native.bump();
         try {
             return (int) H_restore_saved.H.invokeExact(ctx, player, stack, receipt, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

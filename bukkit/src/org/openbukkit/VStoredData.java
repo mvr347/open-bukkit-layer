@@ -39,25 +39,22 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
 
     static VStoredData world(World world) {
         NativeProps.worlds("World.getPersistentDataContainer");
-        return new VStoredData(world, SoulWorlds.data_scope.WORLD, 0, 0);
+        return new VStoredData(world, SoulWorlds.DATA_SCOPE_WORLD, 0, 0);
     }
 
     static VStoredData chunk(World world, int x, int z) {
         NativeProps.worlds("Chunk.getPersistentDataContainer");
-        return new VStoredData(world, SoulWorlds.data_scope.CHUNK, x, z);
+        return new VStoredData(world, SoulWorlds.DATA_SCOPE_CHUNK, x, z);
     }
 
     private String what() {
-        return scope == SoulWorlds.data_scope.WORLD
+        return scope == SoulWorlds.DATA_SCOPE_WORLD
                 ? "World.getPersistentDataContainer"
                 : "Chunk.getPersistentDataContainer";
     }
 
     /** The stored values. */
     private VPersistentData load() {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, this::load);
-        }
         var s = Native.scratch();
         MemorySegment sink = Native.sink(s);
         Ctx.check(
@@ -68,13 +65,6 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
 
     /** Writes the values back. */
     private void store(VPersistentData data) {
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> {
-                store(data);
-                return null;
-            });
-            return;
-        }
         byte[] bytes = data.isEmpty() ? new byte[0] : BinaryNbt.write(data.toNbt());
         var s = Native.scratch();
         MemorySegment raw = s.alloc(Math.max(1, bytes.length));
@@ -89,13 +79,6 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
     }
 
     private void change(Consumer<VPersistentData> f) {
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> {
-                change(f);
-                return null;
-            });
-            return;
-        }
         VPersistentData d = load();
         f.accept(d);
         store(d);
@@ -135,13 +118,6 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
     @Override
     public void remove(NamespacedKey key) {
         VEntityKinds.notNull(key, "The NamespacedKey key");
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> {
-                remove(key);
-                return null;
-            });
-            return;
-        }
         // Removing an absent key writes nothing: plugins remove markers on every block change
         // (eco), also in events whose world is lent read-only.
         VPersistentData d = load();
@@ -153,18 +129,6 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
 
     @Override
     public void readFromBytes(byte[] bytes, boolean clear) throws IOException {
-        if (!clear && Ctx.asyncTask()) {
-            IOException failure = Layer.server.scheduler.onWorldAndWait(((VWorld) world).id, () -> {
-                try {
-                    readFromBytes(bytes, false);
-                    return null;
-                } catch (IOException e) {
-                    return e;
-                }
-            });
-            if (failure != null) throw failure;
-            return;
-        }
         VPersistentData d = clear ? new VPersistentData() : load();
         d.readFromBytes(bytes, false);
         store(d);
@@ -212,7 +176,8 @@ public final class VStoredData extends org.bukkit.craftbukkit.persistence.DirtyC
 
     @Override
     public PersistentDataAdapterContext getAdapterContext() {
-        return this;
+        // a context of its own, as Paper's (not the container itself)
+        return this::newPersistentDataContainer;
     }
 
     @Override

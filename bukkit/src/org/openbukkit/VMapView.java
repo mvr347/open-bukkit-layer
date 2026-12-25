@@ -200,32 +200,32 @@ public abstract class VMapView extends org.bukkit.craftbukkit.map.CraftMapView {
 
     @Override
     public boolean isTrackingPosition() {
-        return flag(SoulMaps.map_flag.TRACKING_POSITION);
+        return flag(SoulMaps.MAP_FLAG_TRACKING_POSITION);
     }
 
     @Override
     public void setTrackingPosition(boolean tracking) {
-        setFlag(SoulMaps.map_flag.TRACKING_POSITION, tracking);
+        setFlag(SoulMaps.MAP_FLAG_TRACKING_POSITION, tracking);
     }
 
     @Override
     public boolean isUnlimitedTracking() {
-        return flag(SoulMaps.map_flag.UNLIMITED_TRACKING);
+        return flag(SoulMaps.MAP_FLAG_UNLIMITED_TRACKING);
     }
 
     @Override
     public void setUnlimitedTracking(boolean unlimited) {
-        setFlag(SoulMaps.map_flag.UNLIMITED_TRACKING, unlimited);
+        setFlag(SoulMaps.MAP_FLAG_UNLIMITED_TRACKING, unlimited);
     }
 
     @Override
     public boolean isLocked() {
-        return flag(SoulMaps.map_flag.LOCKED);
+        return flag(SoulMaps.MAP_FLAG_LOCKED);
     }
 
     @Override
     public void setLocked(boolean locked) {
-        setFlag(SoulMaps.map_flag.LOCKED, locked);
+        setFlag(SoulMaps.MAP_FLAG_LOCKED, locked);
     }
 
     // ----- Renderers
@@ -296,7 +296,7 @@ public abstract class VMapView extends org.bukkit.craftbukkit.map.CraftMapView {
         }
         worldColors = null;
         int[] info = info();
-        boolean locked = (info[0] & SoulMaps.map_flag.LOCKED) != 0;
+        boolean locked = (info[0] & SoulMaps.MAP_FLAG_LOCKED) != 0;
         byte scale = (byte) info[1];
         for (UUID uuid : holders) {
             Player player = Bukkit.getPlayer(uuid);
@@ -312,7 +312,7 @@ public abstract class VMapView extends org.bukkit.craftbukkit.map.CraftMapView {
     /** {@code Player.sendMap}: the whole map as the renderers draw it for {@code player}, at once. */
     void sendTo(Player player) {
         int[] info = info();
-        boolean locked = (info[0] & SoulMaps.map_flag.LOCKED) != 0;
+        boolean locked = (info[0] & SoulMaps.MAP_FLAG_LOCKED) != 0;
         byte scale = (byte) info[1];
         worldColors = null;
         byte[] image = draw(player);
@@ -407,7 +407,7 @@ public abstract class VMapView extends org.bukkit.craftbukkit.map.CraftMapView {
     /** The server's colours of the map, read once per render pass. */
     byte[] worldColors() {
         if (worldColors == null) {
-            byte[] out = new byte[SoulMaps.map_limits.COLORS];
+            byte[] out = new byte[SoulMaps.MAP_LIMITS_COLORS];
             var s = Native.scratch();
             MemorySegment buf = s.alloc(out.length);
             MemorySegment items = s.alloc(SoulCore.Items.SIZE);

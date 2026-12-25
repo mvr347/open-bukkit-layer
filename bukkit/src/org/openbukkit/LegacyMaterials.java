@@ -93,13 +93,13 @@ public final class LegacyMaterials {
             Files.write(tmp, lines, StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "Legacy material support: converted the pre-1.13 materials with Minecraft's data fixers in "
                             + (System.nanoTime() - start) / 1_000_000 + " ms (once per Minecraft version)");
             return parse(lines);
         } catch (Throwable e) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "Legacy material support without Minecraft's data fixers (legacy materials map by name only): "
                             + e);
             return parse(List.of());

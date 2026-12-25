@@ -116,8 +116,11 @@ final class Configuration {
         }
         c.gate = true;
         String kick = Nms.host().validateConfiguration(api);
-        if (kick != null && c.player != null) {
-            Nms.host().kick(c.player, kick);
+        java.util.UUID player = c.player;
+        if (kick != null && player != null) {
+            // Not here, under the connection's state lock: the server's join waits for that lock
+            // (Taps.joined) while the kick waits for the server.
+            Nms.host().runOnServer(() -> Nms.host().kick(player, kick));
         }
     }
 

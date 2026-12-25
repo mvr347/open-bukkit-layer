@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.openbukkit.compat.protocollib.Codecs;
+import org.openbukkit.compat.protocollib.Constant;
 import org.openbukkit.compat.protocollib.Kind;
 import org.openbukkit.compat.protocollib.Wire;
 
@@ -29,52 +30,69 @@ public class PacketContainer extends AbstractStructure implements Serializable {
             Kind.DATA_VALUES,
             Kind.INT_LIST,
             Kind.UUID_LIST,
+            Kind.STRING_LIST,
+            Kind.KEY_LIST,
+            Kind.ITEM_LIST,
+            Kind.ITEM,
             Kind.INFO_ACTIONS,
             Kind.INFO_DATA,
             Kind.MOVING_BLOCK,
-            Kind.VECTOR);
+            Kind.VECTOR,
+            Kind.SHORT_ARRAY,
+            Kind.BYTE_ARRAY,
+            Kind.INT_ARRAY,
+            Kind.LONG_ARRAY,
+            Kind.BLOCK_DATA_ARRAY);
 
     private final PacketType type;
     private final transient Codecs.Codec codec;
+    /** The packet as read; null for a new one. */
     private transient byte[] body;
-    private transient Kind[] kinds;
+
     private transient Object[] values;
-    private transient byte[] tail = new byte[0];
+    /** Parts of the codec decoded so far; the reader is after them. */
+    private transient int decoded;
+
+    private transient Wire.In in;
+    /** Why the next part could not be decoded; null while it can. */
+    private transient RuntimeException failure;
+
     private transient boolean dirty;
     private final transient Map<String, Object> meta = new ConcurrentHashMap<>();
 
     private final transient StructureModifier.Fields fields = new StructureModifier.Fields() {
         @Override
         public Object get(int slot) {
-            decode();
-            if (MUTABLE.contains(kinds[slot])) {
+            Object v = value(slot);
+            if (v instanceof Codecs.Raw) {
+                throw new FieldAccessException("The Open Bukkit Layer keeps field " + slot + " ("
+                        + codec.slot(slot).type() + ") of " + type.name() + " as its bytes: it maps no value of it");
+            }
+            if (MUTABLE.contains(codec.slot(slot).kind())) {
                 dirty = true;
             }
-            return values[slot];
+            return v;
         }
 
         @Override
         public void set(int slot, Object value) {
-            decode();
-            if (value == null) {
+            Object old = value(slot);
+            if (old instanceof Codecs.Raw) {
+                throw new FieldAccessException("The Open Bukkit Layer keeps field " + slot + " ("
+                        + codec.slot(slot).type() + ") of " + type.name() + " as its bytes: it cannot be written");
+            }
+            Codecs.Slot s = codec.slot(slot);
+            if (value == null && !nullable(s)) {
                 throw new FieldAccessException(
                         "Open Bukkit Layer: field " + slot + " of " + type.name() + " cannot be null");
             }
-            values[slot] = value;
+            values[slot] = s.kind() == Kind.ENUM && value != null ? Constant.of(s.type(), s.constants(), value) : value;
             dirty = true;
         }
 
         @Override
         public int[] slots(Class<?> wanted) {
-            decode();
-            int[] out = new int[kinds.length];
-            int n = 0;
-            for (int i = 0; i < kinds.length; i++) {
-                if (kinds[i].matches(wanted)) {
-                    out[n++] = i;
-                }
-            }
-            return Arrays.copyOf(out, n);
+            return slotsOf(s -> s.kind().matches(wanted) && enumMatches(s, wanted));
         }
 
         @Override
@@ -89,22 +107,36 @@ public class PacketContainer extends AbstractStructure implements Serializable {
 
         @Override
         public Kind kind(int slot) {
-            decode();
-            return kinds[slot];
+            return codec.slot(slot).kind();
+        }
+
+        @Override
+        public String type(int slot) {
+            return codec.slot(slot).type();
         }
     };
+
+    /** Fields that hold null when absent (a flag before them on the wire). */
+    private static boolean nullable(Codecs.Slot s) {
+        return s.initial().get() == null;
+    }
+
+    /** An enum field matches a requested enum class only when it is that enum's field. */
+    private static boolean enumMatches(Codecs.Slot s, Class<?> wanted) {
+        if (s.kind() != Kind.ENUM || wanted == null || !wanted.isEnum()) {
+            return true;
+        }
+        Class<?> w = Constant.wrapper(s.type());
+        String simple = s.type().substring(s.type().lastIndexOf('$') + 1);
+        return wanted == w || (w == null && wanted.getSimpleName().equals(simple));
+    }
 
     /** A new packet of {@code type} with default field values. */
     public PacketContainer(PacketType type) {
         this.type = type;
         this.codec = codecOf(type);
-        if (codec != null) {
-            kinds = codec.kinds();
-            values = codec.initial();
-        } else {
-            kinds = new Kind[0];
-            values = new Object[0];
-        }
+        this.values = codec != null ? codec.initial() : new Object[0];
+        this.decoded = codec != null ? codec.parts() : 0;
         dirty = true;
     }
 
@@ -116,23 +148,22 @@ public class PacketContainer extends AbstractStructure implements Serializable {
         this.type = type;
         this.codec = codecOf(type);
         if (handle instanceof PacketContainer other) {
-            other.decode();
+            other.decodeAll();
             this.body = other.body;
-            this.kinds = other.kinds;
             this.values = other.values.clone();
-            this.tail = other.tail;
+            this.decoded = other.decoded;
+            this.in = other.in == null ? null : new Wire.In(other.body, other.in.position());
+            this.failure = other.failure;
             this.dirty = other.dirty;
-        } else if (handle instanceof byte[] b) {
-            this.body = b;
-        } else {
-            this.body = wire(handle).body();
+            return;
         }
+        this.body = handle instanceof byte[] b ? b : wire(handle).body();
+        this.values = new Object[codec != null ? codec.size() : 0];
     }
 
     protected PacketContainer() {
         this.type = null;
         this.codec = null;
-        this.kinds = new Kind[0];
         this.values = new Object[0];
     }
 
@@ -169,26 +200,43 @@ public class PacketContainer extends AbstractStructure implements Serializable {
         return w;
     }
 
-    private void decode() {
-        if (kinds != null) {
-            return;
+    /** The value of a field, decoding the packet up to its part. */
+    private Object value(int slot) {
+        decodeTo(codec.partOf(slot));
+        return values[slot];
+    }
+
+    /** Decodes the parts up to {@code part}; fails when one of them cannot be decoded. */
+    private void decodeTo(int part) {
+        while (decoded <= part) {
+            if (failure != null) {
+                throw new FieldAccessException(
+                        "The Open Bukkit Layer could not decode " + type + ": " + failure.getMessage(), failure);
+            }
+            if (in == null) {
+                in = new Wire.In(body, 0);
+                in.varInt();
+            }
+            int start = in.position();
+            try {
+                codec.read(decoded, in, values);
+                decoded++;
+            } catch (RuntimeException e) {
+                in.seek(start);
+                failure = e;
+            }
         }
+    }
+
+    /** Decodes every part it can. */
+    private void decodeAll() {
         if (codec == null) {
-            kinds = new Kind[0];
-            values = new Object[0];
             return;
         }
         try {
-            Wire.In in = new Wire.In(body, 0);
-            in.varInt();
-            Object[] decoded = codec.decode(in);
-            tail = in.rest();
-            values = decoded;
-            kinds = codec.kinds();
-        } catch (RuntimeException e) {
-            kinds = new Kind[0];
-            values = new Object[0];
-            throw new FieldAccessException("The Open Bukkit Layer could not decode " + type + ": " + e.getMessage(), e);
+            decodeTo(codec.parts() - 1);
+        } catch (FieldAccessException e) {
+            // the parts after one that cannot be decoded stay bytes
         }
     }
 
@@ -197,12 +245,14 @@ public class PacketContainer extends AbstractStructure implements Serializable {
         return dirty;
     }
 
-    /** The wire body (id and fields): the packet as read when no field changed, else encoded. */
+    /**
+     * The wire body (id and fields): the packet as read when no field changed, else the decoded
+     * parts encoded again and the bytes after them as they were.
+     */
     public byte[] encode() {
         if (!dirty && body != null) {
             return body;
         }
-        decode();
         if (codec == null) {
             if (body != null) {
                 return body;
@@ -216,8 +266,12 @@ public class PacketContainer extends AbstractStructure implements Serializable {
                     "Minecraft " + org.bukkit.Bukkit.getMinecraftVersion() + " has no packet " + type);
         }
         Wire.Out out = new Wire.Out().varInt(id);
-        codec.encode(out, values);
-        out.raw(tail);
+        for (int p = 0; p < decoded; p++) {
+            codec.write(p, out, values);
+        }
+        if (in != null) {
+            out.raw(in.peekRest());
+        }
         return out.bytes();
     }
 
@@ -227,12 +281,14 @@ public class PacketContainer extends AbstractStructure implements Serializable {
     }
 
     @Override
-    int[] slots(Kind kind) {
-        decode();
-        int[] out = new int[kinds.length];
+    int[] slotsOf(java.util.function.Predicate<Codecs.Slot> p) {
+        if (codec == null) {
+            return new int[0];
+        }
+        int[] out = new int[codec.size()];
         int n = 0;
-        for (int i = 0; i < kinds.length; i++) {
-            if (kinds[i] == kind) {
+        for (int i = 0; i < codec.size(); i++) {
+            if (p.test(codec.slot(i))) {
                 out[n++] = i;
             }
         }
@@ -264,11 +320,16 @@ public class PacketContainer extends AbstractStructure implements Serializable {
 
     public PacketContainer deepClone() {
         PacketContainer copy = new PacketContainer(type, this);
+        if (copy.values.length == 0) {
+            return copy;
+        }
         for (int i = 0; i < copy.values.length; i++) {
             if (copy.values[i] instanceof List<?> l) {
                 copy.values[i] = new ArrayList<>(l);
             } else if (copy.values[i] instanceof com.comphenix.protocol.wrappers.WrappedChatComponent c) {
                 copy.values[i] = c.deepClone();
+            } else if (copy.values[i] instanceof org.bukkit.inventory.ItemStack item) {
+                copy.values[i] = item.clone();
             } else if (copy.values[i] instanceof Set<?> s) {
                 copy.values[i] = s.isEmpty()
                         ? EnumSet.noneOf(com.comphenix.protocol.wrappers.EnumWrappers.PlayerInfoAction.class)

@@ -3,29 +3,29 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.menu_targets 1.0: its constants, records and functions. */
+/** Interface soulshale.menu_targets 1.2: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulMenuTargets {
     private SoulMenuTargets() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 0;
+    public static final int VERSION_MINOR = 2;
 
-    /** Constants menu_owner. */
-    public static final class menu_owner {
-        private menu_owner() {}
-        public static final int BLOCK = 1;
-        public static final int DOUBLE = 2;
-        public static final int PLAYER = 3;
-        public static final int ENDER = 4;
-        public static final int TRADER = 5;
-        public static final int STATION = 6;
-    }
+    // Constants menu_owner.
+    public static final int MENU_OWNER_BLOCK = 1;
+    public static final int MENU_OWNER_DOUBLE = 2;
+    public static final int MENU_OWNER_PLAYER = 3;
+    public static final int MENU_OWNER_ENDER = 4;
+    public static final int MENU_OWNER_TRADER = 5;
+    public static final int MENU_OWNER_STATION = 6;
+    public static final int MENU_OWNER_ENTITY = 7;
+    public static final int MENU_OWNER_MOUNT = 8;
 
     /** Record MenuTarget: layout, size and field offsets. */
     public static final class MenuTarget {
@@ -58,7 +58,7 @@ public final class SoulMenuTargets {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.menu_targets";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 2;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -80,12 +80,14 @@ public final class SoulMenuTargets {
     }
     /** menu_targets.identity [read(world, pos)] -> u32 (normal). */
     public static int identity(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_targets.identity");
         Native.bump();
         try {
             return (int) H_identity.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -95,12 +97,14 @@ public final class SoulMenuTargets {
     }
     /** menu_targets.open_target [write(player)] -> u32 (normal). */
     public static int open_target(MemorySegment ctx, MemorySegment player, MemorySegment target, MemorySegment name, MemorySegment title, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_targets.open_target");
         Native.bump();
         try {
             return (int) H_open_target.H.invokeExact(ctx, player, target, name, title, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -110,12 +114,14 @@ public final class SoulMenuTargets {
     }
     /** menu_targets.close_target [write(player)] -> Bool (normal). */
     public static int close_target(MemorySegment ctx, MemorySegment player, long session, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_targets.close_target");
         Native.bump();
         try {
             return (int) H_close_target.H.invokeExact(ctx, player, session, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -146,6 +152,40 @@ public final class SoulMenuTargets {
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_prepare_target {
+        static final MethodHandle H = Native.link(T.TABLE, "menu_targets.prepare_target", 48, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** menu_targets.prepare_target [write(player)] -> Bool (normal). */
+    public static int prepare_target(MemorySegment ctx, MemorySegment player, MemorySegment target, MemorySegment name, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_targets.prepare_target");
+        Native.bump();
+        try {
+            return (int) H_prepare_target.H.invokeExact(ctx, player, target, name, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_unlocks {
+        static final MethodHandle H = Native.link(T.TABLE, "menu_targets.unlocks", 56, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, JAVA_LONG, ADDRESS), false);
+    }
+    /** menu_targets.unlocks [read(world, pos)] -> Bool (normal). */
+    public static int unlocks(MemorySegment ctx, MemorySegment world, MemorySegment pos, long item, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("menu_targets.unlocks");
+        Native.bump();
+        try {
+            return (int) H_unlocks.H.invokeExact(ctx, world, pos, item, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

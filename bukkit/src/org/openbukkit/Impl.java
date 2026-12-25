@@ -13,6 +13,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -494,6 +495,7 @@ public final class Impl {
                 }
             }
         }
+        Map<String, Method> bridges = new HashMap<>();
         while (!interfaces.isEmpty()) {
             Class<?> i = interfaces.pop();
             if (!seen.add(i)) {
@@ -501,6 +503,9 @@ public final class Impl {
             }
             interfaces.addAll(java.util.List.of(i.getInterfaces()));
             for (Method m : i.getDeclaredMethods()) {
+                if (m.isBridge() && !Modifier.isStatic(m.getModifiers())) {
+                    bridges.putIfAbsent(key(m), m);
+                }
                 if (Modifier.isStatic(m.getModifiers()) || m.isSynthetic()) {
                     continue;
                 }
@@ -514,10 +519,26 @@ public final class Impl {
         for (Method m : abstracts) {
             String k = key(m);
             if (!concrete.contains(k)) {
-                missing.putIfAbsent(k, m);
+                missing.putIfAbsent(k, bridges.getOrDefault(k, m));
             }
         }
         return missing;
+    }
+
+    /**
+     * The API methods a class generated for {@code base} and {@code extra} has only as stubs that throw "not
+     * implemented yet", by the interface that declares them (the self test's guard).
+     */
+    static java.util.List<String> stubs(Class<?> base, Class<?>... extra) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Method m :
+                missingMethods(base, java.util.List.of(extra), new HashSet<>()).values()) {
+            boolean clone = m.getName().equals("clone") && m.getParameterCount() == 0 && concreteClone(base) != null;
+            if (!clone && !(m.isBridge() && covariant(m) != null)) {
+                out.add(m.getDeclaringClass().getSimpleName() + "." + m.getName());
+            }
+        }
+        return out;
     }
 
     /** Methods that call the inherited {@link Mirrored} one, declared on the generated class itself. */
@@ -607,6 +628,27 @@ public final class Impl {
                                 .areturn());
                 continue;
             }
+            Method covariant = m.isBridge() ? covariant(m) : null;
+            if (covariant != null) {
+                // An API interface's bridge (InventoryHolder.getInventory() of an AbstractHorse): the
+                // covariant method it stands for, which the layer implements or stubs.
+                MethodTypeDesc target = MethodType.methodType(covariant.getReturnType(), covariant.getParameterTypes())
+                        .describeConstable()
+                        .orElseThrow();
+                ClassDesc owner = ClassDesc.of(covariant.getDeclaringClass().getName());
+                cb.withMethodBody(m.getName(), type, ClassFile.ACC_PUBLIC, code -> {
+                    code.aload(0);
+                    int slot = 1;
+                    for (Class<?> p : m.getParameterTypes()) {
+                        var kind = java.lang.classfile.TypeKind.from(p);
+                        code.loadLocal(kind, slot);
+                        slot += kind.slotSize();
+                    }
+                    code.invokeinterface(owner, covariant.getName(), target);
+                    code.return_(java.lang.classfile.TypeKind.from(m.getReturnType()));
+                });
+                continue;
+            }
             String message = "Open Bukkit Layer: " + m.getDeclaringClass().getSimpleName() + "." + m.getName()
                     + " is not implemented yet (" + api + ")";
             int flags = Modifier.isProtected(m.getModifiers()) ? ClassFile.ACC_PROTECTED : ClassFile.ACC_PUBLIC;
@@ -623,6 +665,19 @@ public final class Impl {
                                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String))
                             .athrow());
         }
+    }
+
+    /** The method a bridge with only a wider return type stands for, in the bridge's interface; null otherwise. */
+    private static Method covariant(Method bridge) {
+        for (Method m : bridge.getDeclaringClass().getDeclaredMethods()) {
+            if (!m.isBridge()
+                    && m.getName().equals(bridge.getName())
+                    && java.util.Arrays.equals(m.getParameterTypes(), bridge.getParameterTypes())
+                    && bridge.getReturnType().isAssignableFrom(m.getReturnType())) {
+                return m;
+            }
+        }
+        return null;
     }
 
     private static final ClassDesc ISE = ClassDesc.of("java.lang.IllegalStateException");
@@ -673,7 +728,10 @@ public final class Impl {
         defaults(mixins, inBaseMixins::add);
         Map<String, Class<?>> inExtra = new java.util.HashMap<>();
         for (Class<?> i : extra) {
-            defaults(new ArrayDeque<>(java.util.List.of(i)), k -> inExtra.putIfAbsent(k, i));
+            // Of two mixins the one that extends the other answers, as Java chooses between them.
+            defaults(
+                    new ArrayDeque<>(java.util.List.of(i)),
+                    k -> inExtra.merge(k, i, (a, b) -> a.isAssignableFrom(b) ? b : a));
         }
         Set<String> done = new HashSet<>(skip);
         for (Class<?> i : seen) {

@@ -1,0 +1,8 @@
+name: ServerCommands
+version: 1.0.0
+main: org.openbukkit.examples.servercommands.ServerCommandsPlugin
+api-version: '1.21'
+description: Test helper of scripts/server-commands-test.sh. Calls the API methods the layer implements with server commands and checks what they changed.
+commands:
+  servercommands:
+    description: "servercommands api calls the methods, servercommands player the ones that need a player online, servercommands dispatch runs /tick as a plugin does, servercommands shutdown stops the server."

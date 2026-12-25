@@ -50,7 +50,7 @@ public final class PluginSource {
             register(LaunchEntryPointHandler.INSTANCE, new PluginSource(c));
         } catch (RuntimeException e) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "No plugin provider for " + c.description().getName() + ": " + Native.trace(e));
         }
     }
@@ -139,7 +139,7 @@ public final class PluginSource {
         } catch (Throwable t) {
             File file = candidate.file();
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "Error initializing plugin '" + file.getName() + "' in folder '" + file.getParent()
                             + "' (Is it up to date?): " + Native.trace(t));
         }

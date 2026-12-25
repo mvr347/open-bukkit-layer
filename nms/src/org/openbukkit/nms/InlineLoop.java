@@ -32,6 +32,19 @@ final class InlineLoop extends AbstractEventLoop {
 
     private final Owner lock = new Owner();
     private final ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
+    /**
+     * While the player's join listeners run ({@link #hold}): a plugin's task (not one of Netty's
+     * own, such as a write) waits for their end, as on Paper, where the loop's thread runs it after
+     * the server thread's join. PacketEvents releases the packets it held since the configuration
+     * that way: run at once, its listeners (GrimAC's) saw the join's teleport before the join
+     * listeners gave the player its permissions. 0 when nothing waits.
+     */
+    private volatile long heldSince;
+
+    private final ConcurrentLinkedQueue<Runnable> held = new ConcurrentLinkedQueue<>();
+    /** At most this long tasks wait for a join's end (one whose end got lost does not hold them). */
+    private static final long HOLD_NANOS = TimeUnit.SECONDS.toNanos(2);
+
     private final Future<?> termination = ImmediateEventExecutor.INSTANCE.newPromise();
 
     InlineLoop() {
@@ -40,6 +53,10 @@ final class InlineLoop extends AbstractEventLoop {
 
     /** Runs {@code task} on the calling thread as this loop's thread (after the queued tasks). */
     <T> T call(Supplier<T> task) {
+        long since = heldSince;
+        if (since != 0 && System.nanoTime() - since > HOLD_NANOS) {
+            release();
+        }
         lock.lock();
         try {
             runQueued();
@@ -71,8 +88,36 @@ final class InlineLoop extends AbstractEventLoop {
         }
     }
 
+    /** The player's join listeners start: plugins' tasks wait for {@link #release}. */
+    void hold() {
+        heldSince = System.nanoTime() | 1;
+    }
+
+    /** The join listeners ran: the tasks that waited run, in order. */
+    void release() {
+        heldSince = 0;
+        for (Runnable r = held.poll(); r != null; r = held.poll()) {
+            queue.add(r);
+        }
+        if (!lock.isHeldByCurrentThread()) {
+            drain();
+        }
+    }
+
     @Override
     public void execute(Runnable task) {
+        long since = heldSince;
+        if (since != 0 && !task.getClass().getName().startsWith("io.netty.")) {
+            if (System.nanoTime() - since <= HOLD_NANOS) {
+                held.add(task);
+                if (heldSince == 0) {
+                    // Released meanwhile: it must not stay behind.
+                    release();
+                }
+                return;
+            }
+            release();
+        }
         queue.add(task);
         if (!lock.isHeldByCurrentThread()) {
             drain();
@@ -95,12 +140,12 @@ final class InlineLoop extends AbstractEventLoop {
 
     @Override
     public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
-        return VirtualChannel.loop().schedule(locked(command), delay, unit);
+        return VirtualChannel.timers().schedule(locked(command), delay, unit);
     }
 
     @Override
     public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
-        return VirtualChannel.loop()
+        return VirtualChannel.timers()
                 .schedule(
                         () -> call(() -> {
                             try {
@@ -115,12 +160,12 @@ final class InlineLoop extends AbstractEventLoop {
 
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay, long period, TimeUnit unit) {
-        return VirtualChannel.loop().scheduleAtFixedRate(locked(command), initialDelay, period, unit);
+        return VirtualChannel.timers().scheduleAtFixedRate(locked(command), initialDelay, period, unit);
     }
 
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command, long initialDelay, long delay, TimeUnit unit) {
-        return VirtualChannel.loop().scheduleWithFixedDelay(locked(command), initialDelay, delay, unit);
+        return VirtualChannel.timers().scheduleWithFixedDelay(locked(command), initialDelay, delay, unit);
     }
 
     @Override

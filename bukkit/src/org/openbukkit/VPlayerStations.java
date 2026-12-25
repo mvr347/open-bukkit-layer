@@ -36,31 +36,37 @@ public interface VPlayerStations extends Player {
 
     @Override
     default InventoryView openAnvil(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.ANVIL);
         return openStation("anvil", Tag.ANVIL.getValues(), location, force);
     }
 
     @Override
     default InventoryView openCartographyTable(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.CARTOGRAPHY_TABLE);
         return openStation("cartography_table", Set.of(Material.CARTOGRAPHY_TABLE), location, force);
     }
 
     @Override
     default InventoryView openGrindstone(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.GRINDSTONE);
         return openStation("grindstone", Set.of(Material.GRINDSTONE), location, force);
     }
 
     @Override
     default InventoryView openLoom(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.LOOM);
         return openStation("loom", Set.of(Material.LOOM), location, force);
     }
 
     @Override
     default InventoryView openSmithingTable(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.SMITHING_TABLE);
         return openStation("smithing", Set.of(Material.SMITHING_TABLE), location, force);
     }
 
     @Override
     default InventoryView openStonecutter(Location location, boolean force) {
+        PaperRefusals.OPEN_MENU.check(Material.STONECUTTER);
         return openStation("stonecutter", Set.of(Material.STONECUTTER), location, force);
     }
 
@@ -77,6 +83,7 @@ public interface VPlayerStations extends Player {
     @Override
     default InventoryView openMerchant(org.bukkit.inventory.Merchant merchant, boolean force) {
         VEntityKinds.notNull(merchant, "merchant");
+        PaperRefusals.syncEvent("InventoryOpenEvent");
         if (merchant.isTrading()) {
             if (!force) {
                 return null;
@@ -128,7 +135,7 @@ public interface VPlayerStations extends Player {
         } finally {
             self.openingMenu = false;
         }
-        if (status == org.openbukkit.abi.SoulCore.status.DENIED) {
+        if (status == org.openbukkit.abi.SoulCore.STATUS_DENIED) {
             return null;
         }
         Ctx.check(status, "HumanEntity.openMerchant");
@@ -136,6 +143,8 @@ public interface VPlayerStations extends Player {
             self.menuClosed();
         }
         self.openView = view;
+        view.openedDead = self.isDead();
+        view.watchValidator();
         return view;
     }
 }

@@ -1,0 +1,3 @@
+# Compile-time only: the Vault plugin jar with its API the bridge is written against (never shipped).
+# <url> <sha1>
+https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar e1e443a08d3280f9dbcb233a8c3a20d4c1286a6d

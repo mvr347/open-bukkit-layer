@@ -9,11 +9,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import net.minecraft.core.Holder;
-import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -189,30 +187,25 @@ public final class PaperChunks {
     }
 
     /**
-     * {@code ChunkAccess.setNoiseBiome}: the biome of a 4x4x4 cell. Soulshale's loaded chunk
-     * changes through its world; a plugin's chunk (a copy) in memory.
+     * {@code ChunkAccess.setBiome}: the biome of a block. Soulshale's loaded chunk changes through
+     * its world; a plugin's chunk (a copy) in memory.
      */
     @SuppressWarnings("unchecked")
-    static void setNoiseBiome(ChunkAccess chunk, int quartX, int quartY, int quartZ, Holder<Biome> biome) {
-        int minY = QuartPos.fromBlock(chunk.getMinY());
-        int y = Mth.clamp(quartY, minY, minY + QuartPos.fromBlock(chunk.getHeight()) - 1);
+    static void setBiome(ChunkAccess chunk, int x, int y, int z, Holder<Biome> biome) {
+        int clamped = Math.clamp(y, chunk.getMinY(), chunk.getMaxY());
         if (chunk instanceof ShadowChunk shadow && shadow.getLevel() instanceof ShadowLevel level) {
             org.bukkit.block.Biome bukkit = org.bukkit.Registry.BIOME.getOrThrow(org.bukkit.NamespacedKey.fromString(
                     biome.unwrapKey().orElseThrow().identifier().toString()));
             ChunkPos pos = chunk.getPos();
             ((org.bukkit.World) Nms.host().bukkitWorld(level.dimensionName()))
-                    .setBiome(
-                            pos.getMinBlockX() + QuartPos.toBlock(quartX & 3),
-                            QuartPos.toBlock(y),
-                            pos.getMinBlockZ() + QuartPos.toBlock(quartZ & 3),
-                            bukkit);
+                    .setBiome(pos.getMinBlockX() + (x & 15), clamped, pos.getMinBlockZ() + (z & 15), bukkit);
             return;
         }
-        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(QuartPos.toBlock(y)));
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(clamped));
         PalettedContainerRO<Holder<Biome>> biomes = section.getBiomes();
         PalettedContainer<Holder<Biome>> writable =
                 biomes instanceof PalettedContainer<Holder<Biome>> own ? own : biomes.recreate();
-        writable.getAndSetUnchecked(quartX & 3, y & 3, quartZ & 3, biome);
+        writable.getAndSetUnchecked(x & 15, clamped & 15, z & 15, biome);
         if (writable != biomes) {
             Fields.set(section, LevelChunkSection.class, "biomes", writable);
         }

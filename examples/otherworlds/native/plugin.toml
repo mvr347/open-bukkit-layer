@@ -1,0 +1,6 @@
+# The native side of scripts/other-worlds-test.sh.
+id = "world-maker"
+name = "World Maker"
+version = "1.0.0"
+api = "1.0"
+library = "world_maker"

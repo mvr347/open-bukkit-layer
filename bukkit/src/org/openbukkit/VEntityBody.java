@@ -86,9 +86,9 @@ final class VEntityBody {
 
     static double number(Entity e, int prop, String what) {
         need(what);
-        int world = VEntityTraits.asyncWorld(e);
-        if (world >= 0) {
-            return Layer.server.scheduler.onWorldAndWait(world, () -> number(e, prop, what));
+        Double kept = VEntityBase.removedKept(e, prop);
+        if (kept != null) {
+            return kept;
         }
         return Api.number(VEntityGameActs.value(e, prop, what));
     }
@@ -110,15 +110,7 @@ final class VEntityBody {
         VEntityKinds.register(Zombie.class, KPlainZombie.class, EntityType.ZOMBIE_VILLAGER);
         VEntityKinds.register(AbstractSkeleton.class, KSkeletonBurn.class);
         VEntityKinds.register(Phantom.class, KPhantomBurn.class);
-        // Frogs, happy ghasts, nautiluses and parrots check more than an item tag.
-        VEntityKinds.register(
-                org.bukkit.entity.Animals.class,
-                KBreedFood.class,
-                EntityType.FROG,
-                EntityType.HAPPY_GHAST,
-                EntityType.NAUTILUS,
-                EntityType.ZOMBIE_NAUTILUS,
-                EntityType.PARROT);
+        VEntityKinds.register(org.bukkit.entity.Animals.class, KBreedFood.class);
     }
 
     /** {@code soulshale.entities} 1.14: a player's {@code hurtDir} (where its camera last tilted from a hit). */
@@ -139,6 +131,24 @@ final class VEntityBody {
         synchronized (REMOVED) {
             REMOVED.put(e.getUniqueId(), cause);
         }
+    }
+
+    /**
+     * Whether Paper's armor stand died without a removal event (its kill removes it without a cause),
+     * which a plugin's {@code remove} then still fires once, with cause {@code PLUGIN}.
+     */
+    static boolean standKilledQuietly(Entity e) {
+        return e instanceof org.bukkit.entity.ArmorStand
+                && removeCause(e) == org.openbukkit.abi.SoulEvents.REMOVE_CAUSE_DEATH;
+    }
+
+    /**
+     * Whether a plugin removed the entity already: a later removal of the server (the pickup of an
+     * item a pickup handler removed) fires only Paper's {@code EntityRemoveEvent} once more, as
+     * its {@code setRemoved} does; the entity left its world once.
+     */
+    static boolean removedByPlugin(Entity e) {
+        return removeCause(e) == org.openbukkit.abi.SoulEvents.REMOVE_CAUSE_PLUGIN;
     }
 
     /** The remembered cause of the entity's removal, -1 when the layer did not see it. */
@@ -380,6 +390,15 @@ final class VEntityBody {
         @Override
         default void kill(org.bukkit.damage.DamageSource damageSource) {
             VEntityKinds.notNull(damageSource, "Damage source");
+            if (this instanceof VEntity v && v.removedData != null) {
+                // as Paper: a removed entity's health goes to 0, nothing else happens
+                v.keep(SoulEntities.PROP_HEALTH, 0);
+                return;
+            }
+            if (Ctx.offMain() && isValid()) {
+                PaperRefusals.syncEvent(
+                        this instanceof org.bukkit.entity.Player ? "PlayerDeathEvent" : "EntityDeathEvent");
+            }
             Object[] before = this instanceof VEntity v ? v.dataNow() : null;
             // as Paper: a kill is no hit, the no-damage ticks and the last damage stay
             int noDamage = getNoDamageTicks();
@@ -399,18 +418,29 @@ final class VEntityBody {
         /** {@code ItemStack.hurtAndBreak} of the slot's stack; viewers see it break. */
         @Override
         default void damageItemStack(EquipmentSlot slot, int amount) {
-            VEntityKinds.notNull(slot, "Slot");
             EntityEquipment eq = getEquipment();
-            if (eq == null) {
+            if (slot == null || eq == null) {
+                // as Paper: no slot holds no item to damage
                 return;
             }
             ItemStack before = eq.getItem(slot);
             if (before.isEmpty()) {
                 return;
             }
-            ItemStack after = damageItemStack(before, amount);
-            eq.setItem(slot, after);
-            if (after.isEmpty()) {
+            WornItem worn = WornItem.begin(this, before, slot);
+            ItemStack after;
+            try {
+                after = damageItemStack(before, amount);
+                // as Paper: the item wears in its slot, or in none once a handler wrote another there
+                if (after != before && (worn == null || worn.stays())) {
+                    eq.setItem(slot, after);
+                }
+            } finally {
+                if (worn != null) {
+                    worn.end();
+                }
+            }
+            if (after.isEmpty() && (worn == null || !worn.live(before).isEmpty())) {
                 broadcastSlotBreak(slot);
             }
         }
@@ -485,8 +515,9 @@ final class VEntityBody {
         default java.util.Collection<org.bukkit.entity.EnderPearl> getEnderPearls() {
             java.util.List<org.bukkit.entity.EnderPearl> out = new java.util.ArrayList<>();
             for (org.bukkit.World w : Bukkit.getWorlds()) {
-                for (org.bukkit.entity.EnderPearl pearl : w.getEntitiesByClass(org.bukkit.entity.EnderPearl.class)) {
-                    if (pearl.getShooter() instanceof Player p
+                for (Entity e : ((VWorld) w).allEntities()) {
+                    if (e instanceof org.bukkit.entity.EnderPearl pearl
+                            && pearl.getShooter() instanceof Player p
                             && p.getUniqueId().equals(getUniqueId())) {
                         out.add(pearl);
                     }
@@ -567,7 +598,8 @@ final class VEntityBody {
 
     /**
      * {@code Animal.isFood}: the type's food item tag ({@code #minecraft:<type>_food}; cows' for
-     * mooshrooms, horses' for donkeys, mules and skeleton horses, llamas' for trader llamas).
+     * mooshrooms, horses' for donkeys, mules and skeleton horses, llamas' for trader llamas). Parrots
+     * have none; a wild grown nautilus takes only its taming items.
      */
     public interface KBreedFood extends org.bukkit.entity.Animals {
         @Override
@@ -577,17 +609,21 @@ final class VEntityBody {
 
         @Override
         default boolean isBreedItem(org.bukkit.Material material) {
-            if (material == null) {
+            if (material == null || getType() == EntityType.PARROT) {
                 return false;
             }
             String type = switch (getType()) {
                 case MOOSHROOM -> "cow";
                 case DONKEY, MULE, SKELETON_HORSE -> "horse";
                 case TRADER_LLAMA -> "llama";
+                case NAUTILUS, ZOMBIE_NAUTILUS -> "nautilus";
                 default -> getType().getKey().getKey();
             };
+            boolean taming = this instanceof org.bukkit.entity.AbstractNautilus n && !n.isTamed() && n.isAdult();
             org.bukkit.Tag<org.bukkit.Material> food = Bukkit.getTag(
-                    org.bukkit.Tag.REGISTRY_ITEMS, NamespacedKey.minecraft(type + "_food"), org.bukkit.Material.class);
+                    org.bukkit.Tag.REGISTRY_ITEMS,
+                    NamespacedKey.minecraft(type + (taming ? "_taming_items" : "_food")),
+                    org.bukkit.Material.class);
             return food != null && food.isTagged(material);
         }
     }
@@ -670,6 +706,12 @@ final class VEntityBody {
         default Villager.Profession getVillagerProfession() {
             return null;
         }
+
+        /** As Paper: only zombie villagers have a profession. */
+        @Override
+        default void setVillagerProfession(Villager.Profession profession) {
+            throw new UnsupportedOperationException("Not supported.");
+        }
     }
 
     public interface KSkeletonBurn extends AbstractSkeleton {
@@ -698,6 +740,6 @@ final class VEntityBody {
 
     /** {@code SoulEvents.remove_cause} is the order of {@link #CAUSES}. */
     static {
-        assert SoulEvents.remove_cause.UNLOAD == CAUSES.length - 1;
+        assert SoulEvents.REMOVE_CAUSE_UNLOAD == CAUSES.length - 1;
     }
 }

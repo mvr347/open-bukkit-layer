@@ -1,83 +1,86 @@
 # Open Bukkit Layer
 
-**Run Paper and Spigot plugins on any Minecraft Java server through a stable C interface.** The
-Open Bukkit Layer implements the Bukkit, Spigot and Paper API on top of a plain C plugin
-interface. A server that offers this interface loads the layer as a native library, and the
-layer runs the plugin jars as they are, inside the server process, in a Java virtual machine it
-starts there. No Paper server runs alongside it.
+**Run Bukkit, Spigot and Paper plugins in a Minecraft Java server that is not one of them.**
 
-Not affiliated with Mojang, Microsoft or the Bukkit project. "Bukkit" only describes the plugin
-API the layer is compatible with.
+The layer implements the Bukkit, Spigot and Paper API. A server loads it as a library, and the layer runs
+the plugin jars as they are. No second server runs next to it.
 
-> **Beta.** Not every plugin runs yet. Back up your server and report problems in the
-> [issues](https://github.com/hthoene/open-bukkit-layer/issues).
+[Website](https://openbukkit.org) · [Get started](https://openbukkit.org/run-paper-plugins) · [Which plugins work](https://openbukkit.org/plugins) · [For servers](https://openbukkit.org/embedding) · [Releases](https://github.com/hthoene/open-bukkit-layer/releases)
 
-## Use it
+> **Beta.** Not every plugin works yet. Back up your server and
+> [report problems](https://github.com/hthoene/open-bukkit-layer/issues).
 
-1. Run a server that hosts the layer (see [Servers that host it](#servers-that-host-it)).
-2. Put your Paper or Spigot plugin jars into the server's `plugins/` folder.
-3. Start the server.
+```mermaid
+flowchart LR
+  P["Plugin jars"] --> L["Open Bukkit Layer<br>(Java, inside the server process)"]
+  L <-- "C interface" --> S["Your server"]
+```
 
-The layer lives in `plugins/openbukkit/` (settings in `plugins/openbukkit/config.toml`). It needs
-a Java runtime of the release `java` in `package/plugin.toml` names, or newer; hosts can install
-one by themselves. Without plugin jars there is no Java and no extra cost.
+## Run plugins
 
-## What works
+You need a server that hosts the layer. [Soulshale](https://github.com/hthoene/soulshale) does, and it installs
+the layer and Java by itself.
 
-- **Tested plugins:** EssentialsX (with Chat and Spawn), LuckPerms, Vault, WorldEdit,
-  FastAsyncWorldEdit, Citizens, Multiverse, GrimAC and more.
-- Commands with tab completion, permissions, the common events, plugin world generators and
-  plugins built for older API versions.
-- API methods that are not done yet fail with a clear message that names them.
-- Made for the newest Minecraft release. Servers on older versions (checked: 1.21.11) can run
-  plugins that use only the Bukkit, Spigot and Paper API; plugins that use Minecraft's
-  internals need the newest release. See [Minecraft versions](docs/hosting.md#minecraft-versions).
-- Proximity voice chat (Simple Voice Chat, Plasmo Voice): open the plugin's UDP port (Simple
-  Voice Chat: `24454`; Plasmo Voice: the server's port number) in the firewall, in Docker
-  publish it as UDP (`-p 24454:24454/udp`).
+1. Put your plugin jars into the `plugins/` folder of the server.
+2. Restart the server.
 
-Some plugins reach into a server's internals. For those the layer ships its own compatibility
-adapters (`plugins/openbukkit/compat/openbukkit-compat-<plugin>.jar`). They are made by the Open
-Bukkit Layer, not by the plugins' authors: please report problems with them here, not to the plugin.
+**It works when** the console says `Loaded … Bukkit plugin(s)` and `/plugins` lists your plugins.
+Without plugin jars, no Java starts and nothing costs extra.
 
-## Embed it in your server
+**Versions.** The layer is made for the newest Minecraft version. Soulshale picks the matching release of the
+layer. Servers for older versions can run plugins that use only the API, see
+[Minecraft versions](docs/hosting.md#minecraft-versions).
 
-The layer is a native library behind a plain C interface, so a server in any language with a C
-foreign function interface can host it. [`embedding/`](embedding/) has the generated C header and
-bindings with an example host for each of these languages:
+**Voice chat plugins** need their own open UDP port. Simple Voice Chat uses `24454`; in Docker, publish it with
+`-p 24454:24454/udp`. Plasmo Voice uses the port number of the server.
 
-- C and Rust
-- Go (cgo)
-- C# (.NET 10)
-- Java (Java 25+, FFM via jextract)
-- Python (cffi)
-- TypeScript (Node, koffi)
+### A plugin does not work?
 
-How a host loads the layer and what it must provide: [Embedding in other languages](docs/embedding.md).
+- Look at the [list of tested plugins](https://openbukkit.org/plugins).
+- Something the layer cannot do yet fails with a message that names the missing method.
+- Report it [here](https://github.com/hthoene/open-bukkit-layer/issues), not to the author of the plugin. Some
+  plugins run with an adapter of ours (`openbukkit-compat-<plugin>.jar`).
 
-## Servers that host it
+### Settings
 
-- [Soulshale](https://github.com/hthoene/soulshale): downloads the layer and, if needed, a Java
-  runtime by itself as soon as `plugins/` holds Paper or Spigot plugins. See
-  [Spigot and Paper plugins](https://docs.soulshale.org/guides/spigot-paper-plugins) in its
-  documentation.
+The first start writes `plugins/openbukkit/config.toml`. Change what you need and restart the server. The most
+common ones:
 
-## Build a host
+```toml
+[jvm]
+# Largest Java heap of the plugins in MiB; 0 (default): sized from the memory limit.
+max-heap = 4096
 
-The layer talks to the server only through a C interface. The interface is defined in the
-[`soulshale-abi`](https://github.com/hthoene/soulshale/tree/dev/crates/soulshale-abi) crate: the
-header [`soulshale.h`](https://github.com/hthoene/soulshale/blob/dev/crates/soulshale-abi/include/soulshale.h)
-and the docs of each function. Its names (`soulshale.*` interfaces, `Soul*` types) are part of the
-interface. Any server that implements it can load the layer and run Paper and Spigot plugins
-with it:
+[bukkit]
+# Minecraft's internals for plugins that use them: "auto" (default), "on" or "off".
+nms = "auto"
+# Tell a plugin that refuses this Minecraft version an older one; "off" gives the real one.
+pretend-versions = "MyPlugin=26.3, CoreProtect=off"
+```
 
-- [Host the layer](docs/hosting.md): what the layer needs first, the events to fire first, the
-  JVM inside your process (threads, signals, memory) and the smoke test with real plugins;
-- [Capability matrix](docs/capabilities.md): interface functions → Bukkit API → plugins;
-- [Embedding in other languages](docs/embedding.md): the generated C header, bindings for Go,
-  C#, Java, Python and TypeScript, and a small example host in each;
-- the [host guide](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-host.md) of the
-  interface, and `soulshale-plugin-host`, which does most of the work for a Rust server.
+Every setting: [docs/configuration.md](docs/configuration.md).
+
+## Connect your plugin with others
+
+Your Paper plugin can call functions of other plugins on the server and offer its own, also to native and
+WebAssembly plugins. The same jar runs on Paper.
+[Functions and events between plugins](docs/plugin-apis.md)
+
+## Build it into your server
+
+The layer talks to the server only through a C interface, so a server in any language can host it.
+[`embedding/`](embedding/) has the C header, and bindings with an example for C, Rust, Go, C#, Java, Python and
+TypeScript.
+
+| You want to | Read |
+|---|---|
+| Load the layer from your language | [Embedding in other languages](docs/embedding.md) |
+| Know what your server must offer | [Host the layer](docs/hosting.md) |
+| See which function serves which part of the API | [Capability matrix](docs/capabilities.md) |
+| Read the interface itself | [`soulshale-abi`](https://github.com/hthoene/soulshale/tree/dev/crates/soulshale-abi) and its [host guide](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-host.md) |
+
+A Rust server gets most of the work done by the crate
+[`soulshale-plugin-host`](https://github.com/hthoene/soulshale/tree/dev/crates/soulshale-plugin-host).
 
 **Stability:** the interface only changes in backward-compatible ways. Hosts and embedders built
 against it keep working with newer layer versions: new versions only add (functions at the end
@@ -87,24 +90,45 @@ its released layout (`embedding/abi/`) and fails on any removal or change.
 
 ## Build from source
 
+<details>
+<summary>Commands for building and testing</summary>
+
 Needs Rust (stable) and a JDK of the Java release `java` in `package/plugin.toml` names, or newer.
 
 ```sh
 scripts/build.sh            # output in build/dist/plugins/
 scripts/api-coverage.sh     # share of the Paper API implemented, per package (build/api-coverage/)
+scripts/api-coverage.sh --audit   # every API method: implemented, partial, missing, and which tests
+                            # reach it (docs/api-coverage.md and .tsv; with a behave run's covered.txt)
+SOULSHALE_EULA=true SOULSHALE_BIN=<soulshale> LOADBOT_BIN=<loadbot> scripts/behave-test.sh
+                            # behaviour comparison with Paper: scenarios, API calls, seeded stories,
+                            # save and restart (build/behave-test/report.md; scripts/behave-known.txt)
 EULA=true SERVER_CMD=<host> LOADBOT_BIN=<loadbot> scripts/plugin-test.sh
                             # runs the most used plugins on a host (build/plugin-test/report.md)
 scripts/internals-scan.sh   # Paper internals the ~500 most used plugins use that the layer misses
                             # (build/internals/report.md; --write renews scripts/internals-refs.txt;
                             # docs/plugin-index.md: the pinned plugin list and its weekly update)
+EULA=true SOULSHALE_BIN=<soulshale> SOULSHALE_WASM=<soulshale-wasm> scripts/plugin-apis-test.sh
+                            # Java, native and WebAssembly plugins call each other (plugin-apis/,
+                            # docs/plugin-apis.md); without SOULSHALE_WASM only Java and native ones
+EULA=true SOULSHALE_BIN=<soulshale> scripts/other-worlds-test.sh
+                            # Java plugins find the worlds native plugins and the configuration create
+EULA=true SOULSHALE_BIN=<soulshale> LOADBOT_BIN=<loadbot> scripts/attributes-test.sh
+                            # which attribute modifiers of a plugin entities keep, compared with Paper
 scripts/capabilities.sh     # capability matrix (docs/capabilities.md)
 scripts/embedding.sh        # bindings of other languages, runs each example host
 python3 scripts/provenance.py headers   # no foreign licence headers or Minecraft files
-python3 scripts/provenance.py clones    # clone detection against related projects (slow)
+python3 scripts/provenance.py clones    # clone detection against related projects (minutes at
+                            # first, then seconds; with --changed only the changed files)
 ```
+
+</details>
 
 ## License
 
-The JVM host (`openbukkit-jvm/`), the embedding kit (`embedding/`) and `scripts/` are
-Apache-2.0; everything else, including the Bukkit/Paper API implementation, is GPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). No code is copied from CraftBukkit,
-Spigot, Paper or Folia.
+The JVM host (`openbukkit-jvm/`), the library for plugin authors (`plugin-apis/`), the embedding kit
+(`embedding/`) and `scripts/` are Apache-2.0. Everything else, including the implementation of the plugin API, is GPL-3.0. See
+[LICENSE](LICENSE) and [NOTICE](NOTICE). No code is copied from other servers.
+
+Not affiliated with Mojang, Microsoft or the Bukkit project. "Bukkit" only describes the plugin API that the
+layer is compatible with.

@@ -175,7 +175,7 @@ public abstract class VDataEntry {
 
     /** An armor trim material ({@code minecraft:trim_material}). */
     static final class VTrimMaterial extends org.bukkit.craftbukkit.inventory.trim.CraftTrimMaterial
-            implements TrimMaterial {
+            implements TrimMaterial, KeyedElement<TrimMaterial> {
         VTrimMaterial(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -193,7 +193,7 @@ public abstract class VDataEntry {
     }
 
     /** An armor trim pattern ({@code minecraft:trim_pattern}). */
-    static final class VTrimPattern extends VDataEntry implements TrimPattern {
+    static final class VTrimPattern extends VDataEntry implements TrimPattern, KeyedElement<TrimPattern> {
         VTrimPattern(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -211,7 +211,7 @@ public abstract class VDataEntry {
     }
 
     /** A painting variant ({@code minecraft:painting_variant}): its size in blocks, title, author and texture. */
-    static final class VArt extends VDataEntry implements Art {
+    static final class VArt extends VDataEntry implements Art, KeyedElement<Art> {
         VArt(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -253,9 +253,21 @@ public abstract class VDataEntry {
     }
 
     /** A sound event ({@code minecraft:sound_event}). */
-    static final class VSound extends VDataEntry implements Sound {
+    static final class VSound extends VDataEntry implements Sound, KeyedElement<Sound> {
         VSound(NamespacedKey key, String registry) {
             super(key, registry);
+        }
+
+        /** A registered sound plays the sound of its own key. */
+        @Override
+        public Key location() {
+            return key;
+        }
+
+        /** Vanilla registers its sound events without a fixed range. */
+        @Override
+        public Float getFixedRange() {
+            return null;
         }
 
         @Override
@@ -265,7 +277,8 @@ public abstract class VDataEntry {
     }
 
     /** A damage type's definition ({@code message_id}, {@code scaling}, {@code exhaustion}, {@code effects}, {@code death_message_type}). */
-    static final class VDamageType extends VDataEntry implements org.bukkit.damage.DamageType {
+    static final class VDamageType extends VDataEntry
+            implements org.bukkit.damage.DamageType, KeyedElement<org.bukkit.damage.DamageType> {
         VDamageType(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -306,7 +319,7 @@ public abstract class VDataEntry {
     }
 
     /** A jukebox song ({@code minecraft:jukebox_song}): its sound, description, length and comparator output. */
-    static final class VJukeboxSong extends VDataEntry implements JukeboxSong {
+    static final class VJukeboxSong extends VDataEntry implements JukeboxSong, KeyedElement<JukeboxSong> {
         VJukeboxSong(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -346,7 +359,8 @@ public abstract class VDataEntry {
     }
 
     /** A timeline ({@code minecraft:timeline}): its world clock and period from its definition. */
-    static final class VTimeline extends VDataEntry implements io.papermc.paper.world.Timeline {
+    static final class VTimeline extends VDataEntry
+            implements io.papermc.paper.world.Timeline, KeyedElement<io.papermc.paper.world.Timeline> {
         VTimeline(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -372,7 +386,7 @@ public abstract class VDataEntry {
     }
 
     /** A map decoration type ({@code minecraft:map_decoration_type}); its value is its protocol id. */
-    static final class VMapDecoration extends VDataEntry implements MapCursor.Type {
+    static final class VMapDecoration extends VDataEntry implements MapCursor.Type, KeyedElement<MapCursor.Type> {
         VMapDecoration(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -392,7 +406,8 @@ public abstract class VDataEntry {
      * A banner pattern ({@code minecraft:banner_pattern}). Its identifier is the short code the
      * pattern had before it was a registry (banner NBT of old versions), else its key.
      */
-    static final class VPatternType extends VDataEntry implements org.bukkit.block.banner.PatternType {
+    static final class VPatternType extends VDataEntry
+            implements org.bukkit.block.banner.PatternType, KeyedElement<org.bukkit.block.banner.PatternType> {
         private static final Map<String, String> IDENTIFIERS = Map.ofEntries(
                 Map.entry("base", "b"),
                 Map.entry("square_bottom_left", "bl"),
@@ -462,7 +477,8 @@ public abstract class VDataEntry {
     }
 
     /** An attribute ({@code minecraft:attribute}): its default and sentiment as the game defines them. */
-    static final class VAttributeType extends VDataEntry implements org.bukkit.attribute.Attribute {
+    static final class VAttributeType extends org.bukkit.craftbukkit.attribute.CraftAttribute
+            implements KeyedElement<org.bukkit.attribute.Attribute> {
         VAttributeType(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -474,7 +490,8 @@ public abstract class VDataEntry {
 
         @Override
         public Sentiment getSentiment() {
-            JsonElement e = builtinFacts("Attribute.getSentiment").get("sentiment");
+            JsonElement e =
+                    ((VDataEntry) this).builtinFacts("Attribute.getSentiment").get("sentiment");
             String name = e != null && e.isJsonPrimitive() ? e.getAsString() : "positive";
             return Sentiment.valueOf(name.toUpperCase(java.util.Locale.ROOT));
         }
@@ -482,7 +499,7 @@ public abstract class VDataEntry {
         @Override
         @SuppressWarnings("deprecation")
         public String getTranslationKey() {
-            return KeyedStandIn.translationKey("attribute", key);
+            return KeyedStandIn.translationKey("attribute", getKey());
         }
 
         @Override
@@ -497,7 +514,7 @@ public abstract class VDataEntry {
 
         @Override
         public String name() {
-            return key.getKey()
+            return getKey().getKey()
                     .toUpperCase(java.util.Locale.ROOT)
                     .replace('/', '_')
                     .replace('.', '_');
@@ -510,12 +527,13 @@ public abstract class VDataEntry {
 
         @Override
         public String toString() {
-            return "Attribute{" + key + "}";
+            return "Attribute{" + getKey() + "}";
         }
     }
 
     /** A point of interest type: the block states it covers and whether it holds occupants. */
-    static final class VPoiType extends VDataEntry implements io.papermc.paper.entity.poi.PoiType {
+    static final class VPoiType extends VDataEntry
+            implements io.papermc.paper.entity.poi.PoiType, KeyedElement<io.papermc.paper.entity.poi.PoiType> {
         VPoiType(NamespacedKey key, String registry) {
             super(key, registry);
         }
@@ -553,7 +571,8 @@ public abstract class VDataEntry {
     /** A data component type: whether item stacks save it. */
     static final class VComponentType extends VDataEntry
             implements io.papermc.paper.datacomponent.DataComponentType.Valued<Object>,
-                    io.papermc.paper.datacomponent.DataComponentType.NonValued {
+                    io.papermc.paper.datacomponent.DataComponentType.NonValued,
+                    KeyedElement<io.papermc.paper.datacomponent.DataComponentType> {
         VComponentType(NamespacedKey key, String registry) {
             super(key, registry);
         }

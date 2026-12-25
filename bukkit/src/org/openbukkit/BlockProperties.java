@@ -901,6 +901,14 @@ public abstract class BlockProperties extends org.bukkit.craftbukkit.block.data.
         bool("has_record", has);
     }
 
+    public boolean isPlaylistMode() {
+        return bool("playlist_mode");
+    }
+
+    public void setPlaylistMode(boolean playlist) {
+        bool("playlist_mode", playlist);
+    }
+
     public int getDistance() {
         return integer("distance");
     }

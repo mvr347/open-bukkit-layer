@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -16,13 +17,10 @@ public final class SoulLoot {
     public static final int VERSION_MAJOR = 1;
     public static final int VERSION_MINOR = 0;
 
-    /** Constants loot_flag. */
-    public static final class loot_flag {
-        private loot_flag() {}
-        public static final int SEED = 1;
-        public static final int ENTITY = 2;
-        public static final int KILLER = 4;
-    }
+    // Constants loot_flag.
+    public static final int LOOT_FLAG_SEED = 1;
+    public static final int LOOT_FLAG_ENTITY = 2;
+    public static final int LOOT_FLAG_KILLER = 4;
 
     /** Record LootParams: layout, size and field offsets. */
     public static final class LootParams {
@@ -71,12 +69,14 @@ public final class SoulLoot {
     }
     /** loot.roll [read(world)] -> Each<ItemStack> (normal). */
     public static int roll(MemorySegment ctx, MemorySegment world, int table, MemorySegment params, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("loot.roll");
         Native.bump();
         try {
             return (int) H_roll.H.invokeExact(ctx, world, table, params, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

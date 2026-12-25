@@ -8,7 +8,8 @@
 #   EULA=true SOULSHALE_BIN=<soulshale> LOADBOT_BIN=<loadbot> scripts/load-bench.sh [options]
 # Options (see scripts/load_bench.py --help): --bots <n>, --hold <s>, --plugins <a,b>, --sides
 # <paper,soulshale>, --port <first port> (default 30900, uses 3), --gate '<VBench call>=<max ratio>'
-# (repeatable; the gates of load_bench.py's SELF_GATES are checked whenever Soulshale ran), --no-build.
+# (repeatable; on the median of each side's VBench runs; the gates of load_bench.py's PAPER_GATES are
+# checked whenever Soulshale ran and fail without Paper's side), --vbench-runs <n> (default 3), --no-build.
 # SPDX-License-Identifier: Apache-2.0
 source "$(dirname "$0")/env.sh"
 host_server

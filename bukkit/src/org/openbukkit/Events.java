@@ -12,8 +12,10 @@ import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.DoubleConsumer;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -30,6 +33,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.command.Command;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -41,7 +45,6 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
@@ -58,30 +61,57 @@ final class Events {
 
     /** Bukkit event class (internal name) → native kind. */
     static final Map<String, Integer> KINDS = WorldEvents.withKinds(
-            Map.entry("org/bukkit/event/player/PlayerJoinEvent", SoulEvents.event.PLAYER_JOIN),
-            Map.entry("org/bukkit/event/player/PlayerQuitEvent", SoulEvents.event.PLAYER_LEAVE),
-            Map.entry("org/bukkit/event/block/BlockBreakEvent", SoulEvents.event.BLOCK_BREAK),
+            Map.entry("org/bukkit/event/player/PlayerJoinEvent", SoulEvents.EVENT_PLAYER_JOIN),
+            Map.entry("org/bukkit/event/player/PlayerQuitEvent", SoulEvents.EVENT_PLAYER_LEAVE),
+            Map.entry("org/bukkit/event/block/BlockBreakEvent", SoulEvents.EVENT_BLOCK_BREAK),
             Map.entry("org/bukkit/event/player/AsyncPlayerPreLoginEvent", PreLogin.KIND),
             Map.entry("com/destroystokyo/paper/event/player/PlayerHandshakeEvent", PreLogin.KIND),
-            Map.entry("org/bukkit/event/player/PlayerLoginEvent", SoulEvents.event.PLAYER_LOGIN),
-            Map.entry("io/papermc/paper/event/player/PlayerServerFullCheckEvent", SoulEvents.event.PLAYER_LOGIN),
+            Map.entry("org/bukkit/event/player/PlayerLoginEvent", SoulEvents.EVENT_PLAYER_LOGIN),
+            Map.entry("io/papermc/paper/event/player/PlayerServerFullCheckEvent", SoulEvents.EVENT_PLAYER_LOGIN),
             Map.entry(
                     "io/papermc/paper/event/connection/configuration/AsyncPlayerConnectionConfigureEvent",
-                    SoulEvents.event.PLAYER_LOGIN),
-            Map.entry("org/bukkit/event/player/AsyncPlayerChatEvent", SoulEvents.event.PLAYER_CHAT),
-            Map.entry("io/papermc/paper/event/player/AsyncChatEvent", SoulEvents.event.PLAYER_CHAT),
-            Map.entry("io/papermc/paper/event/player/ChatEvent", SoulEvents.event.PLAYER_CHAT),
-            Map.entry("io/papermc/paper/event/player/AsyncChatDecorateEvent", SoulEvents.event.PLAYER_CHAT),
-            Map.entry("org/bukkit/event/player/PlayerChatEvent", SoulEvents.event.PLAYER_CHAT),
-            Map.entry("org/bukkit/event/player/PlayerCommandPreprocessEvent", SoulEvents.event.PLAYER_COMMAND),
-            Map.entry("io/papermc/paper/event/player/AsyncChatCommandDecorateEvent", SoulEvents.event.PLAYER_COMMAND),
-            Map.entry("org/bukkit/event/player/PlayerTeleportEvent", SoulEvents.event.PLAYER_TELEPORT),
-            Map.entry("org/bukkit/event/player/PlayerRespawnEvent", SoulEvents.event.PLAYER_RESPAWN),
-            Map.entry("com/destroystokyo/paper/event/player/PlayerPostRespawnEvent", SoulEvents.event.PLAYER_RESPAWN),
-            Map.entry("org/bukkit/event/entity/ArrowBodyCountChangeEvent", SoulEvents.event.PLAYER_RESPAWN),
-            Map.entry("org/bukkit/event/player/PlayerChangedWorldEvent", SoulEvents.event.PLAYER_CHANGE_WORLD),
+                    SoulEvents.EVENT_PLAYER_LOGIN),
+            Map.entry("org/bukkit/event/player/AsyncPlayerChatEvent", SoulEvents.EVENT_PLAYER_CHAT),
+            Map.entry("io/papermc/paper/event/player/AsyncChatEvent", SoulEvents.EVENT_PLAYER_CHAT),
+            Map.entry("io/papermc/paper/event/player/ChatEvent", SoulEvents.EVENT_PLAYER_CHAT),
+            Map.entry("io/papermc/paper/event/player/AsyncChatDecorateEvent", SoulEvents.EVENT_PLAYER_CHAT),
+            Map.entry("org/bukkit/event/player/PlayerChatEvent", SoulEvents.EVENT_PLAYER_CHAT),
+            Map.entry("org/bukkit/event/player/PlayerCommandPreprocessEvent", SoulEvents.EVENT_PLAYER_COMMAND),
+            Map.entry("io/papermc/paper/event/player/AsyncChatCommandDecorateEvent", ClientEvents.decorateKind()),
+            Map.entry("org/bukkit/event/player/PlayerTeleportEvent", SoulEvents.EVENT_PLAYER_TELEPORT),
+            Map.entry("org/bukkit/event/player/PlayerRespawnEvent", RespawnEvents.KIND),
+            Map.entry("com/destroystokyo/paper/event/player/PlayerPostRespawnEvent", SoulEvents.EVENT_PLAYER_RESPAWN),
+            Map.entry("org/bukkit/event/entity/ArrowBodyCountChangeEvent", SoulEvents.EVENT_PLAYER_RESPAWN),
+            Map.entry("org/bukkit/event/player/PlayerChangedWorldEvent", SoulEvents.EVENT_PLAYER_CHANGE_WORLD),
             Map.entry("org/bukkit/event/world/AsyncStructureSpawnEvent", StructureEvents.KIND),
             Map.entry("org/bukkit/event/world/AsyncStructureGenerateEvent", StructureEvents.KIND));
+
+    /**
+     * Event classes that need a second native kind besides {@link #KINDS}: {@code
+     * ArrowBodyCountChangeEvent} comes with the respawn and from the server's stuck arrows
+     * (events 1.38; an older server never fires that action), {@code BlockExpEvent} is also what its
+     * listeners get of a {@code FurnaceExtractEvent}, {@code ServerCommandEvent} comes from
+     * the console and from command blocks (events 1.39), {@code PlayerChangedWorldEvent} also
+     * from a respawn in another world.
+     */
+    static final Map<String, Integer> ALSO = Map.of(
+            "org/bukkit/event/entity/ArrowBodyCountChangeEvent", SoulEvents.EVENT_GAMEPLAY_ACTION,
+            "org/bukkit/event/entity/PotionSplashEvent", SoulEvents.EVENT_POTION_WATER_SPLASH,
+            "org/bukkit/event/block/BlockExpEvent", SoulEvents.EVENT_FURNACE_EXTRACT,
+            "org/bukkit/event/server/ServerCommandEvent", SoulEvents.EVENT_BLOCK_COMMAND,
+            "org/bukkit/event/player/PlayerChangedWorldEvent", SoulEvents.EVENT_PLAYER_RESPAWN);
+
+    /** Adds the native kinds of the event class {@code internalName} to {@code kinds}. */
+    static void kindsOf(String internalName, Set<Integer> kinds) {
+        Integer kind = KINDS.get(internalName);
+        if (kind != null) {
+            kinds.add(kind);
+            Integer also = ALSO.get(internalName);
+            if (also != null) {
+                kinds.add(also);
+            }
+        }
+    }
 
     /** True while Bukkit listeners of a menu event run: menu changes they make wait for the next tick. */
     static boolean inMenuEvent;
@@ -104,6 +134,12 @@ final class Events {
     private static final EventPriority[] PRIORITIES = EventPriority.values();
 
     /**
+     * All native memory, for reads at absolute addresses: the hot event paths read their records
+     * through it instead of a new segment per record and call.
+     */
+    static final MemorySegment ALL = MemorySegment.NULL.reinterpret(Long.MAX_VALUE);
+
+    /**
      * Whether the server lets a handler take the rest of its dispatch (events 1.28): when no
      * other plugin's handler comes after it, the first stage runs all six at once, one upcall
      * instead of six.
@@ -117,6 +153,31 @@ final class Events {
      */
     private static final boolean BATCHES =
             !Native.table(SoulEvents.NAME, SoulEvents.MAJOR, 29).equals(MemorySegment.NULL);
+
+    /**
+     * Whether the server hands a batch to the layer's first {@code BLOCK_PHYSICS} handler only
+     * (events 1.36, {@code subscribe_flag.BATCH_ONCE}): that handler runs every stage, without
+     * taking the rest of the dispatch through {@link #take}.
+     */
+    private static final boolean BATCH_ONCE =
+            BATCHES && !Native.table(SoulEvents.NAME, SoulEvents.MAJOR, 36).equals(MemorySegment.NULL);
+
+    /**
+     * Whether the server runs a {@code subscribe_flag.SOLE} handler only where it takes the rest of
+     * its dispatch (events 1.42): the first stage of a kind is subscribed twice, {@code SOLE} and
+     * {@code NOT_SOLE}, and the one that runs tells whether it runs all six, without a
+     * {@link #take} per event.
+     */
+    private static final boolean SOLE =
+            TAKES && !Native.table(SoulEvents.NAME, SoulEvents.MAJOR, 42).equals(MemorySegment.NULL);
+
+    /** The user value of the {@code SOLE} first stage (the others pass their priority's ordinal). */
+    private static final int SOLE_STAGE = PRIORITIES.length;
+
+    /** Whether a kind's first stage is subscribed as a {@link #SOLE} pair (not the physics batches). */
+    private static boolean paired(int kind) {
+        return SOLE && !(kind == SoulEvents.EVENT_BLOCK_PHYSICS && BATCHES);
+    }
 
     /** Events the layer fires itself, without a native event of their own. */
     private static final Set<Class<?>> LAYER_FIRED = Set.of(
@@ -133,24 +194,20 @@ final class Events {
      * A plugin registered a listener: subscribes its native event when no plugin jar named it at
      * load (a class first used at run time), or warns once where the server cannot do that.
      */
-    static void ensureSubscribed(int kind) {
-        if (LATE && started && !subscribed.contains(kind)) {
-            subscribeLate(kind);
-        }
-    }
-
     static void listened(Class<?> type) {
         ServerTicks.listened(type);
-        if (!ServerStateEvents.NATIVE && type == io.papermc.paper.event.player.PlayerItemFrameChangeEvent.class) {
-            ensureSubscribed(SoulEvents.event.ENTITY_DAMAGE);
-        }
+        RestingEvents.listened();
         Integer kind = KINDS.get(type.getName().replace('.', '/'));
-        if (kind != null) {
-            ensureSubscribed(kind);
+        if (kind != null && LATE && started && !subscribed.contains(kind)) {
+            subscribeLate(kind);
+        }
+        Integer also = ALSO.get(type.getName().replace('.', '/'));
+        if (also != null && LATE && started && !subscribed.contains(also)) {
+            subscribeLate(also);
         }
         if (kind != null && !subscribed.contains(kind) && warned.add(type)) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     type.getSimpleName() + " listeners registered at run time get no events: "
                             + "the event was not found in any plugin jar at load");
         } else if (kind == null
@@ -166,7 +223,7 @@ final class Events {
             boolean protection =
                     PROTECTION.contains(type.getName()) || type.getName().startsWith("org.bukkit.event.hanging.");
             Native.log(
-                    protection ? SoulCore.log_level.WARN : SoulCore.log_level.DEBUG,
+                    protection ? SoulCore.LOG_LEVEL_WARN : SoulCore.LOG_LEVEL_DEBUG,
                     "Event " + type.getName() + " is not delivered by the server yet"
                             + (protection ? ": what a plugin protects with it stays open" : ""));
             undelivered++;
@@ -195,11 +252,19 @@ final class Events {
     static void reportUndelivered() {
         if (undelivered > 0) {
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     undelivered + " event type(s) the plugins listen to are not delivered by "
                             + "the server yet (names at debug level)");
             undelivered = 0;
         }
+    }
+
+    /** Subscribes a kind the layer needs itself (not a listener) once the plugins are loaded; whether it is subscribed. */
+    static boolean need(int kind) {
+        if (!subscribed.contains(kind) && LATE && started) {
+            subscribeLate(kind);
+        }
+        return subscribed.contains(kind);
     }
 
     /** Subscribes a kind (and the kinds it implies) after load. */
@@ -213,7 +278,8 @@ final class Events {
     /**
      * Subscribes the kinds once per Bukkit priority, {@code MONITOR} first: a native event fired
      * on another thread while a late subscription is under way never sees a {@code LOWEST} stage
-     * (which creates the Bukkit side) without its {@code MONITOR} stage (which ends it).
+     * (which creates the Bukkit side) without its {@code MONITOR} stage (which ends it). With
+     * {@link #SOLE} the first stage is also subscribed as {@code SOLE}, before all of them.
      */
     static synchronized void subscribe(Set<Integer> kinds) {
         started = true;
@@ -224,12 +290,12 @@ final class Events {
             spec.set(JAVA_INT, SoulEvents.SubscribeSpec.size, (int) SoulEvents.SubscribeSpec.SIZE);
             // Events fired by a plugin's own action (spawning, an explosion) reach the listeners
             // at once, nested, as in Bukkit.
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.subscribe_flag.NESTED);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.SUBSCRIBE_FLAG_NESTED);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.run, upcall);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.drop, MemorySegment.NULL);
             kinds:
             for (int kind : kinds) {
-                if (kind == SoulEvents.event.PLAYER_PRE_LOGIN && PreLogin.SUPPORTED) {
+                if (kind == SoulEvents.EVENT_PLAYER_PRE_LOGIN && PreLogin.SUPPORTED) {
                     if (PreLogin.subscribe()) {
                         subscribed.add(kind);
                     }
@@ -242,28 +308,46 @@ final class Events {
                     continue;
                 }
                 spec.set(JAVA_INT, SoulEvents.SubscribeSpec.kind, kind);
-                spec.set(
-                        JAVA_INT,
-                        SoulEvents.SubscribeSpec.flags,
-                        kind == SoulEvents.event.BLOCK_PHYSICS && BATCHES
-                                ? SoulEvents.subscribe_flag.NESTED | SoulEvents.subscribe_flag.BATCH
-                                : SoulEvents.subscribe_flag.NESTED);
-                for (int i = PRIORITIES.length - 1; i >= 0; i--) {
-                    EventPriority p = PRIORITIES[i];
+                int flags = kind == SoulEvents.EVENT_BLOCK_PHYSICS && BATCHES
+                        ? SoulEvents.SUBSCRIBE_FLAG_NESTED
+                                | SoulEvents.SUBSCRIBE_FLAG_BATCH
+                                | (BATCH_ONCE ? SoulEvents.SUBSCRIBE_FLAG_BATCH_ONCE : 0)
+                                | BlockSystemEvents.BATCH_STOPS
+                        : SoulEvents.SUBSCRIBE_FLAG_NESTED;
+                boolean pair = paired(kind);
+                // With a pair the SOLE first stage comes first: where it runs it runs every stage,
+                // so a dispatch while the others are being added is whole or has no first stage.
+                long[] handles = new long[PRIORITIES.length + (pair ? 1 : 0)];
+                for (int i = handles.length - 1; i >= 0; i--) {
+                    boolean sole = i == SOLE_STAGE;
+                    EventPriority p = PRIORITIES[sole ? 0 : i];
+                    spec.set(
+                            JAVA_INT,
+                            SoulEvents.SubscribeSpec.flags,
+                            sole
+                                    ? SoulEvents.SUBSCRIBE_FLAG_NESTED | SoulEvents.SUBSCRIBE_FLAG_SOLE
+                                    : pair && p == EventPriority.LOWEST
+                                            ? flags | SoulEvents.SUBSCRIBE_FLAG_NOT_SOLE
+                                            : flags);
                     spec.set(JAVA_INT, SoulEvents.SubscribeSpec.priority, nativePriority(kind, p));
-                    spec.set(ADDRESS, SoulEvents.SubscribeSpec.user, MemorySegment.ofAddress(p.ordinal()));
+                    spec.set(
+                            ADDRESS,
+                            SoulEvents.SubscribeSpec.user,
+                            MemorySegment.ofAddress(sole ? SOLE_STAGE : p.ordinal()));
                     int status = SoulEvents.subscribe(Native.plugin, spec, out);
-                    if (status != SoulCore.status.OK && p == EventPriority.MONITOR) {
+                    if (status != SoulCore.STATUS_OK && i == handles.length - 1) {
                         // An event of a newer server than this one, or one the server never fires
                         // (UNSUPPORTED, events 1.25): its Bukkit events never come.
                         Native.log(
-                                SoulCore.log_level.DEBUG,
+                                SoulCore.LOG_LEVEL_DEBUG,
                                 "The server does not deliver native event " + kind
-                                        + (status == SoulCore.status.UNSUPPORTED ? " (it never fires it)" : ""));
+                                        + (status == SoulCore.STATUS_UNSUPPORTED ? " (it never fires it)" : ""));
                         continue kinds;
                     }
                     Ctx.check(status, "subscribe");
+                    handles[i] = out.get(JAVA_LONG, 0);
                 }
+                RestingEvents.subscribed(kind, handles);
                 subscribed.add(kind);
             }
         }
@@ -271,14 +355,27 @@ final class Events {
 
     private static int nativePriority(int kind, EventPriority p) {
         return switch (p) {
-            case LOWEST -> SoulCore.priority.LOWEST;
-            case LOW -> SoulCore.priority.LOW;
-            case NORMAL -> SoulCore.priority.NORMAL;
-            case HIGH -> SoulCore.priority.HIGH;
-            case HIGHEST -> SoulCore.priority.HIGHEST;
-            // Block break listeners still replace drops here. Finish before read-only native monitors.
+            case LOWEST -> SoulCore.PRIORITY_LOWEST;
+            case LOW -> SoulCore.PRIORITY_LOW;
+            case NORMAL -> SoulCore.PRIORITY_NORMAL;
+            case HIGH -> SoulCore.PRIORITY_HIGH;
+            // Here the layer runs a Java command or sends the lines of a chat message itself: after every
+            // other plugin of the server that may still cancel it.
+            case HIGHEST ->
+                switch (kind) {
+                    case SoulEvents.EVENT_PLAYER_CHAT,
+                            SoulEvents.EVENT_PLAYER_COMMAND,
+                            SoulEvents.EVENT_SERVER_COMMAND -> SoulCore.PRIORITY_MONITOR - 1;
+                    default -> SoulCore.PRIORITY_HIGHEST;
+                };
+            // Block break listeners still replace drops here and death listeners cancel, which counts on
+            // Paper. Finish before read-only native monitors.
             case MONITOR ->
-                kind == SoulEvents.event.BLOCK_BREAK ? SoulCore.priority.MONITOR - 1 : SoulCore.priority.MONITOR;
+                kind == SoulEvents.EVENT_BLOCK_BREAK
+                                || kind == SoulEvents.EVENT_ENTITY_DYING
+                                || kind == SoulEvents.EVENT_PLAYER_DEATH
+                        ? SoulCore.PRIORITY_MONITOR - 1
+                        : SoulCore.PRIORITY_MONITOR;
         };
     }
 
@@ -290,8 +387,65 @@ final class Events {
             this.header = header;
         }
 
+        /** The player of the event that quit already, whose entity leaves the world now; else null. */
+        private VPlayer left;
+
+        /** This event about {@code rider}: if it just quit, listeners still read it and see it online. */
+        final State about(Entity rider) {
+            if (rider instanceof VPlayer p && !p.isOnline()) {
+                left = p;
+            }
+            return this;
+        }
+
         /** Runs the listeners of one priority and writes the changes back. */
         abstract void stage(EventPriority p);
+
+        /** Whether the native event was cancelled after the layer's last stage; null before the first. */
+        private Boolean was;
+
+        /**
+         * {@link #stage}, with a player that quit as {@link #about} says. What another plugin of
+         * the server decided since the last stage goes to the Bukkit event first, so its listeners
+         * see it and only one that changes it writes it back.
+         */
+        final void run(EventPriority p) {
+            boolean now = cancelled();
+            if (was != null && was != now) {
+                adopt(now);
+            }
+            if (followed != null) {
+                for (Followed f : followed) f.read();
+            }
+            if (left == null) {
+                stage(p);
+            } else {
+                ScopedValue.where(QUITTING, left).run(() -> stage(p));
+            }
+            was = cancelled();
+            if (followed != null) {
+                for (Followed f : followed) f.keepNow();
+            }
+        }
+
+        /** The values {@link #follow} names; null for none. */
+        private java.util.List<Followed> followed;
+
+        /**
+         * A value of the event ({@code int}, {@code float}, {@code double} or {@code long} at
+         * {@code at} of {@code record}) that other plugins of the server write too: what they set
+         * between two stages goes to the Bukkit event ({@code set}) first, so its listeners see it
+         * and {@link #stage} writes it back unless one of them changes it.
+         */
+        final void follow(MemorySegment record, ValueLayout layout, long at, DoubleConsumer set) {
+            if (followed == null) {
+                followed = new java.util.ArrayList<>(2);
+            }
+            followed.add(new Followed(record, layout, at, set));
+        }
+
+        /** Another plugin of the server cancelled the event between two stages, or took that back. */
+        void adopt(boolean cancelled) {}
 
         /** After the {@code MONITOR} stage. */
         void done() {}
@@ -305,10 +459,10 @@ final class Events {
             for (EventPriority p : PRIORITIES) {
                 if (p == EventPriority.MONITOR) {
                     int cancelled = header.get(JAVA_INT, SoulCore.EventHeader.cancelled);
-                    stage(p);
+                    run(p);
                     header.set(JAVA_INT, SoulCore.EventHeader.cancelled, cancelled);
                 } else {
-                    stage(p);
+                    run(p);
                 }
             }
             done();
@@ -326,55 +480,61 @@ final class Events {
     private static final Map<Long, State> STATES = new HashMap<>();
 
     private static int event(MemorySegment user, MemorySegment ctx, MemorySegment header) {
-        MemorySegment previous = Ctx.current();
-        Ctx.set(lentByCaller(previous, header) ? previous : ctx);
-        Native.epoch++;
-        EventPriority priority = PRIORITIES[(int) user.address()];
+        long previous = Ctx.callbackAddress();
+        int kind = ALL.get(JAVA_INT, header.address() + SoulCore.EventHeader.kind);
+        Ctx.set(lentByCaller(previous, kind) ? previous : ctx.address());
+        int stage = (int) user.address();
+        boolean sole = stage == SOLE_STAGE;
+        EventPriority priority = PRIORITIES[sole ? 0 : stage];
         long key = header.address();
         depth++;
         try {
+            if (kind == SoulEvents.EVENT_BLOCK_PHYSICS_BATCH) {
+                // Every stage of every entry runs in the first; later stages, if they come, do nothing.
+                if (priority == EventPriority.LOWEST) {
+                    if (!BATCH_ONCE) {
+                        take(ctx);
+                    }
+                    BlockSystemEvents.physicsBatch(header.address());
+                }
+                return SoulCore.STATUS_OK;
+            }
             State state = STATES.get(key);
             if (state == null) {
                 if (priority != EventPriority.LOWEST) {
-                    return SoulCore.status.OK;
-                }
-                if (header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind)
-                        == SoulEvents.event.BLOCK_PHYSICS_BATCH) {
-                    // Every stage of every entry runs here; later stages, if they come, find no state.
-                    take(ctx);
-                    BlockSystemEvents.physicsBatch(header);
-                    return SoulCore.status.OK;
+                    return SoulCore.STATUS_OK;
                 }
                 state = create(header);
                 if (state == null) {
-                    // Nothing to fire: the later stages need not come.
-                    take(ctx);
-                    return SoulCore.status.OK;
+                    // Nothing to fire: the later stages need not come. Without a listener the
+                    // next ones need not come either.
+                    if (!sole && !paired(kind)) {
+                        take(ctx);
+                    }
+                    RestingEvents.unheard(kind);
+                    return SoulCore.STATUS_OK;
                 }
-                if (take(ctx)) {
+                // A NOT_SOLE first stage could not take the rest: no call needed to learn that.
+                if (sole || (!paired(kind) && take(ctx))) {
                     state.allStages();
-                    return SoulCore.status.OK;
+                    return SoulCore.STATUS_OK;
                 }
                 STATES.put(key, state);
             }
-            state.stage(priority);
+            state.run(priority);
             if (priority == EventPriority.MONITOR) {
                 STATES.remove(key);
                 state.done();
             }
         } catch (Throwable t) {
             STATES.remove(key);
-            Native.log(SoulCore.log_level.ERROR, "Event dispatch failed: " + Native.trace(t));
+            VEntityBase.forgetAnnounced();
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Event dispatch failed: " + Native.trace(t));
         } finally {
             depth--;
-            if (depth == 0) {
-                // the queued writes of this event were checked within its stages
-                NativeAccess.eventStarts();
-            }
             Ctx.set(previous);
-            Native.epoch++;
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /** Whether the server skips the layer's later stages of the running dispatch (see {@link #TAKES}). */
@@ -383,7 +543,7 @@ final class Events {
             return false;
         }
         MemorySegment out = Native.scratch().reset().alloc(4);
-        return SoulEvents.take_stages(Native.plugin, ctx, out) == SoulCore.status.OK && out.get(JAVA_INT, 0) != 0;
+        return SoulEvents.take_stages(Native.plugin, ctx, out) == SoulCore.STATUS_OK && out.get(JAVA_INT, 0) != 0;
     }
 
     /**
@@ -392,27 +552,28 @@ final class Events {
      * through the caller's context, which still owns it (Paper fires it on the main thread,
      * where they may).
      */
-    private static boolean lentByCaller(MemorySegment previous, MemorySegment header) {
-        return !previous.equals(MemorySegment.NULL)
-                && header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind)
-                        == SoulEvents.event.PLAYER_KICK;
+    private static boolean lentByCaller(long previous, int kind) {
+        return kind == SoulEvents.EVENT_PLAYER_KICK && previous != 0;
     }
 
     private static State create(MemorySegment header) {
         int kind = header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind);
         return switch (kind) {
-            case SoulEvents.event.PLAYER_LOGIN -> new Login(header.reinterpret(SoulEvents.LoginEvent.SIZE));
-            case SoulEvents.event.PLAYER_JOIN -> new Join(header.reinterpret(SoulEvents.PlayerJoinEvent.SIZE));
-            case SoulEvents.event.PLAYER_LEAVE -> Quit.of(header.reinterpret(SoulEvents.PlayerJoinEvent.SIZE));
-            case SoulEvents.event.PLAYER_CHAT -> Chat.of(header.reinterpret(SoulEvents.PlayerTextEvent.SIZE));
-            case SoulEvents.event.PLAYER_COMMAND -> CommandLine.of(header.reinterpret(SoulEvents.PlayerTextEvent.SIZE));
-            case SoulEvents.event.BLOCK_BREAK -> BreakBlock.of(header.reinterpret(SoulEvents.PlayerBlockEvent.SIZE));
-            case SoulEvents.event.PLAYER_TELEPORT ->
+            case SoulEvents.EVENT_PLAYER_LOGIN -> new Login(header.reinterpret(SoulEvents.LoginEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_JOIN -> new Join(header.reinterpret(SoulEvents.PlayerJoinEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_LEAVE -> Quit.of(header.reinterpret(SoulEvents.PlayerJoinEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_CHAT -> Chat.of(header.reinterpret(SoulEvents.PlayerTextEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_COMMAND -> CommandLine.of(header.reinterpret(SoulEvents.PlayerTextEvent.SIZE));
+            case SoulEvents.EVENT_BLOCK_BREAK -> BreakBlock.of(header.reinterpret(SoulEvents.PlayerBlockEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_TELEPORT ->
                 Teleport.of(header.reinterpret(SoulEvents.PlayerTeleportEvent.SIZE));
-            case SoulEvents.event.PLAYER_RESPAWN -> Respawn.of(header.reinterpret(SoulEvents.PlayerWorldEvent.SIZE));
-            case SoulEvents.event.PLAYER_CHANGE_WORLD ->
+            case SoulEvents.EVENT_PLAYER_RESPAWN_LOCATION ->
+                RespawnEvents.place(header.reinterpret(SoulEvents.RespawnLocationEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_RESPAWN ->
+                RespawnEvents.done(header.reinterpret(SoulEvents.PlayerWorldEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_CHANGE_WORLD ->
                 ChangedWorld.of(header.reinterpret(SoulEvents.PlayerWorldEvent.SIZE));
-            case SoulEvents.event.PLAYER_PLUGIN_MESSAGE ->
+            case SoulEvents.EVENT_PLAYER_PLUGIN_MESSAGE ->
                 PluginMessage.of(header.reinterpret(SoulEvents.PluginMessageEvent.SIZE));
             default -> WorldEvents.create(kind, header);
         };
@@ -533,7 +694,7 @@ final class Events {
                     setText(
                             e.get(ADDRESS, SoulEvents.LoginEvent.message_out),
                             Texts.json(failed),
-                            SoulCore.text_format.JSON);
+                            SoulCore.TEXT_FORMAT_JSON);
                     preDenied = true;
                 } else if (listens(AsyncPlayerPreLoginEvent.class)) {
                     Component refused = PreLogin.preLogin(name, inet, id, profile, PreLogin.hostname(e));
@@ -542,7 +703,7 @@ final class Events {
                         setText(
                                 e.get(ADDRESS, SoulEvents.LoginEvent.message_out),
                                 Texts.json(refused),
-                                SoulCore.text_format.JSON);
+                                SoulCore.TEXT_FORMAT_JSON);
                         preDenied = true;
                     }
                 }
@@ -550,6 +711,11 @@ final class Events {
                 preDenied |= cancelled() && !refusedBefore;
             }
             VPlayer player = Layer.server.pending(id, name);
+            // As Paper's connection objects: every one of the login reports the same address.
+            NmsBridge.TappedLogin tapped = NmsMode.tappedLogin(name);
+            InetSocketAddress socket =
+                    tapped != null ? tapped.address() : NmsMode.listLogin(id, new InetSocketAddress(inet, 0));
+            player.loginAddress(socket);
             String hostname = PreLogin.hostname(e);
             login = new PlayerLoginEvent(player, hostname.isEmpty() ? address : hostname, inet, inet);
             if (preDenied) {
@@ -558,16 +724,26 @@ final class Events {
             }
             ClientEvents.whitelist(this, profile);
             ClientEvents.serverFull(this, profile);
-            ClientEvents.validate(this, profile, inet);
+            ClientEvents.validate(this, profile, socket, tapped == null ? null : tapped.open());
             if (cancelled()) {
                 int reason = e.get(JAVA_INT, SoulEvents.LoginEvent.reason);
                 PlayerLoginEvent.Result result = switch (reason) {
-                    case SoulEvents.login_reason.BANNED -> PlayerLoginEvent.Result.KICK_BANNED;
-                    case SoulEvents.login_reason.NOT_WHITELISTED -> PlayerLoginEvent.Result.KICK_WHITELIST;
-                    case SoulEvents.login_reason.FULL -> PlayerLoginEvent.Result.KICK_FULL;
+                    case SoulEvents.LOGIN_REASON_BANNED -> PlayerLoginEvent.Result.KICK_BANNED;
+                    case SoulEvents.LOGIN_REASON_NOT_WHITELISTED -> PlayerLoginEvent.Result.KICK_WHITELIST;
+                    case SoulEvents.LOGIN_REASON_FULL -> PlayerLoginEvent.Result.KICK_FULL;
                     default -> PlayerLoginEvent.Result.KICK_OTHER;
                 };
                 login.disallow(result, fromJson(str(e, SoulEvents.LoginEvent.message)));
+            }
+        }
+
+        @Override
+        void adopt(boolean cancelled) {
+            if (cancelled) {
+                login.disallow(
+                        PlayerLoginEvent.Result.KICK_OTHER, fromJson(str(header, SoulEvents.LoginEvent.message)));
+            } else {
+                login.allow();
             }
         }
 
@@ -591,13 +767,18 @@ final class Events {
                     && listens(
                             io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent
                                     .class)) {
-                // Paper's configuration phase comes after the login, before the join
-                VConfigConnection connection = new VConfigConnection(profile, inet);
-                Layer.server.pluginManager.callEvent(
-                        new io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent(
-                                connection));
-                if (connection.kick != null) {
-                    login.disallow(PlayerLoginEvent.Result.KICK_OTHER, connection.kick);
+                if (ConfigurePhase.installed) {
+                    // In the connection's configuration, on a thread of its own: listeners may wait.
+                    ConfigurePhase.expect(profile, inet);
+                } else {
+                    // Paper's configuration phase comes after the login, before the join
+                    VConfigConnection connection = new VConfigConnection(profile, inet);
+                    Layer.server.pluginManager.fire(
+                            new io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent(
+                                    connection));
+                    if (connection.kick != null) {
+                        login.disallow(PlayerLoginEvent.Result.KICK_OTHER, connection.kick);
+                    }
                 }
             }
             boolean allowed = login.getResult() == PlayerLoginEvent.Result.ALLOWED;
@@ -607,7 +788,7 @@ final class Events {
                     setText(
                             header.get(ADDRESS, SoulEvents.LoginEvent.message_out),
                             Texts.json(login.kickMessage()),
-                            SoulCore.text_format.JSON);
+                            SoulCore.TEXT_FORMAT_JSON);
                 }
             }
         }
@@ -624,13 +805,17 @@ final class Events {
 
     private static final class Join extends State {
         private final PlayerJoinEvent event;
+        private final Component denied;
         private Component message;
 
         Join(MemorySegment e) {
             super(e);
             UUID id = uuid(e, SoulEvents.PlayerJoinEvent.player);
             VWorld world = world(e, SoulEvents.PlayerJoinEvent.world);
-            VPlayer player = Layer.server.joined(id, str(e, SoulEvents.PlayerJoinEvent.name), world);
+            String name = str(e, SoulEvents.PlayerJoinEvent.name);
+            denied = ClientEvents.joinChecks(id, name);
+            VScheduler.joinBegins(id);
+            VPlayer player = Layer.server.joined(id, name, world);
             try {
                 player.getLocation();
             } catch (RuntimeException ex) {
@@ -646,11 +831,14 @@ final class Events {
         @Override
         void stage(EventPriority p) {
             if (p == EventPriority.LOWEST) {
-                Component denied = ClientEvents.joinChecks(event.getPlayer());
                 if (denied != null) {
                     // the player is in already: it leaves with the message right after its join
                     Player player = event.getPlayer();
                     Layer.server.scheduler.runTask(null, () -> player.kick(denied));
+                }
+                // As Paper: the slots the player joins with come before its join event.
+                if (listens(io.papermc.paper.event.player.PlayerInventorySlotChangeEvent.class)) {
+                    ((VPlayer) event.getPlayer()).broadcastChanges();
                 }
             }
             Layer.server.pluginManager.call(event, p);
@@ -660,13 +848,17 @@ final class Events {
                 setText(
                         header.get(ADDRESS, SoulEvents.PlayerJoinEvent.message_out),
                         now == null ? "" : Texts.json(now),
-                        SoulCore.text_format.JSON);
+                        SoulCore.TEXT_FORMAT_JSON);
             }
         }
 
         @Override
         void done() {
+            VScheduler.joinEnded(event.getPlayer().getUniqueId());
             NmsMode.afterJoin(event.getPlayer().getUniqueId());
+            if (event.getPlayer() instanceof VPlayer p) {
+                FakeSpawn.joined(p);
+            }
             VirtualStorage.joined(event.getPlayer().getUniqueId());
             // The command tree of the login went out before the player was known here: Paper sends
             // it (and fires PlayerCommandSendEvent) after the join, so it goes out once more now.
@@ -756,8 +948,16 @@ final class Events {
         private Quit(MemorySegment e, VPlayer player) {
             super(e);
             this.player = player;
+            if (NmsMode.running()) {
+                // Paper: the menu closes before the quit event.
+                NmsMode.dropPluginMenu(
+                        player.getUniqueId(), org.bukkit.event.inventory.InventoryCloseEvent.Reason.CANT_USE, false);
+            }
             message = fromJson(str(e, SoulEvents.PlayerJoinEvent.message));
-            event = new PlayerQuitEvent(player, message, PlayerQuitEvent.QuitReason.DISCONNECTED);
+            event = player.kicked
+                    ? new PlayerQuitEvent(player, player.kickLeaveMessage, PlayerQuitEvent.QuitReason.KICKED)
+                    : new PlayerQuitEvent(player, message, PlayerQuitEvent.QuitReason.DISCONNECTED);
+            player.beginQuit();
             player.leaving = true;
         }
 
@@ -776,7 +976,7 @@ final class Events {
                     setText(
                             header.get(ADDRESS, SoulEvents.PlayerJoinEvent.message_out),
                             now == null ? "" : Texts.json(now),
-                            SoulCore.text_format.JSON);
+                            SoulCore.TEXT_FORMAT_JSON);
                 }
             } catch (Throwable failure) {
                 done();
@@ -787,7 +987,15 @@ final class Events {
         @Override
         void done() {
             if (player.isOnline()) {
-                Layer.server.left(player);
+                try {
+                    ScopedValue.where(QUITTING, player).run(() -> {
+                        // Paper: after the quit event.
+                        ((VPlayerInventory) player.getInventory()).closeViews();
+                        player.endSession();
+                    });
+                } finally {
+                    Layer.server.left(player);
+                }
             }
         }
     }
@@ -797,7 +1005,7 @@ final class Events {
     // when every player sees the same line; otherwise it is sent as system messages to its recipients.
 
     static final class Chat extends State {
-        /** {@code SoulEvents.chat_format.CHAT_LINE}: a whole chat line, sent with a raw chat type. */
+        /** {@code SoulEvents.CHAT_FORMAT_CHAT_LINE}: a whole chat line, sent with a raw chat type. */
         private static final int CHAT_LINE = 2;
         /** Whether the server knows {@link #CHAT_LINE} (soulshale.events 1.2; older ones ignore it). */
         private static final boolean CHAT_LINES =
@@ -834,11 +1042,13 @@ final class Events {
             if (listens(io.papermc.paper.event.player.AsyncChatDecorateEvent.class) && API.get() == null) {
                 // Paper decorates the message first; a cancelled decoration leaves it as it is.
                 var decorate = new io.papermc.paper.event.player.AsyncChatDecorateEvent(player, message);
-                Layer.server.pluginManager.callEvent(decorate);
+                Layer.server.pluginManager.fire(decorate);
                 if (!decorate.isCancelled()) {
                     message = decorate.result();
                 }
             }
+            // As Paper: a player's line comes asynchronously, a plugin's (Player.chat) on its thread.
+            boolean async = API.get() == null;
             boolean asyncLegacy = listens(AsyncPlayerChatEvent.class);
             boolean syncLegacy = listens(org.bukkit.event.player.PlayerChatEvent.class);
             if (asyncLegacy || syncLegacy) {
@@ -847,9 +1057,9 @@ final class Events {
                 Set<Player> recipients = new LinkedHashSet<>(Layer.server.joinOrder);
                 boolean refused = cancelled();
                 if (asyncLegacy) {
-                    AsyncPlayerChatEvent legacy = new AsyncPlayerChatEvent(true, player, line, recipients);
+                    AsyncPlayerChatEvent legacy = new AsyncPlayerChatEvent(async, player, line, recipients);
                     legacy.setCancelled(refused);
-                    Layer.server.pluginManager.callEvent(legacy);
+                    Layer.server.pluginManager.fire(legacy);
                     refused = legacy.isCancelled();
                     format = legacy.getFormat();
                     line = legacy.getMessage();
@@ -860,7 +1070,7 @@ final class Events {
                     @SuppressWarnings("deprecation")
                     var sync = new org.bukkit.event.player.PlayerChatEvent(player, line, format, recipients);
                     sync.setCancelled(refused);
-                    Layer.server.pluginManager.callEvent(sync);
+                    Layer.server.pluginManager.fire(sync);
                     refused = sync.isCancelled();
                     format = sync.getFormat();
                     line = sync.getMessage();
@@ -884,7 +1094,7 @@ final class Events {
             viewers.add(Layer.server.console);
             everyone = Set.copyOf(viewers);
             event = new AsyncChatEvent(
-                    true,
+                    async,
                     player,
                     viewers,
                     ChatRenderer.defaultRenderer(),
@@ -897,6 +1107,13 @@ final class Events {
         static Chat of(MemorySegment e) {
             VPlayer player = Layer.server.players.get(uuid(e, SoulEvents.PlayerTextEvent.player));
             return player == null ? null : new Chat(e, player);
+        }
+
+        @Override
+        void adopt(boolean cancelled) {
+            if (!conversing) {
+                event.setCancelled(cancelled);
+            }
         }
 
         @Override
@@ -931,7 +1148,7 @@ final class Events {
                     event.originalMessage(),
                     event.signedMessage());
             chat.setCancelled(event.isCancelled());
-            Layer.server.pluginManager.callEvent(chat);
+            Layer.server.pluginManager.fire(chat);
             event.renderer(chat.renderer());
             event.message(chat.message());
             event.setCancelled(chat.isCancelled());
@@ -957,7 +1174,7 @@ final class Events {
                 setText(
                         header.get(ADDRESS, SoulEvents.PlayerTextEvent.text_out),
                         Texts.json(event.message()),
-                        SoulCore.text_format.JSON);
+                        SoulCore.TEXT_FORMAT_JSON);
                 return;
             }
             Set<Audience> viewers = new LinkedHashSet<>(event.viewers());
@@ -995,7 +1212,7 @@ final class Events {
                 Audience viewer = e.getKey();
                 Component line = e.getValue();
                 if (viewer instanceof VConsole) {
-                    Native.log(SoulCore.log_level.INFO, Texts.console(line));
+                    Native.log(SoulCore.LOG_LEVEL_INFO, Texts.console(line));
                 } else {
                     viewer.sendMessage(line);
                 }
@@ -1025,6 +1242,11 @@ final class Events {
         }
 
         @Override
+        void adopt(boolean cancelled) {
+            event.setCancelled(cancelled);
+        }
+
+        @Override
         void stage(EventPriority p) {
             Layer.server.pluginManager.call(event, p);
             if (p == EventPriority.MONITOR) {
@@ -1039,7 +1261,7 @@ final class Events {
                 setText(
                         header.get(ADDRESS, SoulEvents.PlayerTextEvent.text_out),
                         line.startsWith("/") ? line.substring(1) : line,
-                        SoulCore.text_format.PLAIN);
+                        SoulCore.TEXT_FORMAT_PLAIN);
             }
             if (p == EventPriority.HIGHEST) {
                 String commandLine = line.startsWith("/") ? line.substring(1) : line;
@@ -1047,7 +1269,14 @@ final class Events {
                 Command command = Layer.server.commandMap.getCommand(label);
                 // A command the player may not use is not in its tree, as on Paper: the server
                 // answers it as an unknown command.
-                if (command != null && command.testPermissionSilent(player)) {
+                String blocked = VanillaDispatch.blockedLabel(label);
+                if (blocked != null) {
+                    line = "/" + VanillaDispatch.relabel(commandLine, blocked);
+                    setText(
+                            header.get(ADDRESS, SoulEvents.PlayerTextEvent.text_out),
+                            line.substring(1),
+                            SoulCore.TEXT_FORMAT_PLAIN);
+                } else if (command != null && command.testPermissionSilent(player)) {
                     cancel(true);
                     Commands.runAsPlayer(player, commandLine);
                 } else {
@@ -1065,17 +1294,18 @@ final class Events {
             String now = decorateCommand(player, commandLine);
             if (now != null) {
                 line = "/" + now;
-                setText(header.get(ADDRESS, SoulEvents.PlayerTextEvent.text_out), now, SoulCore.text_format.PLAIN);
+                setText(header.get(ADDRESS, SoulEvents.PlayerTextEvent.text_out), now, SoulCore.TEXT_FORMAT_PLAIN);
             }
         }
     }
 
     /**
      * Paper's {@code AsyncChatCommandDecorateEvent} of a command line (without its slash) of a player or, with
-     * {@code player} null, the console: the changed command line, or null when it stays.
+     * {@code player} null, the console: the changed command line, or null when it stays. For servers before events
+     * 1.55, newer ones ask for the message itself ({@link ClientEvents#commandMessage}).
      */
     static String decorateCommand(Player player, String commandLine) {
-        if (!listens(io.papermc.paper.event.player.AsyncChatCommandDecorateEvent.class)) {
+        if (NativeProps.hasEvents55() || !listens(io.papermc.paper.event.player.AsyncChatCommandDecorateEvent.class)) {
             return null;
         }
         String[] parts = commandLine.split(" ", 2);
@@ -1096,7 +1326,7 @@ final class Events {
         }
         String text = args.substring(at);
         var event = new io.papermc.paper.event.player.AsyncChatCommandDecorateEvent(player, Component.text(text));
-        Layer.server.pluginManager.callEvent(event);
+        Layer.server.pluginManager.fire(event);
         if (event.isCancelled()) {
             return null;
         }
@@ -1150,7 +1380,7 @@ final class Events {
     // ----- Teleport and respawn
 
     private static final class Teleport extends State {
-        private static final java.util.Set<io.papermc.paper.entity.TeleportFlag.Relative> DISMOUNT_FLAGS =
+        private static final java.util.Set<io.papermc.paper.entity.TeleportFlag.Relative> VELOCITY_FLAGS =
                 java.util.Set.of(
                         io.papermc.paper.entity.TeleportFlag.Relative.VELOCITY_X,
                         io.papermc.paper.entity.TeleportFlag.Relative.VELOCITY_Y,
@@ -1166,21 +1396,32 @@ final class Events {
             Location from = location(e, SoulEvents.PlayerTeleportEvent.from);
             to = location(e, SoulEvents.PlayerTeleportEvent.to);
             PlayerTeleportEvent.TeleportCause cause = switch (e.get(JAVA_INT, SoulEvents.PlayerTeleportEvent.cause)) {
-                case SoulEvents.teleport_cause.COMMAND -> PlayerTeleportEvent.TeleportCause.COMMAND;
-                case SoulEvents.teleport_cause.PLUGIN -> PlayerTeleportEvent.TeleportCause.PLUGIN;
-                case SoulEvents.teleport_cause.ENDER_PEARL -> PlayerTeleportEvent.TeleportCause.ENDER_PEARL;
-                case SoulEvents.teleport_cause.CONSUMABLE -> PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT;
-                case SoulEvents.teleport_cause.SPECTATE -> PlayerTeleportEvent.TeleportCause.SPECTATE;
-                case SoulEvents.teleport_cause.END_GATEWAY -> PlayerTeleportEvent.TeleportCause.END_GATEWAY;
-                case SoulEvents.teleport_cause.DISMOUNT -> PlayerTeleportEvent.TeleportCause.DISMOUNT;
+                case SoulEvents.TELEPORT_CAUSE_COMMAND -> PlayerTeleportEvent.TeleportCause.COMMAND;
+                case SoulEvents.TELEPORT_CAUSE_PLUGIN -> PlayerTeleportEvent.TeleportCause.PLUGIN;
+                case SoulEvents.TELEPORT_CAUSE_ENDER_PEARL -> PlayerTeleportEvent.TeleportCause.ENDER_PEARL;
+                case SoulEvents.TELEPORT_CAUSE_CONSUMABLE -> PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT;
+                case SoulEvents.TELEPORT_CAUSE_SPECTATE -> PlayerTeleportEvent.TeleportCause.SPECTATE;
+                case SoulEvents.TELEPORT_CAUSE_END_GATEWAY -> PlayerTeleportEvent.TeleportCause.END_GATEWAY;
+                case SoulEvents.TELEPORT_CAUSE_DISMOUNT -> PlayerTeleportEvent.TeleportCause.DISMOUNT;
+                case SoulEvents.TELEPORT_CAUSE_NETHER_PORTAL -> PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
+                // as Paper: a player leaves the End by a respawn, whose teleport names no cause
+                case SoulEvents.TELEPORT_CAUSE_END_PORTAL ->
+                    RespawnEvents.isEnd(from)
+                            ? PlayerTeleportEvent.TeleportCause.UNKNOWN
+                            : PlayerTeleportEvent.TeleportCause.END_PORTAL;
                 default -> PlayerTeleportEvent.TeleportCause.UNKNOWN;
             };
-            // Vanilla's dismount teleport keeps the player's velocity (its delta flags)
-            event = cause == PlayerTeleportEvent.TeleportCause.DISMOUNT
-                    ? new PlayerTeleportEvent(player, from, to.clone(), cause, DISMOUNT_FLAGS)
+            // Vanilla's dismount and portal teleports keep the player's velocity (their delta flags)
+            boolean keepsVelocity = switch (cause) {
+                case DISMOUNT, NETHER_PORTAL, END_PORTAL -> true;
+                default -> false;
+            };
+            event = keepsVelocity
+                    ? new PlayerTeleportEvent(player, from, to.clone(), cause, VELOCITY_FLAGS)
                     : new PlayerTeleportEvent(player, from, to.clone(), cause);
             event.setCancelled(cancelled());
-            silent = cause == PlayerTeleportEvent.TeleportCause.PLUGIN && player.localTeleport;
+            silent = cause == PlayerTeleportEvent.TeleportCause.PLUGIN
+                    && (player.localTeleport || player.queuedTeleport(to));
         }
 
         @Override
@@ -1188,24 +1429,21 @@ final class Events {
             if (cancelled()) {
                 return;
             }
-            if (silent) {
+            VPlayer player = (VPlayer) event.getPlayer();
+            if (to.getWorld() == null || to.getWorld().equals(event.getFrom().getWorld())) {
                 return;
             }
-            VPlayer player = (VPlayer) event.getPlayer();
-            // Paper: leaving the world closes the player's own inventory view (an open menu
-            // closes in the core and fires its own close).
-            if (to.getWorld() != null
-                    && !to.getWorld().equals(event.getFrom().getWorld())
-                    && player.openView == null
-                    && listens(org.bukkit.event.inventory.InventoryCloseEvent.class)) {
-                Layer.server.pluginManager.callEvent(new org.bukkit.event.inventory.InventoryCloseEvent(
-                        player.getOpenInventory(), org.bukkit.event.inventory.InventoryCloseEvent.Reason.UNLOADED));
-            }
+            ((VPlayerInventory) player.getInventory()).closeViews();
         }
 
-        static Teleport of(MemorySegment e) {
-            VPlayer player = Layer.server.players.get(uuid(e, SoulEvents.PlayerTeleportEvent.player));
-            return player == null ? null : new Teleport(e, player);
+        static State of(MemorySegment e) {
+            VPlayer player = VServer.onlineOrLeaving(uuid(e, SoulEvents.PlayerTeleportEvent.player));
+            return player == null ? null : new Teleport(e, player).about(player);
+        }
+
+        @Override
+        void adopt(boolean cancelled) {
+            event.setCancelled(cancelled);
         }
 
         @Override
@@ -1221,63 +1459,6 @@ final class Events {
             if (!event.getTo().equals(to)) {
                 to = event.getTo().clone();
                 writeLocation(header, SoulEvents.PlayerTeleportEvent.to, to);
-            }
-        }
-    }
-
-    private static final class Respawn extends State {
-        private final PlayerRespawnEvent event;
-        private final VPlayer player;
-        private final Location at;
-
-        private Respawn(MemorySegment e, VPlayer player) {
-            super(e);
-            this.player = player;
-            VWorld world = world(e, SoulEvents.PlayerWorldEvent.to + SoulCore.Location.world);
-            if (world != null) {
-                player.world = world;
-            }
-            at = player.getLocation();
-            event = new PlayerRespawnEvent(
-                    player, at.clone(), false, false, false, PlayerRespawnEvent.RespawnReason.DEATH);
-        }
-
-        static Respawn of(MemorySegment e) {
-            VPlayer player = Layer.server.players.get(uuid(e, SoulEvents.PlayerWorldEvent.player));
-            if (player == null) {
-                return null;
-            }
-            // Vanilla's respawn takes the player out of the player list and adds the new one at its end
-            Layer.server.joinOrder.remove(player);
-            Layer.server.joinOrder.add(player);
-            Respawn r = new Respawn(e, player);
-            player.resetCompassTarget();
-            return r;
-        }
-
-        @Override
-        void stage(EventPriority p) {
-            Layer.server.pluginManager.call(event, p);
-        }
-
-        @Override
-        void done() {
-            if (!event.getRespawnLocation().equals(at)) {
-                player.teleport(event.getRespawnLocation(), PlayerTeleportEvent.TeleportCause.PLUGIN);
-            }
-            // Paper: the new player entity starts without arrows in its body, then the respawn is done.
-            if (listens(org.bukkit.event.entity.ArrowBodyCountChangeEvent.class)) {
-                Layer.server.pluginManager.callEvent(
-                        new org.bukkit.event.entity.ArrowBodyCountChangeEvent(player, 0, 0, true));
-            }
-            if (listens(com.destroystokyo.paper.event.player.PlayerPostRespawnEvent.class)) {
-                Layer.server.pluginManager.callEvent(new com.destroystokyo.paper.event.player.PlayerPostRespawnEvent(
-                        player,
-                        event.getRespawnLocation().clone(),
-                        false,
-                        false,
-                        false,
-                        PlayerRespawnEvent.RespawnReason.DEATH));
             }
         }
     }
@@ -1299,6 +1480,7 @@ final class Events {
             }
             VWorld world = world(e, SoulEvents.PlayerWorldEvent.to + SoulCore.Location.world);
             if (world != null) {
+                if (player.world != world) player.arrived();
                 player.world = world;
             }
             return new ChangedWorld(e, new PlayerChangedWorldEvent(player, from));

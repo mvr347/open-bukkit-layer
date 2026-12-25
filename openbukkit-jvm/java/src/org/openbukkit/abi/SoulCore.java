@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -49,168 +50,117 @@ public final class SoulCore {
 /** Descriptor of a byte sink's {@code write(state, bytes)}. */
     public static final FunctionDescriptor BYTE_SINK_WRITE = FunctionDescriptor.ofVoid(ADDRESS, Bytes.LAYOUT);
 
-    /** Constants status. */
-    public static final class status {
-        private status() {}
-        public static final int OK = 0;
-        public static final int ERROR = 1;
-        public static final int UNSUPPORTED = 2;
-        public static final int NOT_FOUND = 3;
-        public static final int WRONG_OWNER = 4;
-        public static final int INVALID_ARGUMENT = 5;
-        public static final int PANICKED = 6;
-        public static final int WRONG_PHASE = 7;
-        public static final int DISABLED = 8;
-        public static final int NOT_LOADED = 9;
-        public static final int LIMIT = 10;
-        public static final int BUFFER_TOO_SMALL = 11;
-        public static final int DENIED = 12;
-    }
+    // Constants status.
+    public static final int STATUS_OK = 0;
+    public static final int STATUS_ERROR = 1;
+    public static final int STATUS_UNSUPPORTED = 2;
+    public static final int STATUS_NOT_FOUND = 3;
+    public static final int STATUS_WRONG_OWNER = 4;
+    public static final int STATUS_INVALID_ARGUMENT = 5;
+    public static final int STATUS_PANICKED = 6;
+    public static final int STATUS_WRONG_PHASE = 7;
+    public static final int STATUS_DISABLED = 8;
+    public static final int STATUS_NOT_LOADED = 9;
+    public static final int STATUS_LIMIT = 10;
+    public static final int STATUS_BUFFER_TOO_SMALL = 11;
+    public static final int STATUS_DENIED = 12;
 
-    /** Constants panic_strategy. */
-    public static final class panic_strategy {
-        private panic_strategy() {}
-        public static final int UNWIND = 0;
-        public static final int ABORT = 1;
-    }
+    // Constants panic_strategy.
+    public static final int PANIC_STRATEGY_UNWIND = 0;
+    public static final int PANIC_STRATEGY_ABORT = 1;
 
-    /** Constants plugin_flag. */
-    public static final class plugin_flag {
-        private plugin_flag() {}
-        public static final int EXCLUSIVE_LIFECYCLE = 1;
-        public static final int REGION_SAFE = 2;
-        public static final int CONCURRENT = 4;
-        public static final int NAMED_LOG = 8;
-    }
+    // Constants plugin_flag.
+    public static final int PLUGIN_FLAG_EXCLUSIVE_LIFECYCLE = 1;
+    public static final int PLUGIN_FLAG_REGION_SAFE = 2;
+    public static final int PLUGIN_FLAG_CONCURRENT = 4;
+    public static final int PLUGIN_FLAG_NAMED_LOG = 8;
 
-    /** Constants log_level. */
-    public static final class log_level {
-        private log_level() {}
-        public static final int ERROR = 1;
-        public static final int WARN = 2;
-        public static final int INFO = 3;
-        public static final int DEBUG = 4;
-        public static final int TRACE = 5;
-    }
+    // Constants log_level.
+    public static final int LOG_LEVEL_ERROR = 1;
+    public static final int LOG_LEVEL_WARN = 2;
+    public static final int LOG_LEVEL_INFO = 3;
+    public static final int LOG_LEVEL_DEBUG = 4;
+    public static final int LOG_LEVEL_TRACE = 5;
 
-    /** Constants text_format. */
-    public static final class text_format {
-        private text_format() {}
-        public static final int PLAIN = 0;
-        public static final int JSON = 1;
-    }
+    // Constants text_format.
+    public static final int TEXT_FORMAT_PLAIN = 0;
+    public static final int TEXT_FORMAT_JSON = 1;
 
-    /** Constants key. */
-    public static final class key {
-        private key() {}
-        public static final int NONE = 0;
-    }
+    // Constants key.
+    public static final int KEY_NONE = 0;
 
-    /** Constants block_state. */
-    public static final class block_state {
-        private block_state() {}
-        public static final int NONE = -1;
-    }
+    // Constants block_state.
+    public static final int BLOCK_STATE_NONE = -1;
 
-    /** Constants item_stack. */
-    public static final class item_stack {
-        private item_stack() {}
-        public static final long EMPTY = 0L;
-    }
+    // Constants item_stack.
+    public static final long ITEM_STACK_EMPTY = 0L;
 
-    /** Constants value_tag. */
-    public static final class value_tag {
-        private value_tag() {}
-        public static final int NONE = 0;
-        public static final int BOOL = 1;
-        public static final int INT = 2;
-        public static final int FLOAT = 3;
-        public static final int VEC3 = 4;
-        public static final int UUID = 5;
-        public static final int KEY = 6;
-        public static final int TEXT = 7;
-    }
+    // Constants value_tag.
+    public static final int VALUE_TAG_NONE = 0;
+    public static final int VALUE_TAG_BOOL = 1;
+    public static final int VALUE_TAG_INT = 2;
+    public static final int VALUE_TAG_FLOAT = 3;
+    public static final int VALUE_TAG_VEC3 = 4;
+    public static final int VALUE_TAG_UUID = 5;
+    public static final int VALUE_TAG_KEY = 6;
+    public static final int VALUE_TAG_TEXT = 7;
 
-    /** Constants owner. */
-    public static final class owner {
-        private owner() {}
-        public static final int GLOBAL = 0;
-        public static final int WORLD = 1;
-        public static final int REGION = 2;
-        public static final int ENTITY = 3;
-        public static final int BACKGROUND = 4;
-        public static final int EXCLUSIVE = 5;
-    }
+    // Constants owner.
+    public static final int OWNER_GLOBAL = 0;
+    public static final int OWNER_WORLD = 1;
+    public static final int OWNER_REGION = 2;
+    public static final int OWNER_ENTITY = 3;
+    public static final int OWNER_BACKGROUND = 4;
+    public static final int OWNER_EXCLUSIVE = 5;
 
-    /** Constants priority. */
-    public static final class priority {
-        private priority() {}
-        public static final int LOWEST = -200;
-        public static final int LOW = -100;
-        public static final int NORMAL = 0;
-        public static final int HIGH = 100;
-        public static final int HIGHEST = 200;
-        public static final int MONITOR = 1000;
-    }
+    // Constants priority.
+    public static final int PRIORITY_LOWEST = -200;
+    public static final int PRIORITY_LOW = -100;
+    public static final int PRIORITY_NORMAL = 0;
+    public static final int PRIORITY_HIGH = 100;
+    public static final int PRIORITY_HIGHEST = 200;
+    public static final int PRIORITY_MONITOR = 1000;
 
-    /** Constants game_mode. */
-    public static final class game_mode {
-        private game_mode() {}
-        public static final int SURVIVAL = 0;
-        public static final int CREATIVE = 1;
-        public static final int ADVENTURE = 2;
-        public static final int SPECTATOR = 3;
-    }
+    // Constants game_mode.
+    public static final int GAME_MODE_SURVIVAL = 0;
+    public static final int GAME_MODE_CREATIVE = 1;
+    public static final int GAME_MODE_ADVENTURE = 2;
+    public static final int GAME_MODE_SPECTATOR = 3;
 
-    /** Constants hand. */
-    public static final class hand {
-        private hand() {}
-        public static final int MAIN = 0;
-        public static final int OFF = 1;
-    }
+    // Constants hand.
+    public static final int HAND_MAIN = 0;
+    public static final int HAND_OFF = 1;
 
-    /** Constants face. */
-    public static final class face {
-        private face() {}
-        public static final int DOWN = 0;
-        public static final int UP = 1;
-        public static final int NORTH = 2;
-        public static final int SOUTH = 3;
-        public static final int WEST = 4;
-        public static final int EAST = 5;
-    }
+    // Constants face.
+    public static final int FACE_DOWN = 0;
+    public static final int FACE_UP = 1;
+    public static final int FACE_NORTH = 2;
+    public static final int FACE_SOUTH = 3;
+    public static final int FACE_WEST = 4;
+    public static final int FACE_EAST = 5;
 
-    /** Constants data_type. */
-    public static final class data_type {
-        private data_type() {}
-        public static final int BYTE = 1;
-        public static final int SHORT = 2;
-        public static final int INT = 3;
-        public static final int LONG = 4;
-        public static final int FLOAT = 5;
-        public static final int DOUBLE = 6;
-        public static final int BYTE_ARRAY = 7;
-        public static final int STRING = 8;
-        public static final int LIST = 9;
-        public static final int COMPOUND = 10;
-        public static final int INT_ARRAY = 11;
-        public static final int LONG_ARRAY = 12;
-    }
+    // Constants data_type.
+    public static final int DATA_TYPE_BYTE = 1;
+    public static final int DATA_TYPE_SHORT = 2;
+    public static final int DATA_TYPE_INT = 3;
+    public static final int DATA_TYPE_LONG = 4;
+    public static final int DATA_TYPE_FLOAT = 5;
+    public static final int DATA_TYPE_DOUBLE = 6;
+    public static final int DATA_TYPE_BYTE_ARRAY = 7;
+    public static final int DATA_TYPE_STRING = 8;
+    public static final int DATA_TYPE_LIST = 9;
+    public static final int DATA_TYPE_COMPOUND = 10;
+    public static final int DATA_TYPE_INT_ARRAY = 11;
+    public static final int DATA_TYPE_LONG_ARRAY = 12;
 
-    /** Constants data_limits. */
-    public static final class data_limits {
-        private data_limits() {}
-        public static final int MAX_VALUE = 65536;
-        public static final int MAX_KEYS = 256;
-        public static final int MAX_KEY = 256;
-    }
+    // Constants data_limits.
+    public static final int DATA_LIMITS_MAX_VALUE = 65536;
+    public static final int DATA_LIMITS_MAX_KEYS = 256;
+    public static final int DATA_LIMITS_MAX_KEY = 256;
 
-    /** Constants limits. */
-    public static final class limits {
-        private limits() {}
-        public static final int MAX_CALL_DEPTH = 8;
-        public static final int MAX_SNBT = 2097152;
-    }
+    // Constants limits.
+    public static final int LIMITS_MAX_CALL_DEPTH = 8;
+    public static final int LIMITS_MAX_SNBT = 2097152;
 
     /** Record Str: layout, size and field offsets. */
     public static final class Str {

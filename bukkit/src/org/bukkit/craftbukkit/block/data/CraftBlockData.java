@@ -11,6 +11,11 @@ public abstract class CraftBlockData implements BlockData {
     @Override
     public abstract BlockData clone();
 
+    /** A field by field copy of this block data ({@code Object.clone}). */
+    protected final Object fieldCopy() throws CloneNotSupportedException {
+        return super.clone();
+    }
+
     /** The block state id (the same ids on both sides: NMS mode checks them at start). */
     protected abstract int stateId();
 

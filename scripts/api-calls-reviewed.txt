@@ -1,0 +1,27 @@
+# Plugin API calls the plugin index flags (scripts/ApiCoverage.java --calls, api-gaps.tsv) that were
+# checked against Paper 26.4 and behave as there, though the class files alone cannot show it.
+# One line per finding: <status>\t<owner.name+descriptor>\t<why>. A line counts only while the
+# finding has this status; a changed layer method is flagged again.
+constant	net/kyori/adventure/chat/SignedMessage.signature()Lnet/kyori/adventure/chat/SignedMessage$Signature;	The server does not check chat signatures: a message is unsigned, which Paper answers with null too.
+constant	net/kyori/adventure/chat/SignedMessage.unsignedContent()Lnet/kyori/adventure/text/Component;	Null unless the content was changed, as on Paper.
+constant	net/kyori/adventure/chat/SignedMessage.salt()J	An unsigned message has no salt (0), as on Paper.
+constant	org/bukkit/enchantments/Enchantment.getStartLevel()I	Paper reads Enchantment.getMinLevel(), which is 1 for every enchantment.
+constant	org/bukkit/entity/Player.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
+constant	org/bukkit/entity/Entity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
+constant	org/bukkit/entity/LivingEntity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
+constant	org/bukkit/Server.getAllowEnd()Z	The server always runs the End; Paper's default setting is true.
+constant	org/bukkit/Server.getAllowNether()Z	The server always runs the Nether; Paper's default setting is true.
+constant	org/bukkit/Server.getUpdateFolder()Ljava/lang/String;	No bukkit.yml: Paper's default update folder.
+constant	org/bukkit/block/Campfire.getSize()I	Paper counts the campfire's item list, always 4 slots.
+constant	org/bukkit/generator/LimitedRegion.getBuffer()I	Paper's buffer is the constant 16 too.
+conditional	org/bukkit/entity/Player$Spigot.respawn()V	Throws only on a server older than players 1.17 (older host).
+conditional	org/bukkit/potion/PotionBrewer.addPotionMix(Lio/papermc/paper/potion/PotionMix;)V	Throws only on a server older than recipes 1.4 (older host).
+conditional	org/bukkit/UnsafeValues.nextEntityId(Lorg/bukkit/World;)I	Throws only on a server older than server 1.5 (older host).
+conditional	io/papermc/paper/connection/PlayerGameConnection.reenterConfiguration()V	Throws only on a server older than network 1.2 (older host).
+conditional	org/bukkit/Server.savePlayers()V	Throws only on a server older than server 1.9 (older host).
+conditional	org/bukkit/entity/Allay.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
+conditional	org/bukkit/entity/Villager.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
+conditional	org/bukkit/entity/HappyGhast.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
+conditional	org/bukkit/entity/LivingEntity.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
+conditional	org/bukkit/entity/Mob.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
+empty	io/papermc/paper/datapack/DatapackManager.refreshPacks()V	The layer reads the pack repository again on every call: nothing to refresh.

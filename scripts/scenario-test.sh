@@ -16,7 +16,9 @@
 # where its scenario names a reference_gap, passes on Soulshale alone, or is unsupported by its
 # plugin on both servers; scenarios with such a marker are re-tested with the newest Paper build
 # and plugin versions, and the run fails once the marker no longer holds there),
-# --pin (renews scripts/plugins.lock.json, see scripts/plugin_lock.py), --older-host <version> (the
+# --flows (the release gate: scenarios.py FLOWS with the pinned jars; exits 1 on a difference, a
+# refused plugin call, a long wait, the watchdog, a crash or a GrimAC flag only on Soulshale unless
+# scripts/flows-known.txt registers it), --pin (renews scripts/plugins.lock.json, see scripts/plugin_lock.py), --older-host <version> (the
 # layer sees a simulated host of that older Minecraft version, scripts/older-host/<version>.txt:
 # its version, fewer registry entries, blocks, items and data components, older ABI minors).
 # Exits 1 when a server of either side does not start or its bots do not join (status broken).
@@ -25,6 +27,9 @@
 source "$(dirname "$0")/env.sh"
 host_server
 : "${LOADBOT_BIN:?set LOADBOT_BIN to the loadbot binary of the Soulshale repository}"
+# The layer's ABI checks (org.openbukkit.jvm.Native.CHECKS) on the test server, its wait guard
+# among them.
+export OPENBUKKIT_JVM_OPTIONS="${OPENBUKKIT_JVM_OPTIONS:-} -Dopenbukkit.abi.checks=true"
 ARGS=()
 BUILD_LAYER=1
 OLDER_HOST=""
@@ -64,6 +69,9 @@ cp -r examples/containers/resources/. "$BUILD/classes/containers/"
 compile_java "$BUILD/classes/clientviews" "$CLASSPATH_LIBS" examples/clientviews/src
 cp -r examples/clientviews/resources/. "$BUILD/classes/clientviews/"
 "$JAR" --create --file "$BUILD/local-plugins/clientviews.jar" -C "$BUILD/classes/clientviews" .
+compile_java "$BUILD/classes/connectpacks" "$CLASSPATH_LIBS" examples/connectpacks/src
+cp -r examples/connectpacks/resources/. "$BUILD/classes/connectpacks/"
+"$JAR" --create --file "$BUILD/local-plugins/connectpacks.jar" -C "$BUILD/classes/connectpacks" .
 compile_java "$BUILD/classes/serverapi" "$CLASSPATH_LIBS" examples/serverapi/src
 cp -r examples/serverapi/resources/. "$BUILD/classes/serverapi/"
 "$JAR" --create --file "$BUILD/local-plugins/serverapi.jar" -C "$BUILD/classes/serverapi" .
@@ -75,6 +83,10 @@ compile_java "$BUILD/classes/internals" "$CLASSPATH_LIBS:$CLASSPATH_MC:$BUILD/cl
 rm -r "$BUILD/classes/internals/org/bukkit"
 cp -r examples/internals/resources/. "$BUILD/classes/internals/"
 "$JAR" --create --file "$BUILD/local-plugins/internals.jar" -C "$BUILD/classes/internals" .
+fetch_compat voicechat
+compile_java "$BUILD/classes/voicemute" "$CLASSPATH_LIBS:$CLASSPATH_COMPAT:$BUILD/classes/jvm" examples/voicemute/src
+cp -r examples/voicemute/resources/. "$BUILD/classes/voicemute/"
+"$JAR" --create --file "$BUILD/local-plugins/voicemute.jar" -C "$BUILD/classes/voicemute" .
 fetch_paper_jar
 CATALOGUE="$BUILD/plugin-test/catalogue.json"
 exec python3 "$ROOT/scripts/scenario_test.py" --server "$SERVER" \

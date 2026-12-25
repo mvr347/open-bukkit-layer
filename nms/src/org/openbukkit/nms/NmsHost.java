@@ -11,7 +11,7 @@ import java.util.UUID;
  */
 public interface NmsHost {
     /** Log levels of {@link #log}. */
-    int INFO = 0, WARN = 1, ERROR = 2;
+    int INFO = 0, WARN = 1, ERROR = 2, DEBUG = 3;
 
     void log(int level, String message);
 
@@ -39,6 +39,29 @@ public interface NmsHost {
     default boolean packetTap(boolean on) {
         return false;
     }
+
+    /** {@link #httpWrite}: written. */
+    int HTTP_OK = 0;
+    /** {@link #httpWrite}: the connection's buffer is full; an event tells when it has room. */
+    int HTTP_FULL = 1;
+    /** {@link #httpWrite}: the connection is closed. */
+    int HTTP_CLOSED = 2;
+
+    /**
+     * Starts or stops passing HTTP requests of the game port to {@link HttpChannel} (plugin
+     * interface {@code soulshale.network} 1.5); false when the server cannot.
+     */
+    default boolean httpTap(boolean on) {
+        return false;
+    }
+
+    /** Writes bytes to an HTTP connection a plugin took: {@link #HTTP_OK} or another result. */
+    default int httpWrite(long connection, byte[] data) {
+        return HTTP_CLOSED;
+    }
+
+    /** Closes an HTTP connection a plugin took once what was written is sent. */
+    default void httpClose(long connection) {}
 
     /**
      * Whether the server talks to a connection in any state ({@link #sendConnection} and the
@@ -78,6 +101,9 @@ public interface NmsHost {
 
     /** Lets a connection held by {@link #holdConfiguration} finish its configuration. */
     default void releaseConfiguration(long connection) {}
+
+    /** The mods the client of a connection says it has. */
+    io.papermc.paper.mods.ModList connectionMods(long connection);
 
     /**
      * Whether a connection is still open; true when the server cannot tell. Must not be asked
@@ -124,12 +150,69 @@ public interface NmsHost {
     /** Disconnects a player with a reason (JSON text). */
     void kick(UUID player, String reasonJson);
 
+    /** {@link #placeFake}: the server cannot place players of plugins. */
+    int FAKE_UNSUPPORTED = -1;
+
+    /**
+     * Places a player a plugin made itself, without a client (Paper's {@code placeNewPlayer} with
+     * the plugin's connection; {@code soulshale.fakeplayers}): online and in its world when this
+     * returns. Its saved data wins over the position, as on joining.
+     *
+     * @return 0 when placed, else the status ({@link #FAKE_UNSUPPORTED} without the interface)
+     */
+    default int placeFake(
+            UUID id,
+            String name,
+            String properties,
+            String dimension,
+            double x,
+            double y,
+            double z,
+            float yaw,
+            float pitch,
+            int viewDistance) {
+        return FAKE_UNSUPPORTED;
+    }
+
+    /** Lets a player {@link #placeFake} placed quit at once; false when it is none. */
+    default boolean removeFake(UUID id) {
+        return false;
+    }
+
+    /**
+     * The oldest packet body the server kept for a player {@link #placeFake} placed: the motion of
+     * its own entity, which Paper sends to the plugin's connection; null when none is left.
+     */
+    default byte[] takeFakePacket(UUID id) {
+        return null;
+    }
+
+    /** A player's motion on the server ({@code getDeltaMovement}); null when it is not online. */
+    default net.minecraft.world.phys.Vec3 velocity(UUID player) {
+        return null;
+    }
+
+    /** Runs {@code task} on the server thread as soon as the server is between ticks. */
+    default void betweenTicks(Runnable task) {}
+
+    /**
+     * Feeds a serverbound play body into a player's connection as its client's, checked like
+     * one; false when it cannot.
+     */
+    default boolean receivePacket(UUID player, byte[] body) {
+        return false;
+    }
+
     /** A world of Soulshale: its dimension key and its type in the {@code dimension_type} registry. */
     record World(String dimension, String type) {}
 
     List<World> worlds();
 
-    /** What a player mirror shows of a player; {@code viewDistance}: the view distance its client asks for. */
+    /**
+     * What a player mirror shows of a player; {@code viewDistance}: the view distance its client
+     * asks for; {@code client}: what its client last reported (skin parts, main hand);
+     * {@code invisible} and {@code glowingTag}: its shared invisible flag and glowing tag.
+     */
     record Player(
             UUID uuid,
             String name,
@@ -144,12 +227,22 @@ public interface NmsHost {
             int ping,
             String skinValue,
             String skinSignature,
-            int viewDistance) {}
+            int viewDistance,
+            net.minecraft.server.level.ClientInformation client,
+            boolean invisible,
+            boolean glowingTag) {}
 
     /** An online player; null when offline. */
     Player player(UUID uuid);
 
     List<UUID> onlinePlayers();
+
+    /**
+     * Whether a player plays. Unlike {@link #player}, which reads the player's entity, it never
+     * waits for a world: the network loop must not, a world's owner waits for the loop when it
+     * registers a player's channel.
+     */
+    boolean online(UUID uuid);
 
     /** A block state id at a position; {@code -1} when the chunk is not loaded. */
     int blockState(String dimension, int x, int y, int z);
@@ -233,6 +326,15 @@ public interface NmsHost {
         return null;
     }
 
+    /**
+     * A stamp of each of a player's first {@code count} stacks: the inventory (0 to 40), the
+     * cursor, the crafting grid (4), the ender chest (27). Equal stamps are equal stacks, 0 is a
+     * stack to read again; null when the server tells none.
+     */
+    default long[] itemStamps(java.util.UUID player, int count) {
+        return null;
+    }
+
     /** Puts an item (SNBT, {@code {}} for none) into a slot of a player; false when it cannot now. */
     default boolean setItem(java.util.UUID player, String slot, String snbt) {
         return false;
@@ -254,20 +356,31 @@ public interface NmsHost {
 
     /**
      * A plugin opened a menu of its own for a player (the shadow server runs it): the server's
-     * own open menu of the player closes.
+     * own open menu of the player closes. {@code shown}: the client was told to show it.
      */
-    default void menuOpened(java.util.UUID player) {}
+    default void menuOpened(java.util.UUID player, boolean shown) {}
 
     /**
      * A player clicks in a plugin's menu ({@code ContainerInput} ordinal as {@code input}):
-     * Bukkit's click event; false when a listener cancelled it.
+     * Bukkit's click event; false when a listener cancelled it. {@code endsDrag}: the click only
+     * ends a drag the client did not finish.
      */
-    default boolean menuClick(Object player, Object menu, int slot, int button, int input) {
+    default boolean menuClick(Object player, Object menu, int slot, int button, int input, boolean endsDrag) {
         return true;
     }
 
-    /** A player's plugin menu closes (Bukkit's close event). */
-    default void menuClose(Object player, Object menu) {}
+    /**
+     * A player drags the cursor's stack over several slots of a plugin's menu: Bukkit's drag event
+     * with the slots' stacks after it ({@code results}) and what is left ({@code rest}, both Mojang's
+     * stacks). The stack to leave on the cursor ({@code rest} itself when no listener changed it);
+     * null when a listener cancelled the drag.
+     */
+    default <T> T menuDrag(Object player, Object menu, boolean single, java.util.Map<Integer, T> results, T rest) {
+        return rest;
+    }
+
+    /** A player's plugin menu closes (Bukkit's close event) for a {@code InventoryCloseEvent.Reason}. */
+    default void menuClose(Object player, Object menu, String reason) {}
 
     /** The Bukkit view ({@code InventoryView}) of a menu that has no own. */
     default Object bukkitView(Object menu) {
@@ -371,14 +484,20 @@ public interface NmsHost {
 
     /**
      * Spawns an entity in a world as {@code /summon} does (type, position, SNBT data without
-     * id, position or UUID); null when it failed.
+     * id, position or UUID); null when it failed. A spawn the server queues (in a callback that
+     * may not add entities now) answers network id 0 and the asked position; {@code Nms.numbered}
+     * gives the id once it is added.
      */
     default Entity spawnEntity(String dimension, String type, double x, double y, double z, String snbt) {
         return null;
     }
 
-    /** Puts an entity on a vehicle; false when it cannot ride it. */
-    default boolean mount(UUID rider, UUID vehicle) {
+    /**
+     * Puts an entity on a vehicle {@link #spawnEntity} just made for a plugin that seated it first
+     * ({@code startRiding} before {@code addNewEntity}): the mount events fire now, as Paper fires
+     * them while the plugin seats it; false when one is cancelled or it cannot ride it.
+     */
+    default boolean mount(UUID rider, Entity vehicle) {
         return false;
     }
 
@@ -391,6 +510,40 @@ public interface NmsHost {
      * of its class) is the entity's object wherever the layer hands it out.
      */
     default void adopted(Object entity) {}
+
+    /**
+     * A plugin set the invisible flag of a mirror in Mojang's way ({@code Entity.setInvisible}):
+     * Soulshale's entity gets the flag, as Paper's entity would (sit plugins hide a lying player).
+     */
+    default void setInvisible(Object entity, boolean invisible) {}
+
+    /** A plugin set the glowing tag of a mirror in Mojang's way ({@code Entity.setGlowingTag}). */
+    default void setGlowingTag(Object entity, boolean glowing) {}
+
+    /** A plugin set the flying (or walking) speed of a player's mirror in Mojang's way: the player has it. */
+    default void setSpeed(UUID player, boolean flying, float speed) {}
+
+    /**
+     * {@code ServerPlayer.setGameMode(mode)} (its id) of a player's mirror, with the event as on
+     * Paper; whether the player has another mode than before.
+     */
+    default boolean setGameMode(UUID player, int mode) {
+        return false;
+    }
+
+    /** The Bukkit player says the message in chat, from any thread. */
+    default void say(Object player, String message) {}
+
+    /**
+     * {@link #placeFake} answered for a player its world places at its next phase boundary (a call in an
+     * event in the middle of the world's step): its Bukkit player answers from this data until it
+     * joins.
+     */
+    default void placing(
+            UUID id, String name, String dimension, double x, double y, double z, float yaw, float pitch) {}
+
+    /** A player {@link #placing} named never joined: its Bukkit player goes. */
+    default void placingFailed(UUID id) {}
 
     /** Moves a player (a plugin teleported its mirror); the server tells the client. */
     default void teleport(UUID player, String dimension, double x, double y, double z, float yaw, float pitch) {}
@@ -468,6 +621,11 @@ public interface NmsHost {
         return null;
     }
 
+    /** Whether this thread may wait for a world's owner; a network thread may not. */
+    default boolean mayWaitForWorld() {
+        return true;
+    }
+
     /** Reads one view on the owner so its parts come from the same world state. */
     default <T> T readWorld(String dimension, java.util.function.Supplier<T> read) {
         return read.get();
@@ -488,6 +646,16 @@ public interface NmsHost {
      * null for a section of one state).
      */
     record ChunkBlocks(int[][] palettes, short[][] indices) {}
+
+    /** Whole sections of Soulshale's chunks for writable chunk views; null on a server without them. */
+    default ChunkHost chunks() {
+        return null;
+    }
+
+    /** The data, place and riding of Soulshale's entities for their mirrors; null on a server without it. */
+    default EntityHost entityData() {
+        return null;
+    }
 
     /** Whether a chunk is loaded ({@code ServerChunkCache.hasChunk}, Paper's {@code isChunkLoaded}); from any thread. */
     default boolean chunkLoaded(String dimension, int chunkX, int chunkZ) {
@@ -526,4 +694,10 @@ public interface NmsHost {
     default boolean addRecipe(Object holder) {
         return false;
     }
+
+    /**
+     * A command (a {@code LiteralCommandNode} of Mojang's source) a plugin adds to Mojang's command
+     * tree ({@code Commands.upstreamDispatcher}, Paper).
+     */
+    default void registerCommand(Object node) {}
 }

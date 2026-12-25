@@ -43,9 +43,9 @@ public interface VPlayerGaps extends Player {
                     effect.getType().getKey().toString(),
                     effect.getAmplifier(),
                     effect.getDuration(),
-                    (effect.isAmbient() ? org.openbukkit.abi.SoulEntities.effect_flag.AMBIENT : 0)
-                            | (effect.hasParticles() ? 0 : org.openbukkit.abi.SoulEntities.effect_flag.HIDE_PARTICLES)
-                            | (effect.hasIcon() ? 0 : org.openbukkit.abi.SoulEntities.effect_flag.HIDE_ICON));
+                    (effect.isAmbient() ? org.openbukkit.abi.SoulEntities.EFFECT_FLAG_AMBIENT : 0)
+                            | (effect.hasParticles() ? 0 : org.openbukkit.abi.SoulEntities.EFFECT_FLAG_HIDE_PARTICLES)
+                            | (effect.hasIcon() ? 0 : org.openbukkit.abi.SoulEntities.EFFECT_FLAG_HIDE_ICON));
             return;
         }
         // Shown as newly added: the client blends its visuals in (8).
@@ -147,13 +147,13 @@ public interface VPlayerGaps extends Player {
             var s = org.openbukkit.jvm.Native.scratch();
             int status = org.openbukkit.abi.SoulClient.request_cookie(
                     org.openbukkit.jvm.Native.plugin, s.uuid(getUniqueId()), s.str(key.toString()));
-            if (status != org.openbukkit.abi.SoulCore.status.OK) {
+            if (status != org.openbukkit.abi.SoulCore.STATUS_OK) {
                 Cookies.PENDING
                         .getOrDefault(getUniqueId(), Map.of())
                         .getOrDefault(key.toString(), new ConcurrentLinkedQueue<>())
                         .remove(future);
                 future.completeExceptionally(new IllegalStateException(
-                        status == org.openbukkit.abi.SoulCore.status.NOT_FOUND
+                        status == org.openbukkit.abi.SoulCore.STATUS_NOT_FOUND
                                 ? "Player is not online"
                                 : org.openbukkit.jvm.Native.lastError()));
             }
@@ -198,8 +198,8 @@ public interface VPlayerGaps extends Player {
                 return;
             }
             ServerPackets.listen(
-                    org.openbukkit.abi.SoulNetwork.packet_state.PLAY,
-                    org.openbukkit.abi.SoulNetwork.packet_direction.SERVERBOUND,
+                    org.openbukkit.abi.SoulNetwork.PACKET_STATE_PLAY,
+                    org.openbukkit.abi.SoulNetwork.PACKET_DIRECTION_SERVERBOUND,
                     "minecraft:cookie_response",
                     Cookies::answer);
         }
@@ -216,15 +216,15 @@ public interface VPlayerGaps extends Player {
                 spec.set(
                         java.lang.foreign.ValueLayout.JAVA_INT,
                         org.openbukkit.abi.SoulEvents.SubscribeSpec.kind,
-                        org.openbukkit.abi.SoulEvents.event.COOKIE_RESPONSE);
+                        org.openbukkit.abi.SoulEvents.EVENT_COOKIE_RESPONSE);
                 spec.set(
                         java.lang.foreign.ValueLayout.JAVA_INT,
                         org.openbukkit.abi.SoulEvents.SubscribeSpec.priority,
-                        org.openbukkit.abi.SoulCore.priority.LOWEST);
+                        org.openbukkit.abi.SoulCore.PRIORITY_LOWEST);
                 spec.set(
                         java.lang.foreign.ValueLayout.JAVA_INT,
                         org.openbukkit.abi.SoulEvents.SubscribeSpec.flags,
-                        org.openbukkit.abi.SoulEvents.subscribe_flag.CONCURRENT);
+                        org.openbukkit.abi.SoulEvents.SUBSCRIBE_FLAG_CONCURRENT);
                 spec.set(
                         java.lang.foreign.ValueLayout.ADDRESS, org.openbukkit.abi.SoulEvents.SubscribeSpec.run, upcall);
                 spec.set(
@@ -267,10 +267,10 @@ public interface VPlayerGaps extends Player {
                 }
             } catch (Throwable t) {
                 org.openbukkit.jvm.Native.log(
-                        org.openbukkit.abi.SoulCore.log_level.ERROR,
+                        org.openbukkit.abi.SoulCore.LOG_LEVEL_ERROR,
                         "Cookie answer dispatch failed: " + org.openbukkit.jvm.Native.trace(t));
             }
-            return org.openbukkit.abi.SoulCore.status.OK;
+            return org.openbukkit.abi.SoulCore.STATUS_OK;
         }
 
         /** {@code cookie_response}: the key, then the payload when the client has one. */
@@ -321,6 +321,7 @@ public interface VPlayerGaps extends Player {
 
     @Override
     default void setExpCooldown(int ticks) {
+        PaperRefusals.syncEvent("PlayerExpCooldownChangeEvent");
         ticks = ApiEvents.expCooldown(this, ticks);
         VEntityTraits.set(this, VEntityTraits.PLAYER_EXP_COOLDOWN, ticks, "Player.setExpCooldown");
     }
@@ -365,9 +366,10 @@ public interface VPlayerGaps extends Player {
         return v < 0 ? net.kyori.adventure.util.TriState.NOT_SET : net.kyori.adventure.util.TriState.byBoolean(v != 0);
     }
 
+    /** As Paper: -1 drops the player's own view distance, its world's applies again. */
     @Override
     default void setViewDistance(int viewDistance) {
-        if (viewDistance < 2 || viewDistance > 32) {
+        if (viewDistance != -1 && (viewDistance < 2 || viewDistance > 32)) {
             throw new IllegalArgumentException("View distance " + viewDistance + " is out of range of [2, 32]");
         }
         VEntityTraits.need("Player.setViewDistance");
@@ -380,16 +382,17 @@ public interface VPlayerGaps extends Player {
      */
     @Override
     default void setSendViewDistance(int viewDistance) {
-        if (viewDistance < 2 || viewDistance > 32) {
+        if (viewDistance != -1 && (viewDistance < 2 || viewDistance > 32)) {
             throw new IllegalArgumentException("Send view distance " + viewDistance + " is out of range of [2, 32]");
         }
         VEntityTraits.need("Player.setSendViewDistance");
         ((VPlayer) this).set(VEntityTraits.PLAYER_VIEW_DISTANCE, viewDistance);
     }
 
+    /** As Paper: -1 drops the player's own simulation distance, its world's applies again. */
     @Override
     default void setSimulationDistance(int simulationDistance) {
-        if (simulationDistance < 2 || simulationDistance > 32) {
+        if (simulationDistance != -1 && (simulationDistance < 2 || simulationDistance > 32)) {
             throw new IllegalArgumentException(
                     "Simulation distance " + simulationDistance + " is out of range of [2, 32]");
         }
@@ -408,7 +411,13 @@ public interface VPlayerGaps extends Player {
         if (block == null) throw new IllegalArgumentException("Block cannot be null");
         if (this instanceof VPlayer player && !player.isValid()) return false;
         if (block.getWorld() != getWorld()) throw new IllegalArgumentException("Cannot break blocks across worlds");
-        if (!Ctx.mine()) return false;
+        PaperRefusals.syncEvent("BlockBreakEvent");
+        if (block.getType().isAir()) {
+            // Paper asks the break event for air too, which then breaks nothing.
+            if (this instanceof org.bukkit.entity.Player p)
+                Layer.server.pluginManager.fire(new org.bukkit.event.block.BlockBreakEvent(block, p));
+            return false;
+        }
         return NativeBatch.breakBlock(
                 (VWorld) block.getWorld(), block.getX(), block.getY(), block.getZ(), getUniqueId());
     }
@@ -432,6 +441,7 @@ public interface VPlayerGaps extends Player {
     /** Paper's: a rocket of the item (an empty one: a plain rocket) boosts the player as when it is used while gliding. */
     @Override
     default org.bukkit.entity.Firework fireworkBoost(org.bukkit.inventory.ItemStack fireworkItemStack) {
+        PaperRefusals.ENTITY_ADD.check();
         Objects.requireNonNull(fireworkItemStack, "fireworkItemStack must not be null");
         VEntityTraits.need("HumanEntity.fireworkBoost");
         Map<String, Object> nbt = new java.util.LinkedHashMap<>();
@@ -468,11 +478,13 @@ public interface VPlayerGaps extends Player {
     }
 
     private void setShoulder(int side, org.bukkit.entity.Entity entity, String what) {
+        if (entity != null) PaperRefusals.syncEvent("EntityRemoveEvent");
         VEntityTraits.act(
                 this, VEntityTraits.SET_SHOULDER, side, entity == null ? null : entity.getUniqueId(), null, what);
     }
 
     private org.bukkit.entity.Entity release(int side, String what) {
+        PaperRefusals.ENTITY_ADD.check();
         UUID id = VEntityTraits.actUuid(this, VEntityTraits.RELEASE_SHOULDER, side, null, null, what);
         return id == null ? null : VEntityKinds.entity(id);
     }

@@ -42,7 +42,7 @@ public abstract class OpenBukkitArguments extends VanillaArguments {
     /** An item as Vanilla's {@code item_stack} argument reads it: {@code id[component=value,!component,...]}. */
     @Override
     public ArgumentType<ItemStack> itemStack() {
-        return sent(org.openbukkit.abi.SoulCommands.arg.ITEM_STACK, false, new ArgumentType<>() {
+        return sent(org.openbukkit.abi.SoulCommands.ARG_ITEM_STACK, false, new ArgumentType<>() {
             @Override
             public ItemStack parse(StringReader reader) throws CommandSyntaxException {
                 return readItem(reader);
@@ -155,7 +155,7 @@ public abstract class OpenBukkitArguments extends VanillaArguments {
     /** A block state with optional block entity data, as Vanilla's {@code block_state} argument reads it. */
     @Override
     public ArgumentType<BlockState> blockState() {
-        return sent(org.openbukkit.abi.SoulCommands.arg.BLOCK_STATE, false, new ArgumentType<>() {
+        return sent(org.openbukkit.abi.SoulCommands.ARG_BLOCK_STATE, false, new ArgumentType<>() {
             @Override
             public BlockState parse(StringReader reader) throws CommandSyntaxException {
                 int start = reader.getCursor();
@@ -323,7 +323,7 @@ public abstract class OpenBukkitArguments extends VanillaArguments {
     /** A chat message (the rest of the line); clients send no signature for plugin commands, so it is a system message. */
     @Override
     public ArgumentType<SignedMessageResolver> signedMessage() {
-        return sent(org.openbukkit.abi.SoulCommands.arg.GREEDY_STRING, false, new ArgumentType<>() {
+        return sent(org.openbukkit.abi.SoulCommands.ARG_GREEDY_STRING, false, new ArgumentType<>() {
             @Override
             public SignedMessageResolver parse(StringReader reader) {
                 String text = reader.getRemaining();

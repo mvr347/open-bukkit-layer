@@ -53,7 +53,6 @@ public final class VRaid implements Raid {
     static List<Raid> list(VWorld world) {
         List<Raid> out = new ArrayList<>();
         if (!SoulRaids.available()) throw new UnsupportedOperationException("World.getRaids");
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> list(world));
         int status = Native.forEach(
                 sink -> SoulRaids.list(Ctx.current(), Api.world(world.id()), sink),
                 rec -> out.add(new VRaid(world, rec.get(JAVA_INT, SoulRaids.RaidInfo.id), info(rec))));
@@ -90,7 +89,7 @@ public final class VRaid implements Raid {
             double dy = r.info.y - at.getBlockY();
             double dz = r.info.z - at.getBlockZ();
             double d = dx * dx + dy * dy + dz * dz;
-            if (r.info.status != SoulRaids.raid_status.STOPPED && d < best) {
+            if (r.info.status != SoulRaids.RAID_STATUS_STOPPED && d < best) {
                 best = d;
                 found = raid;
             }
@@ -121,7 +120,6 @@ public final class VRaid implements Raid {
     }
 
     private Info current() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, this::current);
         Info[] found = new Info[1];
         int status = Native.forEach(sink -> SoulRaids.list(Ctx.current(), Api.world(world.id()), sink), rec -> {
             if (rec.get(JAVA_INT, SoulRaids.RaidInfo.id) == id) {
@@ -167,9 +165,9 @@ public final class VRaid implements Raid {
         Info current = current();
         if (current == null) return RaidStatus.STOPPED;
         return switch (current.status) {
-            case SoulRaids.raid_status.VICTORY -> RaidStatus.VICTORY;
-            case SoulRaids.raid_status.LOSS -> RaidStatus.LOSS;
-            case SoulRaids.raid_status.STOPPED -> RaidStatus.STOPPED;
+            case SoulRaids.RAID_STATUS_VICTORY -> RaidStatus.VICTORY;
+            case SoulRaids.RAID_STATUS_LOSS -> RaidStatus.LOSS;
+            case SoulRaids.RAID_STATUS_STOPPED -> RaidStatus.STOPPED;
             default -> RaidStatus.ONGOING;
         };
     }

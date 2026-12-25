@@ -53,11 +53,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     }
 
     private MemorySegment pos(Native.Scratch s) {
-        MemorySegment pos = s.alloc(SoulCore.BlockPos.SIZE);
-        pos.set(JAVA_INT, SoulCore.BlockPos.x, x);
-        pos.set(JAVA_INT, SoulCore.BlockPos.y, y);
-        pos.set(JAVA_INT, SoulCore.BlockPos.z, z);
-        return pos;
+        return s.pos(x, y, z);
     }
 
     public int stateId() {
@@ -97,26 +93,30 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     }
 
     private void set(int state, boolean applyPhysics, String what) {
-        if (applyPhysics && !NativeAccess.preparePhysics(world, x, z)) {
-            throw new IllegalStateException(what + ": neighbouring chunk unavailable");
-        }
         // CraftBukkit removes the old block entity first: no contents, experience, record or book drop.
-        int mode = (applyPhysics ? SoulBlocks.set_mode.UPDATE : SoulBlocks.set_mode.NO_PHYSICS)
-                | NativeProps.skipBlockEntityDrops();
-        java.util.function.IntSupplier call = () -> {
-            var s = Native.scratch();
-            return SoulBlocks.set(Ctx.current(), Api.world(world.id), pos(s), state, mode, s.alloc(4));
-        };
-        int status = call.getAsInt();
+        set(state, applyPhysics, NativeProps.skipBlockEntityDrops(), what);
+    }
+
+    /** As the world's own {@code setType} and {@code setBlockData}: what the old block holds drops. */
+    void setDropping(int state, String what) {
+        set(state, true, 0, what);
+    }
+
+    private void set(int state, boolean applyPhysics, int drops, String what) {
+        if (applyPhysics) PaperRefusals.blockPlace(state, this::stateId);
+        int load = applyPhysics ? NativeAccess.preparePhysics(world, x, z) : 0;
+        int mode = (applyPhysics ? SoulBlocks.SET_MODE_UPDATE : SoulBlocks.SET_MODE_NO_PHYSICS) | drops | load;
+        int status = setOnce(state, mode);
         // Paper loads the chunk of a block a plugin sets (VoxelBench's chunk ticking test).
-        if (status == SoulCore.status.NOT_LOADED && NativeAccess.loadChunk(world.id, x >> 4, z >> 4)) {
-            status = call.getAsInt();
-        }
-        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-            Layer.server.scheduler.onWorld(world.id, () -> set(state, applyPhysics, what));
-            return;
+        if (status == SoulCore.STATUS_NOT_LOADED && NativeAccess.loadChunk(world.id, x >> 4, z >> 4)) {
+            status = setOnce(state, mode);
         }
         Ctx.check(status, what);
+    }
+
+    private int setOnce(int state, int mode) {
+        var s = Native.scratch();
+        return SoulBlocks.set(Ctx.current(), Api.world(world.id), pos(s), state, mode, s.alloc(4));
     }
 
     @Override
@@ -126,8 +126,13 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     @Override
     public org.bukkit.block.BlockState getState(boolean useSnapshot) {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> getState(useSnapshot));
         int id = stateId();
+        if (Ctx.offMain()
+                && Materials.of(id).asBlockType() instanceof org.openbukkit.registry.VBlockType t
+                && t.hasBlockEntity()) {
+            // as Paper: Vanilla's Level.getBlockEntity gives nothing off the main thread
+            throw new IllegalStateException("Block entity is null, asynchronous access? " + this);
+        }
         var state = VBlockState.create(world, x, y, z, id, fixedState < 0);
         if (!useSnapshot && state instanceof VTileState tile) tile.bind();
         return state;
@@ -144,19 +149,21 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
         return m == Material.WATER || m == Material.LAVA;
     }
 
-    /** {@code getDestroyProgress}: the share of the block the player breaks per tick with what it holds. */
+    /**
+     * {@code getDestroyProgress}: the share of the block the player breaks per tick with what it
+     * holds. The server answers for a player of the block's world; any other player, and a block
+     * an event shows with a state of its own, from the player's values.
+     */
     @Override
     public float getBreakSpeed(org.bukkit.entity.Player player) {
-        VEntityKinds.notNull(player, "Player");
+        VEntityKinds.notNull(player, "player");
+        if (fixedState >= 0) return BlockFacts.breakSpeed(player, fixedState);
+        NativeAccess.requireChunk(world, x >> 4, z >> 4);
         var s = Native.scratch();
-        MemorySegment pos = s.alloc(SoulCore.BlockPos.SIZE);
-        pos.set(JAVA_INT, SoulCore.BlockPos.x, x);
-        pos.set(JAVA_INT, SoulCore.BlockPos.y, y);
-        pos.set(JAVA_INT, SoulCore.BlockPos.z, z);
         MemorySegment out = s.alloc(4);
-        Ctx.check(
-                SoulBlocks.destroy_progress(Ctx.current(), Api.world(world.id), pos, s.uuid(player.getUniqueId()), out),
-                "Block.getBreakSpeed");
+        int status = SoulBlocks.destroy_progress(
+                Ctx.current(), Api.world(world.id), pos(s), s.uuid(player.getUniqueId()), out);
+        if (!Ctx.found(status, "Block.getBreakSpeed")) return BlockFacts.breakSpeed(player, stateId());
         return out.get(JAVA_FLOAT, 0);
     }
 
@@ -165,93 +172,10 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
         return VBlockSources.blockCall(world, x, y, z, SoulBlocks::is_suffocating, "Block.isSuffocating");
     }
 
-    /**
-     * {@code Level.getBiome}: the stored biome of the nearest quarter-block corner after Vanilla's
-     * seeded jitter ({@code BiomeManager}'s zoom), as blocks see it (grass colour, rain).
-     */
+    /** {@code Level.getBiome}: the stored biome of the block (biomes are kept per block since 26.4). */
     @Override
     public org.bukkit.block.Biome getComputedBiome() {
-        long seed = zoomSeed(world.getSeed());
-        int bx = x - 2;
-        int by = y - 2;
-        int bz = z - 2;
-        int qx = bx >> 2;
-        int qy = by >> 2;
-        int qz = bz >> 2;
-        double fx = (bx & 3) / 4.0;
-        double fy = (by & 3) / 4.0;
-        double fz = (bz & 3) / 4.0;
-        int best = 0;
-        double nearest = Double.POSITIVE_INFINITY;
-        for (int corner = 0; corner < 8; corner++) {
-            boolean lx = (corner & 4) == 0;
-            boolean ly = (corner & 2) == 0;
-            boolean lz = (corner & 1) == 0;
-            double d = fiddledDistance(
-                    seed,
-                    lx ? qx : qx + 1,
-                    ly ? qy : qy + 1,
-                    lz ? qz : qz + 1,
-                    lx ? fx : fx - 1,
-                    ly ? fy : fy - 1,
-                    lz ? fz : fz - 1);
-            if (nearest > d) {
-                best = corner;
-                nearest = d;
-            }
-        }
-        int cx = (best & 4) == 0 ? qx : qx + 1;
-        int cy = (best & 2) == 0 ? qy : qy + 1;
-        int cz = (best & 1) == 0 ? qz : qz + 1;
-        int minY = world.getMinHeight();
-        int qyClamped = Math.clamp(cy, minY >> 2, (world.getMaxHeight() - 1) >> 2);
-        String key = NativeAccess.biome(world, cx << 2, qyClamped << 2, cz << 2);
-        org.bukkit.NamespacedKey k = key == null ? null : org.bukkit.NamespacedKey.fromString(key);
-        org.bukkit.block.Biome b = k == null ? null : org.bukkit.Registry.BIOME.get(k);
-        return b != null ? b : org.bukkit.block.Biome.PLAINS;
-    }
-
-    /** {@code BiomeManager.obfuscateSeed}: the first 8 bytes (little-endian) of SHA-256 of the seed's little-endian bytes. */
-    private static long zoomSeed(long seed) {
-        try {
-            byte[] in = java.nio.ByteBuffer.allocate(8)
-                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                    .putLong(seed)
-                    .array();
-            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(in);
-            return java.nio.ByteBuffer.wrap(hash, 0, 8)
-                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                    .getLong();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    /** {@code LinearCongruentialGenerator.next}. */
-    private static long lcg(long a, long b) {
-        return a * (a * 6364136223846793005L + 1442695040888963407L) + b;
-    }
-
-    /** {@code BiomeManager.getFiddledDistance}. */
-    private static double fiddledDistance(long seed, int x, int y, int z, double fx, double fy, double fz) {
-        long l = lcg(seed, x);
-        l = lcg(l, y);
-        l = lcg(l, z);
-        l = lcg(l, x);
-        l = lcg(l, y);
-        l = lcg(l, z);
-        double dx = fiddle(l);
-        l = lcg(l, seed);
-        double dy = fiddle(l);
-        l = lcg(l, seed);
-        double dz = fiddle(l);
-        return (fz + dz) * (fz + dz) + (fy + dy) * (fy + dy) + (fx + dx) * (fx + dx);
-    }
-
-    /** {@code BiomeManager.getFiddle}. */
-    private static double fiddle(long l) {
-        double d = Math.floorMod(l >> 24, 1024) / 1024.0;
-        return (d - 0.5) * 0.9;
+        return getBiome();
     }
 
     @Override
@@ -344,9 +268,6 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     /** {@code {sky, block}} light here. */
     private int[] light() {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, this::light);
-        }
         NativeAccess.requireChunk(world, x >> 4, z >> 4);
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulBlocks.Light.SIZE);
@@ -405,7 +326,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     @Override
     public boolean isReplaceable() {
         int[] info = NativeAccess.blockType(getType().getKey().toString());
-        return info != null && (info[3] & SoulData.block_type_flag.REPLACEABLE) != 0;
+        return info != null && (info[3] & SoulData.BLOCK_TYPE_FLAG_REPLACEABLE) != 0;
     }
 
     @Override
@@ -484,7 +405,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     /** Destroys the block as Vanilla does (flags from {@code SoulBlocks.destroy_flag}); whether it changed. */
     private boolean destroy(ItemStack tool, int flags) {
-        long handle = tool == null || tool.isEmpty() ? SoulCore.item_stack.EMPTY : Api.stack(VItemStack.snbt(tool));
+        long handle = tool == null || tool.isEmpty() ? SoulCore.ITEM_STACK_EMPTY : Api.stack(VItemStack.snbt(tool));
         try {
             var s = Native.scratch();
             MemorySegment out = s.alloc(4);
@@ -526,9 +447,9 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     @Override
     public boolean breakNaturally(ItemStack tool, boolean triggerEffect, boolean dropExperience, boolean forceEffect) {
         boolean drops = tool == null || BlockFacts.preferredTool(tool, stateId());
-        int flags = (drops ? SoulBlocks.destroy_flag.DROP_ITEMS : 0)
-                | (dropExperience ? SoulBlocks.destroy_flag.DROP_XP : 0)
-                | (triggerEffect && (drops || forceEffect) ? SoulBlocks.destroy_flag.EFFECTS : 0);
+        int flags = (drops ? SoulBlocks.DESTROY_FLAG_DROP_ITEMS : 0)
+                | (dropExperience ? SoulBlocks.DESTROY_FLAG_DROP_XP : 0)
+                | (triggerEffect && (drops || forceEffect) ? SoulBlocks.DESTROY_FLAG_EFFECTS : 0);
         return destroy(tool, flags) && drops;
     }
 
@@ -545,15 +466,12 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     /** As Paper: nothing when a tool is given that is not the preferred one. */
     @Override
     public java.util.Collection<ItemStack> getDrops(ItemStack tool, org.bukkit.entity.Entity entity) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> getDrops(tool, entity));
-        }
         return tool == null || BlockFacts.preferredTool(tool, stateId()) ? drops(tool, entity) : java.util.List.of();
     }
 
     private java.util.List<ItemStack> drops(ItemStack tool, org.bukkit.entity.Entity entity) {
         NativeAccess.requireChunk(world, x >> 4, z >> 4);
-        long handle = tool == null || tool.isEmpty() ? SoulCore.item_stack.EMPTY : Api.stack(VItemStack.snbt(tool));
+        long handle = tool == null || tool.isEmpty() ? SoulCore.ITEM_STACK_EMPTY : Api.stack(VItemStack.snbt(tool));
         java.util.List<Long> stacks = new java.util.ArrayList<>();
         try {
             var s = Native.scratch();
@@ -563,7 +481,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
             int status = Native.forEach(
                     sink -> SoulBlocks.drops(Ctx.current(), handleWorld, pos, handle, breaker, sink),
                     item -> stacks.add(item.get(JAVA_LONG, 0)));
-            if (status != SoulCore.status.OK) stacks.forEach(Api::release);
+            if (status != SoulCore.STATUS_OK) stacks.forEach(Api::release);
             Ctx.check(status, "Block.getDrops");
         } finally {
             Api.release(handle);
@@ -587,9 +505,6 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     }
 
     private int signal(int face, int kind) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> signal(face, kind));
-        }
         NativeAccess.requireChunk(world, x >> 4, z >> 4);
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
@@ -603,9 +518,6 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     public boolean canPlace(org.bukkit.block.data.BlockData data) {
         if (data == null) {
             throw new IllegalArgumentException("Data cannot be null");
-        }
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> canPlace(data));
         }
         NativeAccess.requireChunk(world, x >> 4, z >> 4);
         var s = Native.scratch();
@@ -626,12 +538,12 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     @Override
     public boolean isBlockPowered() {
-        return signal(0, SoulBlocks.signal_kind.DIRECT_TO) > 0;
+        return signal(0, SoulBlocks.SIGNAL_KIND_DIRECT_TO) > 0;
     }
 
     @Override
     public boolean isBlockIndirectlyPowered() {
-        return signal(0, SoulBlocks.signal_kind.NEIGHBOR) > 0;
+        return signal(0, SoulBlocks.SIGNAL_KIND_NEIGHBOR) > 0;
     }
 
     /** As Paper: the signal this block gives towards {@code face} ({@code hasSignal(pos, face)}). */
@@ -640,13 +552,13 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
         if (face == null) {
             throw new IllegalArgumentException("face cannot be null");
         }
-        return signal(face(face), SoulBlocks.signal_kind.SIGNAL) > 0;
+        return signal(face(face), SoulBlocks.SIGNAL_KIND_SIGNAL) > 0;
     }
 
     /** As Paper: that signal, or the power of a redstone wire on that side. */
     @Override
     public boolean isBlockFaceIndirectlyPowered(BlockFace face) {
-        return Math.max(signal(face(face), SoulBlocks.signal_kind.SIGNAL), wirePower(getRelative(face))) > 0;
+        return Math.max(signal(face(face), SoulBlocks.SIGNAL_KIND_SIGNAL), wirePower(getRelative(face))) > 0;
     }
 
     private static int wirePower(Block block) {
@@ -668,7 +580,7 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
                 continue;
             }
             VBlock next = (VBlock) getRelative(side);
-            int signal = next.signal(face(side), SoulBlocks.signal_kind.SIGNAL);
+            int signal = next.signal(face(side), SoulBlocks.SIGNAL_KIND_SIGNAL);
             if (signal > 0) {
                 power = Math.max(power, Math.max(signal, wirePower(next)));
             }
@@ -706,28 +618,22 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     @Override
     public void tick() {
-        tick(SoulBlocks.tick_kind.SCHEDULED, "Block.tick");
+        tick(SoulBlocks.TICK_KIND_SCHEDULED, "Block.tick");
     }
 
     @Override
     public void randomTick() {
-        tick(SoulBlocks.tick_kind.RANDOM, "Block.randomTick");
+        tick(SoulBlocks.TICK_KIND_RANDOM, "Block.randomTick");
     }
 
     @Override
     public void fluidTick() {
-        tick(SoulBlocks.tick_kind.FLUID, "Block.fluidTick");
+        tick(SoulBlocks.TICK_KIND_FLUID, "Block.fluidTick");
     }
 
     @Override
     public org.bukkit.SoundGroup getBlockSoundGroup() {
         return BlockFacts.of(stateId()).sound();
-    }
-
-    @SuppressWarnings("deprecation")
-    @Override
-    public com.destroystokyo.paper.block.BlockSoundGroup getSoundGroup() {
-        return BlockFacts.of(stateId()).sound().paper();
     }
 
     @Override
@@ -762,24 +668,45 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
     }
 
     /**
-     * The bounds of the block's collision boxes (Vanilla's collision shape), in world
-     * coordinates; an empty box at the block's corner when it has none (air, flowers).
+     * The bounds of the block's outline boxes (Vanilla's {@code getShape}, what the cursor
+     * selects), in world coordinates; an empty box at the origin when it has none (air, light).
+     * One snow layer has no collision but an outline 0.125 high (sit plugins seat on it).
      */
     @Override
     public org.bukkit.util.BoundingBox getBoundingBox() {
+        // A host before blocks 1.14 has no outline shapes: the collision boxes come closest.
+        java.util.List<double[]> own = SoulBlocks.hostMinor() >= 14 ? outlineBoxes() : ownBoxes();
+        if (own.isEmpty()) {
+            return new org.bukkit.util.BoundingBox();
+        }
         double[] lo = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};
         double[] hi = {-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
-        java.util.List<double[]> own = ownBoxes();
         for (double[] box : own) {
             for (int a = 0; a < 3; a++) {
                 lo[a] = Math.min(lo[a], box[a]);
                 hi[a] = Math.max(hi[a], box[3 + a]);
             }
         }
-        // no shape: Paper's empty box at the origin
-        return !own.isEmpty()
-                ? new org.bukkit.util.BoundingBox(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
-                : new org.bukkit.util.BoundingBox();
+        return new org.bukkit.util.BoundingBox(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    }
+
+    /** The block's outline boxes in world coordinates ({@code min} then {@code max}). */
+    private java.util.List<double[]> outlineBoxes() {
+        int state = stateId();
+        var s = Native.scratch();
+        MemorySegment pos = pos(s);
+        java.util.List<double[]> found = new java.util.ArrayList<>();
+        double[] cell = {x, y, z};
+        int status = Native.forEach(sink -> SoulBlocks.state_outline(Native.plugin, state, pos, sink), item -> {
+            double[] box = new double[6];
+            for (int a = 0; a < 3; a++) {
+                box[a] = cell[a] + item.get(JAVA_DOUBLE, SoulCore.Aabb.min + AXES[a]);
+                box[3 + a] = cell[a] + item.get(JAVA_DOUBLE, SoulCore.Aabb.max + AXES[a]);
+            }
+            found.add(box);
+        });
+        Ctx.check(status, "Block outline shape");
+        return found;
     }
 
     /** The offsets of {@code Vec3.x}, {@code y} and {@code z}. */
@@ -787,7 +714,6 @@ public abstract class VBlock extends org.bukkit.craftbukkit.block.CraftBlock {
 
     /** The block's collision boxes in world coordinates ({@code min} then {@code max}). */
     private java.util.List<double[]> ownBoxes() {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, this::ownBoxes);
         NativeAccess.requireChunk(world, x >> 4, z >> 4);
         var s = Native.scratch();
         MemorySegment area = s.alloc(SoulCore.Aabb.SIZE);

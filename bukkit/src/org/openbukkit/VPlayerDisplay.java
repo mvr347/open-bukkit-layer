@@ -32,9 +32,9 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
             return;
         }
         if (message.indexOf('§') < 0) {
-            send(message, SoulCore.text_format.PLAIN);
+            send(message, SoulCore.TEXT_FORMAT_PLAIN);
         } else {
-            send(Texts.legacyJson(message), SoulCore.text_format.JSON);
+            send(Texts.legacyJson(message), SoulCore.TEXT_FORMAT_JSON);
         }
     }
 
@@ -57,7 +57,7 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
 
     @Override
     public void sendMessage(Component message) {
-        send(Texts.json(message), SoulCore.text_format.JSON);
+        send(Texts.json(Texts.translated(message, locale())), SoulCore.TEXT_FORMAT_JSON);
     }
 
     /** Whether the server sends chat of a chat type and deletes signed messages (players 1.16). */
@@ -80,27 +80,27 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
                 SoulCore.Str.SIZE);
         Component target = boundChatType.target();
         MemorySegment.copy(
-                s.text(Texts.json(message), SoulCore.text_format.JSON),
+                s.text(Texts.json(Texts.translated(message, locale())), SoulCore.TEXT_FORMAT_JSON),
                 0,
                 spec,
                 SoulPlayers.ChatSpec.message,
                 SoulCore.Text.SIZE);
         MemorySegment.copy(
-                s.text(Texts.json(boundChatType.name()), SoulCore.text_format.JSON),
+                s.text(Texts.json(Texts.translated(boundChatType.name(), locale())), SoulCore.TEXT_FORMAT_JSON),
                 0,
                 spec,
                 SoulPlayers.ChatSpec.sender,
                 SoulCore.Text.SIZE);
         MemorySegment.copy(
                 target == null
-                        ? s.text("", SoulCore.text_format.PLAIN)
-                        : s.text(Texts.json(target), SoulCore.text_format.JSON),
+                        ? s.text("", SoulCore.TEXT_FORMAT_PLAIN)
+                        : s.text(Texts.json(Texts.translated(target, locale())), SoulCore.TEXT_FORMAT_JSON),
                 0,
                 spec,
                 SoulPlayers.ChatSpec.target,
                 SoulCore.Text.SIZE);
         int status = SoulPlayers.send_chat(Native.plugin, s.uuid(uuid), spec);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             throw new IllegalArgumentException(
                     "Unknown chat type " + boundChatType.type().key());
         }
@@ -165,6 +165,8 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
 
     @Override
     public Location getEyeLocation() {
+        Location eye = new Location(null, 0, 0, 0);
+        if (!answersKept() && publishedLocation(eye, true)) return eye;
         Location at = getLocation();
         at.setY(at.getY() + getEyeHeight());
         return at;
@@ -280,7 +282,8 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
         SoulPlayers.send_action_bar(
                 Native.plugin,
                 s.uuid(uuid),
-                EntityApi.json(s, Texts.json(message == null ? Component.empty() : message)));
+                EntityApi.json(
+                        s, Texts.json(message == null ? Component.empty() : Texts.translated(message, locale()))));
     }
 
     @Override
@@ -348,17 +351,17 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
     /** The host's sound source of a category. */
     static int source(org.bukkit.SoundCategory category) {
         return switch (category == null ? org.bukkit.SoundCategory.MASTER : category) {
-            case MASTER -> SoulPlayers.sound_source.MASTER;
-            case MUSIC -> SoulPlayers.sound_source.MUSIC;
-            case RECORDS -> SoulPlayers.sound_source.RECORD;
-            case WEATHER -> SoulPlayers.sound_source.WEATHER;
-            case BLOCKS -> SoulPlayers.sound_source.BLOCK;
-            case HOSTILE -> SoulPlayers.sound_source.HOSTILE;
-            case NEUTRAL -> SoulPlayers.sound_source.NEUTRAL;
-            case PLAYERS -> SoulPlayers.sound_source.PLAYER;
-            case AMBIENT -> SoulPlayers.sound_source.AMBIENT;
-            case VOICE -> SoulPlayers.sound_source.VOICE;
-            case UI -> SoulPlayers.sound_source.UI;
+            case MASTER -> SoulPlayers.SOUND_SOURCE_MASTER;
+            case MUSIC -> SoulPlayers.SOUND_SOURCE_MUSIC;
+            case RECORDS -> SoulPlayers.SOUND_SOURCE_RECORD;
+            case WEATHER -> SoulPlayers.SOUND_SOURCE_WEATHER;
+            case BLOCKS -> SoulPlayers.SOUND_SOURCE_BLOCK;
+            case HOSTILE -> SoulPlayers.SOUND_SOURCE_HOSTILE;
+            case NEUTRAL -> SoulPlayers.SOUND_SOURCE_NEUTRAL;
+            case PLAYERS -> SoulPlayers.SOUND_SOURCE_PLAYER;
+            case AMBIENT -> SoulPlayers.SOUND_SOURCE_AMBIENT;
+            case VOICE -> SoulPlayers.SOUND_SOURCE_VOICE;
+            case UI -> SoulPlayers.SOUND_SOURCE_UI;
         };
     }
 
@@ -427,7 +430,7 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
                 s.uuid(uuid),
                 s.str(stop.sound() == null ? "" : stop.sound().asString()),
                 stop.source() == null
-                        ? SoulPlayers.sound_source.ANY
+                        ? SoulPlayers.SOUND_SOURCE_ANY
                         : stop.source().ordinal());
     }
 
@@ -543,12 +546,12 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
                 Native.plugin,
                 s.uuid(uuid),
                 s.str(sound == null ? "" : sound),
-                category == null ? SoulPlayers.sound_source.ANY : source(category));
+                category == null ? SoulPlayers.SOUND_SOURCE_ANY : source(category));
     }
 
     @Override
     public void stopAllSounds() {
         var s = Native.scratch();
-        SoulPlayers.stop_sound(Native.plugin, s.uuid(uuid), s.str(""), SoulPlayers.sound_source.ANY);
+        SoulPlayers.stop_sound(Native.plugin, s.uuid(uuid), s.str(""), SoulPlayers.SOUND_SOURCE_ANY);
     }
 }

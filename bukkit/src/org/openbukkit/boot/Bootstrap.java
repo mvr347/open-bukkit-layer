@@ -76,7 +76,7 @@ public final class Bootstrap implements JvmPlugin {
             }
             if (DOWNLOADED.get() > 0) {
                 Native.log(
-                        SoulCore.log_level.INFO,
+                        SoulCore.LOG_LEVEL_INFO,
                         "Downloaded " + DOWNLOADED.get() + " libraries of the layer into " + dir + " (once) in "
                                 + (System.nanoTime() - checking) / 1_000_000 + " ms");
             }
@@ -88,7 +88,7 @@ public final class Bootstrap implements JvmPlugin {
                 .getConstructor()
                 .newInstance();
         Native.log(
-                SoulCore.log_level.DEBUG,
+                SoulCore.LOG_LEVEL_DEBUG,
                 "Open Bukkit Layer classes ready in " + (System.nanoTime() - start) / 1_000_000 + " ms");
         layer.load();
     }
@@ -176,7 +176,7 @@ public final class Bootstrap implements JvmPlugin {
             if (response.statusCode() == 200 && sha256(tmp).equals(parts[1])) {
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
                 DOWNLOADED.incrementAndGet();
-                Native.log(SoulCore.log_level.DEBUG, "Downloaded " + parts[0] + " from " + repo);
+                Native.log(SoulCore.LOG_LEVEL_DEBUG, "Downloaded " + parts[0] + " from " + repo);
                 return file;
             }
             Files.deleteIfExists(tmp);

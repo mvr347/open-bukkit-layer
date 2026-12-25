@@ -6,6 +6,7 @@ its version, where it comes from and the SHA-256 of the download:
   {"source": "hangar:<slug>" | "modrinth:<project id>" | "url", "version", "url", "sha256"}
   {"source": "build", "version", "url": <source archive>, "sha256": <of the archive>,
    "command": <build command run in the unpacked source>, "artifact": <glob of the built jar>}
+(a "build" artifact may also be a Soulshale plugin package, .soul: a scenario's "native" plugin)
 Downloads are verified against "sha256" and kept in <cache>/pinned by their hash, so a run
 downloads each jar once. A "build" entry is a plugin without a free binary (PlotSquared): its
 source archive is verified, then built once with the runner's JDK (Gradle settings in
@@ -108,7 +109,8 @@ def jar(name, entry, cache, java_home):
     if entry["source"] != "build":
         safe = "".join(c if c.isalnum() or c in "._+-" else "_" for c in name)
         return fetch_verified(entry["url"], entry["sha256"], os.path.join(pinned, f"{entry['sha256'][:16]}-{safe}.jar"))
-    built = os.path.join(pinned, f"{entry['sha256'][:16]}-{name}-built.jar")
+    ext = os.path.splitext(entry["artifact"])[1] or ".jar"
+    built = os.path.join(pinned, f"{entry['sha256'][:16]}-{name}-built{ext}")
     if os.path.exists(built):
         return built
     archive = fetch_verified(entry["url"], entry["sha256"], os.path.join(pinned, f"{entry['sha256'][:16]}-{name}-src.tar.gz"))

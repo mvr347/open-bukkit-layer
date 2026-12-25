@@ -9,7 +9,6 @@ import com.destroystokyo.paper.entity.ai.Goal;
 import com.destroystokyo.paper.entity.ai.GoalKey;
 import com.destroystokyo.paper.entity.ai.GoalType;
 import com.destroystokyo.paper.entity.ai.MobGoals;
-import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,17 +71,15 @@ public final class VMobGoals implements MobGoals {
         if (added == null) {
             return 0;
         }
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
         try {
             return body.run(added.goal) ? 1 : 0;
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.WARN, "Goal " + added.goal.getKey() + " threw: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Goal " + added.goal.getKey() + " threw: " + Native.trace(t));
             return 0;
         } finally {
             Ctx.set(previous);
-            Native.epoch++;
         }
     }
 
@@ -126,10 +123,10 @@ public final class VMobGoals implements MobGoals {
         int flags = 0;
         for (GoalType t : types) {
             flags |= switch (t) {
-                case MOVE -> SoulAi.goal_flag.MOVE;
-                case LOOK -> SoulAi.goal_flag.LOOK;
-                case JUMP -> SoulAi.goal_flag.JUMP;
-                case TARGET -> SoulAi.goal_flag.TARGET;
+                case MOVE -> SoulAi.GOAL_FLAG_MOVE;
+                case LOOK -> SoulAi.GOAL_FLAG_LOOK;
+                case JUMP -> SoulAi.GOAL_FLAG_JUMP;
+                case TARGET -> SoulAi.GOAL_FLAG_TARGET;
                 default -> 0;
             };
         }
@@ -138,16 +135,16 @@ public final class VMobGoals implements MobGoals {
 
     private static EnumSet<GoalType> types(int flags) {
         EnumSet<GoalType> out = EnumSet.noneOf(GoalType.class);
-        if ((flags & SoulAi.goal_flag.MOVE) != 0) {
+        if ((flags & SoulAi.GOAL_FLAG_MOVE) != 0) {
             out.add(GoalType.MOVE);
         }
-        if ((flags & SoulAi.goal_flag.LOOK) != 0) {
+        if ((flags & SoulAi.GOAL_FLAG_LOOK) != 0) {
             out.add(GoalType.LOOK);
         }
-        if ((flags & SoulAi.goal_flag.JUMP) != 0) {
+        if ((flags & SoulAi.GOAL_FLAG_JUMP) != 0) {
             out.add(GoalType.JUMP);
         }
-        if ((flags & SoulAi.goal_flag.TARGET) != 0) {
+        if ((flags & SoulAi.GOAL_FLAG_TARGET) != 0) {
             out.add(GoalType.TARGET);
         }
         if (out.isEmpty()) {
@@ -193,7 +190,7 @@ public final class VMobGoals implements MobGoals {
                         spec.set(ADDRESS, SoulAi.ContextGoalSpec.user, MemorySegment.ofAddress(user));
                         MemorySegment out = s.alloc(8);
                         int status = SoulAi.add_context_goal(Ctx.current(), s.uuid(uuid), spec, out);
-                        if (status == SoulCore.status.OK) {
+                        if (status == SoulCore.STATUS_OK) {
                             id[0] = out.get(JAVA_LONG, 0);
                         }
                         return status;
@@ -245,7 +242,7 @@ public final class VMobGoals implements MobGoals {
                 () -> SoulAi.clear_goals(
                         Ctx.current(),
                         Native.scratch().uuid(uuid),
-                        SoulAi.goal_clear.GOALS | SoulAi.goal_clear.TARGETS),
+                        SoulAi.GOAL_CLEAR_GOALS | SoulAi.GOAL_CLEAR_TARGETS),
                 "MobGoals.removeAllGoals");
     }
 
@@ -331,7 +328,6 @@ public final class VMobGoals implements MobGoals {
     /** The mob's goals that pass {@code filter}. */
     @SuppressWarnings("unchecked")
     private static <T extends Mob> Collection<Goal<T>> list(T mob, Filter filter) {
-        if (Ctx.asyncTask() && mob instanceof VEntity v) return v.onOwner(() -> list(mob, filter));
         List<Info> infos = new ArrayList<>();
         var s = Native.scratch();
         int status = Native.forEach(
@@ -367,8 +363,11 @@ public final class VMobGoals implements MobGoals {
         return out;
     }
 
-    /** A Vanilla goal of a mob as {@code getAllGoals} returns it: its key and types. */
-    private static final class VanillaGoalView<T extends Mob> implements VanillaGoal<T> {
+    /**
+     * A Vanilla goal of a mob as {@code getAllGoals} returns it: its key and types. As Paper's
+     * wrapper it is a plain {@code Goal}, no {@code VanillaGoal}.
+     */
+    static final class VanillaGoalView<T extends Mob> implements Goal<T> {
         private final GoalKey<T> key;
         private final EnumSet<GoalType> types;
 

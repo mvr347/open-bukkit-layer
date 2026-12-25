@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Full check: build everything, Rust tests, the layer's self test (generates every API
-# implementation class and reads the example plugins, without a server) and the example hosts in
-# other languages (scripts/embedding.sh).
+# implementation class and reads the example plugins, without a server), the self test of NMS mode
+# (nms/test) and the example hosts in other languages (scripts/embedding.sh).
 # The steps run in parallel as far as they need each other (scripts/env.sh: step). The build's
 # steps (scripts/build.sh) are steps of the check, so the test classes compile as soon as the
 # layer's classes are built, while the compat modules and examples still build. The compiled
@@ -16,15 +16,28 @@ find "$OPENBUKKIT_CLASS_CACHE" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf 
 source "$ROOT/scripts/build.sh"
 LOGS="$BUILD/logs/check"
 
+# Mojang's classes with this module's shadow server, the layer's classes in a loader beside them
+# (boot.TestLaunch). On the class path are only the boot packages, as in NMS mode.
+nms_self_test() {
+    local boot="$BUILD/classes/nms-boot" run="$BUILD/nms-self-test" package=org/openbukkit/nms
+    rm -rf "$boot" "$run"
+    mkdir -p "$boot/$package" "$run"
+    cp -r "$BUILD/classes/nms/$package/boot" "$BUILD/classes/nms-test/$package/boot" "$boot/$package/"
+    cd "$run"
+    "$JAVA" --enable-native-access=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED \
+        -cp "$boot:$CLASSPATH_LIBS" org.openbukkit.nms.boot.TestLaunch \
+        "$BUILD/classes/bukkit:$BUILD/classes/jvm" \
+        "$BUILD/classes/nms:$BUILD/classes/nms-test:$CLASSPATH_MC"
+}
+
 step dist "$BUILD_STEPS" package_dist
 step rust-tests "" cargo test --workspace
-step test-classes "jvm nms bukkit" compile_java "$BUILD/classes/test" \
-    "$BUILD/classes/jvm:$BUILD/classes/bukkit:$CLASSPATH_LIBS:$BUILD/classes/nms:$CLASSPATH_MC" bukkit/test
-# Without Mojang's classes on the class path: the layer must not need them without NMS mode. The
-# legacy material test reads Mojang's jars in a loader of its own (the second argument).
-step self-test "test-classes dist" "$JAVA" --enable-native-access=ALL-UNNAMED -Dopenbukkit.abi.checks=true \
-    -cp "$BUILD/classes/test:$BUILD/classes/jvm:$BUILD/classes/bukkit:$CLASSPATH_LIBS" \
-    org.openbukkit.SelfTest "$BUILD/dist/plugins" "$CLASSPATH_MC"
+step test-classes "jvm nms bukkit plugin-apis" compile_java "$BUILD/classes/test" \
+    "$BUILD/classes/jvm:$BUILD/classes/bukkit:$BUILD/classes/plugin-apis:$CLASSPATH_LIBS:$BUILD/classes/nms:$CLASSPATH_MC" bukkit/test
+step self-test "test-classes dist" "$ROOT/scripts/self-test.sh" --no-build
+step nms-test-classes "nms" compile_java "$BUILD/classes/nms-test" \
+    "$BUILD/classes/nms:$CLASSPATH_LIBS:$CLASSPATH_MC" nms/test
+step nms-self-test "nms-test-classes bukkit jvm" nms_self_test
 # Hosts in other languages: bindings generated from the C header, every example host runs.
 step embedding "" "$ROOT/scripts/embedding.sh"
 run_steps

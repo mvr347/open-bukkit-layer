@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--port", type=int, default=30860)
     ap.add_argument("--timeout", type=int, default=600, help="seconds until the cases ran")
     args = ap.parse_args()
+    pt.run_gate()
     work = os.path.join(args.out, "server")
     package = os.path.join(work, "plugins", "host-conformance")
     os.makedirs(package)

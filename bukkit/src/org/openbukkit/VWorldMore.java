@@ -56,6 +56,7 @@ interface VWorldMore extends VWorldGaps, VWorldPaper, VWorldRound3 {
     /** Loads a chunk now; without {@code generate} only one that was generated in full. */
     @Override
     default boolean loadChunk(int x, int z, boolean generate) {
+        PaperRefusals.CHUNK_LOAD.check();
         // Vanilla's worlds end at 30,000,000 blocks: no chunk is made beyond
         if (generate && (Math.abs((long) x) > 1_875_000 || Math.abs((long) z) > 1_875_000)) {
             throw new IllegalArgumentException("Chunk " + x + ", " + z + " is outside the world");
@@ -121,8 +122,8 @@ interface VWorldMore extends VWorldGaps, VWorldPaper, VWorldRound3 {
 
     private void currentWeatherFor(int duration, String what) {
         int weather = isThundering()
-                ? SoulWorlds.weather.THUNDER
-                : hasStorm() ? SoulWorlds.weather.RAIN : SoulWorlds.weather.CLEAR;
+                ? SoulWorlds.WEATHER_THUNDER
+                : hasStorm() ? SoulWorlds.WEATHER_RAIN : SoulWorlds.WEATHER_CLEAR;
         Native.scratch();
         Ctx.check(SoulWorlds.set_weather(Native.plugin, Api.world(self().id), weather, Math.max(duration, 0)), what);
     }
@@ -155,10 +156,10 @@ interface VWorldMore extends VWorldGaps, VWorldPaper, VWorldRound3 {
         Ctx.check(
                 SoulWorlds.box_check(Ctx.current(), Api.world(self().id), area, 0, out),
                 "RegionAccessor.hasCollisionsIn");
-        if ((out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0) & SoulWorlds.box_hit.COLLISION) != 0) {
+        if ((out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0) & SoulWorlds.BOX_HIT_COLLISION) != 0) {
             return true;
         }
-        for (Entity e : getNearbyEntities(box)) {
+        for (Entity e : self().entitiesIn(box, null)) {
             boolean solid = e instanceof org.bukkit.entity.Boat
                     || e instanceof org.bukkit.entity.Shulker shulker && !shulker.isDead();
             if (solid && e.getBoundingBox().overlaps(box)) {

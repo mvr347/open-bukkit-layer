@@ -33,9 +33,10 @@ import java.util.function.Consumer;
  * is public ({@link Opened}): Spigot and Paper open many of them, and plugins compiled against those
  * servers use them directly. Mojang's existing code is never changed (except
  * that {@code DataFixers} builds its fixer on demand, {@link #dataFixers}, that a structure
- * palette's block cache is concurrent, {@link #concurrentCache}, and that {@code ChunkAccess}'
- * constructors also set Paper's {@code locX}/{@code locZ}, {@link #chunkCoordinates}) and nothing
- * is written to disk.
+ * palette's block cache is concurrent, {@link #concurrentCache}, that {@code ChunkAccess}'
+ * constructors also set Paper's {@code locX}/{@code locZ}, {@link #chunkCoordinates}, and that a
+ * player's {@code Inventory} is brought up to date before it is used, {@link #usedInventory}) and
+ * nothing is written to disk.
  */
 public final class MojangLoader extends URLClassLoader {
     static {
@@ -56,7 +57,6 @@ public final class MojangLoader extends URLClassLoader {
             "io.papermc.paper.network.",
             "io.papermc.paper.connection.",
             "io.papermc.paper.antixray.",
-            "io.papermc.paper.configuration.",
             "ca.spottedleaf.moonrise.common.time.",
             "ca.spottedleaf.moonrise.common.util.",
             "ca.spottedleaf.moonrise.common.PlatformHooks",
@@ -127,7 +127,7 @@ public final class MojangLoader extends URLClassLoader {
     }
 
     /** The new name of a {@code renamed} method: {@code openbukkit$<name>}, {@code openbukkit$clinit}. */
-    private static String renamed(String name) {
+    static String renamed(String name) {
         return "openbukkit$" + (name.equals("<clinit>") ? "clinit" : name);
     }
 
@@ -457,8 +457,8 @@ public final class MojangLoader extends URLClassLoader {
     }
 
     /**
-     * Paper's {@code chat(String, PlayerChatMessage, boolean)}: {@code PaperBridge.chat(this, message)},
-     * the player says the message (Bukkit's chat events, then everyone gets it).
+     * Paper's {@code chat(String, PlayerChatMessage, boolean)}: {@code PaperBridge.chat(this, message,
+     * async)}, the player says the message (Bukkit's chat events, then everyone gets it).
      */
     private static Member chatAsPlayer() {
         return new Member(
@@ -467,10 +467,11 @@ public final class MojangLoader extends URLClassLoader {
                 ClassFile.ACC_PUBLIC,
                 code -> code.aload(0)
                         .aload(1)
+                        .iload(3)
                         .invokestatic(
                                 ClassDesc.ofInternalName(BRIDGE),
                                 "chat",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, OBJECT, OBJECT))
+                                MethodTypeDesc.of(ConstantDescs.CD_void, OBJECT, OBJECT, ConstantDescs.CD_boolean))
                         .return_());
     }
 
@@ -532,80 +533,6 @@ public final class MojangLoader extends URLClassLoader {
             "net/minecraft/server/network/ServerConfigurationPacketListenerImpl";
 
     private static final String COMMON_CONNECTION = "io/papermc/paper/connection/PlayerCommonConnection";
-
-    private static final String BLOCK_ENTITY = "net/minecraft/world/level/block/entity/BlockEntity";
-
-    /**
-     * {@code BlockEntity.loadWithComponents(input)}: the renamed original, then
-     * {@code PaperBridge.blockEntityLoaded(this, input)} (it keeps Bukkit's persistent data; a
-     * block entity of a shadow level is a copy, what a plugin loads into it goes to Soulshale's).
-     */
-    private static Member blockEntityLoaded() {
-        ClassDesc input = ClassDesc.of("net.minecraft.world.level.storage.ValueInput");
-        return new Member(
-                "loadWithComponents",
-                "(Lnet/minecraft/world/level/storage/ValueInput;)V",
-                ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL,
-                code -> code.aload(0)
-                        .aload(1)
-                        .invokevirtual(
-                                ClassDesc.ofInternalName(BLOCK_ENTITY),
-                                renamed("loadWithComponents"),
-                                MethodTypeDesc.of(ConstantDescs.CD_void, input))
-                        .aload(0)
-                        .aload(1)
-                        .invokestatic(
-                                ClassDesc.ofInternalName(BRIDGE),
-                                "blockEntityLoaded",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, OBJECT, OBJECT))
-                        .return_());
-    }
-
-    /**
-     * {@code BlockEntity.saveWithoutMetadata(output)}: the renamed original, then
-     * {@code PaperBridge.blockEntitySaved(this, output)}, which adds Bukkit's persistent data
-     * ({@code PublicBukkitValues}) as Paper does.
-     */
-    private static Member blockEntitySaved() {
-        ClassDesc output = ClassDesc.of("net.minecraft.world.level.storage.ValueOutput");
-        return new Member(
-                "saveWithoutMetadata",
-                "(Lnet/minecraft/world/level/storage/ValueOutput;)V",
-                ClassFile.ACC_PUBLIC,
-                code -> code.aload(0)
-                        .aload(1)
-                        .invokevirtual(
-                                ClassDesc.ofInternalName(BLOCK_ENTITY),
-                                renamed("saveWithoutMetadata"),
-                                MethodTypeDesc.of(ConstantDescs.CD_void, output))
-                        .aload(0)
-                        .aload(1)
-                        .invokestatic(
-                                ClassDesc.ofInternalName(BRIDGE),
-                                "blockEntitySaved",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, OBJECT, OBJECT))
-                        .return_());
-    }
-
-    /**
-     * {@code BlockEntity.saveWithoutMetadata(registries)}: the renamed original (renaming takes
-     * both overloads; it calls the new {@link #blockEntitySaved}).
-     */
-    private static Member blockEntitySavedTag() {
-        ClassDesc registries = ClassDesc.of("net.minecraft.core.HolderLookup$Provider");
-        ClassDesc tag = ClassDesc.of("net.minecraft.nbt.CompoundTag");
-        return new Member(
-                "saveWithoutMetadata",
-                "(Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/nbt/CompoundTag;",
-                ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL,
-                code -> code.aload(0)
-                        .aload(1)
-                        .invokevirtual(
-                                ClassDesc.ofInternalName(BLOCK_ENTITY),
-                                renamed("saveWithoutMetadata"),
-                                MethodTypeDesc.of(tag, registries))
-                        .areturn());
-    }
 
     /** Paper's {@code ThreadedLevelLightEngine.starlight$serverRelightChunks}: Soulshale lights its chunks itself, 0 relit here. */
     private static Member relight() {
@@ -696,10 +623,10 @@ public final class MojangLoader extends URLClassLoader {
                         .areturn());
     }
 
-    /** Paper's {@code ChunkAccess.setNoiseBiome(quartX, quartY, quartZ, biome)}: {@code PaperBridge.setNoiseBiome}. */
-    private static Member setNoiseBiome() {
+    /** Paper's {@code ChunkAccess.setBiome(x, y, z, biome)}: {@code PaperBridge.setBiome}. */
+    private static Member setBiome() {
         return new Member(
-                "setNoiseBiome",
+                "setBiome",
                 "(IIILnet/minecraft/core/Holder;)V",
                 ClassFile.ACC_PUBLIC,
                 code -> code.aload(0)
@@ -709,7 +636,7 @@ public final class MojangLoader extends URLClassLoader {
                         .aload(4)
                         .invokestatic(
                                 ClassDesc.ofInternalName(BRIDGE),
-                                "setNoiseBiome",
+                                "setBiome",
                                 MethodTypeDesc.of(
                                         ConstantDescs.CD_void,
                                         OBJECT,
@@ -756,6 +683,57 @@ public final class MojangLoader extends URLClassLoader {
                         }));
     }
 
+    private static final String INVENTORY = "net/minecraft/world/entity/player/Inventory";
+    /** The methods of {@code Inventory} that read or change its slots. */
+    private static final java.util.Set<String> SLOT_METHODS = java.util.Set.of(
+            "getItem",
+            "setItem",
+            "add",
+            "placeItemBackInInventory",
+            "removeItem",
+            "removeItemNoUpdate",
+            "getFreeSlot",
+            "getSlotWithRemainingSpace",
+            "getNonEquipmentItems",
+            "clearOrCountMatchingItems",
+            "contains",
+            "isEmpty",
+            "clearContent");
+
+    /**
+     * {@code Inventory} whose slot methods first call {@code PaperBridge.usedInventory(player)}: a
+     * plugin may keep the inventory it got from {@code getInventory()}.
+     */
+    private static byte[] usedInventory(
+            byte[] original, java.util.function.Function<ClassDesc, InputStream> resources) {
+        ClassFile cf = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(
+                java.lang.classfile.ClassHierarchyResolver.ofResourceParsing(resources)
+                        .orElse(java.lang.classfile.ClassHierarchyResolver.defaultResolver())));
+        ClassDesc player = ClassDesc.ofInternalName(PLAYER);
+        return cf.transformClass(
+                cf.parse(original),
+                java.lang.classfile.ClassTransform.transformingMethodBodies(
+                        m -> SLOT_METHODS.contains(m.methodName().stringValue())
+                                && !m.flags().has(java.lang.reflect.AccessFlag.STATIC),
+                        new java.lang.classfile.CodeTransform() {
+                            @Override
+                            public void atStart(java.lang.classfile.CodeBuilder code) {
+                                code.aload(0)
+                                        .getfield(ClassDesc.ofInternalName(INVENTORY), "player", player)
+                                        .invokestatic(
+                                                ClassDesc.ofInternalName(BRIDGE),
+                                                "usedInventory",
+                                                MethodTypeDesc.of(ConstantDescs.CD_void, OBJECT));
+                            }
+
+                            @Override
+                            public void accept(
+                                    java.lang.classfile.CodeBuilder code, java.lang.classfile.CodeElement e) {
+                                code.with(e);
+                            }
+                        }));
+    }
+
     /** Paper's additions by internal class name. */
     private static final Map<String, Addition> ADDITIONS = merged(
             PaperMemberTable.entries(),
@@ -773,10 +751,13 @@ public final class MojangLoader extends URLClassLoader {
                                     "bukkitEntity",
                                     false)),
                     // persist: Paper's flag whether the entity is saved (GSit clears it on its seats); the
-                    // server saves by its own rules, so it is only kept for the plugin.
+                    // server saves by its own rules, so it is only kept for the plugin. trackedEntity:
+                    // Paper's tracker field (ESU reads it with Unsafe and skips entities without one);
+                    // the server tracks entities itself, moonrise$getTrackedEntity builds one on demand.
                     List.of(
                             new Field("bukkitEntity", "Lorg/bukkit/craftbukkit/entity/CraftEntity;"),
-                            new Field("persist", "Z")),
+                            new Field("persist", "Z"),
+                            new Field("trackedEntity", "L" + TRACKED_ENTITY + ";", ClassFile.ACC_PRIVATE)),
                     List.of("getEncodeId", "isInvulnerableToBase")),
             add(
                     "net/minecraft/world/entity/LivingEntity",
@@ -979,7 +960,7 @@ public final class MojangLoader extends URLClassLoader {
                             call("starlight$getSkyNibbles", "()" + NIBBLES, "skyNibbles"),
                             setNibbles("starlight$setBlockNibbles", "starlight$blockNibbles"),
                             setNibbles("starlight$setSkyNibbles", "starlight$skyNibbles"),
-                            setNoiseBiome()),
+                            setBiome()),
                     List.of(
                             new Field(
                                     "persistentDataContainer",
@@ -1012,9 +993,9 @@ public final class MojangLoader extends URLClassLoader {
                             "biomeContainerRWCodec", "()Lcom/mojang/serialization/Codec;", "biomeContainerRWCodec")),
                     List.of()),
             add(
-                    "net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData",
+                    ChunkPacketHook.PACKET_DATA,
                     List.of(delegate(
-                            "net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData",
+                            ChunkPacketHook.PACKET_DATA,
                             "<init>",
                             "(Lnet/minecraft/world/level/chunk/LevelChunk;" + PACKET_INFO + ")V",
                             "(Lnet/minecraft/world/level/chunk/LevelChunk;)V")),
@@ -1039,6 +1020,8 @@ public final class MojangLoader extends URLClassLoader {
                     List.of("getEntities")),
             add("net/minecraft/server/level/ChunkMap", List.of(), List.of(open("entityMap"))),
             add(TRACKED_ENTITY, List.of(), List.of(open("seenBy"), open("serverEntity"))),
+            // Public and not final on Paper: EliteMobs raises attribute caps (max health) by writing it.
+            add("net/minecraft/world/entity/ai/attributes/RangedAttribute", List.of(), List.of(open("maxValue"))),
             // Paper's spoofedUUID: Floodgate sets it on the connection of a Bedrock player.
             add(
                     "net/minecraft/network/Connection",
@@ -1052,6 +1035,7 @@ public final class MojangLoader extends URLClassLoader {
                     LOGIN_LISTENER,
                     List.of(
                             LoginMembers.disconnect(),
+                            LoginMembers.startClientVerification(),
                             nothing("callPlayerPreLoginEvents", "(Lcom/mojang/authlib/GameProfile;)V")),
                     List.of()),
             add("net/minecraft/server/players/PlayerList", List.of(), List.of(open("playerIo"))),
@@ -1098,17 +1082,12 @@ public final class MojangLoader extends URLClassLoader {
                             List.of(new Field("data", "[B")),
                             List.of(),
                             List.of("codec"))),
-            Map.entry(
-                    BLOCK_ENTITY,
-                    new Addition(
-                            List.of(blockEntityLoaded(), blockEntitySaved(), blockEntitySavedTag()),
-                            List.of(new Field("openbukkitBukkitValues", "Lnet/minecraft/nbt/CompoundTag;")),
-                            List.of(),
-                            List.of("loadWithComponents", "saveWithoutMetadata"))),
+            BlockEntityMembers.blockEntity(),
             add(
                     "net/minecraft/commands/CommandSourceStack",
                     List.of(bridge("getBukkitSender", "org/bukkit/command/CommandSender", "bukkitSender", false)),
                     List.of()),
+            MirrorMembers.entity(),
             dataFixers());
 
     /** Classes Paper adds to Mojang's packages, built whole by internal name ({@link PaperMemberTable#classes}). */
@@ -1280,6 +1259,14 @@ public final class MojangLoader extends URLClassLoader {
             bytes = concurrentCache(bytes);
         } else if (path.equals(CHUNK_ACCESS)) {
             bytes = chunkCoordinates(bytes, this::unchanged);
+        } else if (path.equals(ChunkPacketHook.PACKET_DATA)) {
+            bytes = ChunkPacketHook.transform(bytes, this::unchanged);
+        } else if (path.equals(INVENTORY)) {
+            bytes = usedInventory(bytes, this::unchanged);
+        } else if (path.equals(ForcedRiding.ENTITY)) {
+            bytes = EntityHooks.transform(path, ForcedRiding.transform(bytes, this::unchanged), this::unchanged);
+        } else if (EntityHooks.changes(path)) {
+            bytes = EntityHooks.transform(path, bytes, this::unchanged);
         }
         return path.startsWith("net/minecraft/") ? opener.open(path, bytes) : bytes;
     }

@@ -22,7 +22,10 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** {@code /vbench}: per-call costs of common Bukkit API calls (median of 5 rounds after 3 warm-ups). */
+/**
+ * {@code /vbench}: per-call costs of common Bukkit API calls (median of 5 rounds after 3 warm-ups);
+ * {@code /vbench items}: those of item writes alone.
+ */
 public final class BenchPlugin extends JavaPlugin implements Listener {
     /** A custom event with one listener. */
     public static final class BenchEvent extends Event {
@@ -68,6 +71,15 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && args[0].equals("mem")) {
             getServer().getScheduler().runTask(this, () -> say(sender, memory()));
+            return true;
+        }
+        if (args.length > 0 && args[0].equals("items")) {
+            getServer().getScheduler().runTask(this, () -> {
+                List<String> out = new ArrayList<>();
+                items(out, getServer().getName(), getServer().getWorlds().get(0));
+                out.forEach(line -> say(sender, line));
+                say(sender, getServer().getName() + " vbench done");
+            });
             return true;
         }
         getServer().getScheduler().runTask(this, () -> {
@@ -449,6 +461,128 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
                 })));
     }
 
+    /** An item as plugin menus show it: name, lore, a hidden enchantment, model data and a plugin's own value. */
+    private org.bukkit.inventory.ItemStack dataItem(int i) {
+        var item = new org.bukkit.inventory.ItemStack(Material.DIAMOND_SWORD);
+        var meta = item.getItemMeta();
+        meta.displayName(net.kyori.adventure.text.Component.text(
+                "Menu item " + i, net.kyori.adventure.text.format.NamedTextColor.GOLD));
+        List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
+        for (int k = 0; k < 4; k++) {
+            lore.add(net.kyori.adventure.text.Component.text(
+                    "Line " + k + " of item " + i, net.kyori.adventure.text.format.NamedTextColor.GRAY));
+        }
+        meta.lore(lore);
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.SHARPNESS, 5, true);
+        meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ENCHANTS);
+        meta.setCustomModelData(1000 + i);
+        meta.getPersistentDataContainer()
+                .set(
+                        new org.bukkit.NamespacedKey(this, "id"),
+                        org.bukkit.persistence.PersistentDataType.STRING,
+                        "menu-" + i);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /** {@link #median} with as many calls per round as fill 20 ms. */
+    private static double timed(LongUnaryOperator round) {
+        long n = 1;
+        while (true) {
+            long start = System.nanoTime();
+            var _ = round.applyAsLong(n);
+            if (System.nanoTime() - start >= 20_000_000) {
+                return median(n, round);
+            }
+            n *= 2;
+        }
+    }
+
+    private void writes(
+            List<String> out,
+            String server,
+            String where,
+            org.bukkit.inventory.Inventory inv,
+            String kind,
+            org.bukkit.inventory.ItemStack[] items) {
+        int size = inv.getSize();
+        org.bukkit.inventory.ItemStack[] part = Arrays.copyOf(items, size);
+        out.add(String.format(
+                "%s vbench setContents %s (%s): %.1f ns",
+                server, kind, where, timed(n -> {
+                    for (long i = 0; i < n; i++) {
+                        inv.setContents(part);
+                    }
+                    return n;
+                })));
+        out.add(String.format(
+                "%s vbench setItem %s (%s): %.1f ns",
+                server, kind, where, timed(n -> {
+                    for (long i = 0; i < n; i++) {
+                        inv.setItem((int) (i % size), part[(int) (i % size)]);
+                    }
+                    return n;
+                })));
+        inv.clear();
+    }
+
+    /** Item writes into a menu nobody has open, one a player has open, and a chest, with and without item data. */
+    private void items(List<String> out, String server, World world) {
+        org.bukkit.inventory.ItemStack[] plain = new org.bukkit.inventory.ItemStack[54];
+        org.bukkit.inventory.ItemStack[] data = new org.bukkit.inventory.ItemStack[54];
+        for (int i = 0; i < 54; i++) {
+            plain[i] = new org.bukkit.inventory.ItemStack(Material.STONE, 1 + i);
+            data[i] = dataItem(i);
+        }
+        var menu = getServer().createInventory(null, 54, net.kyori.adventure.text.Component.text("Menu"));
+        writes(out, server, "menu", menu, "plain", plain);
+        writes(out, server, "menu", menu, "data", data);
+        out.add(String.format(
+                "%s vbench build one item with data: %.1f ns",
+                server, timed(n -> {
+                    for (long i = 0; i < n; i++) {
+                        sink = dataItem((int) (i % 54)).getAmount();
+                    }
+                    return n;
+                })));
+        LongUnaryOperator refill = n -> {
+            for (long i = 0; i < n; i++) {
+                org.bukkit.inventory.ItemStack[] fresh = new org.bukkit.inventory.ItemStack[54];
+                Arrays.setAll(fresh, this::dataItem);
+                menu.setContents(fresh);
+            }
+            return n;
+        };
+        out.add(String.format(
+                "%s vbench build 54 items with data and setContents (menu): %.1f ns", server, timed(refill)));
+        Player player = getServer().getOnlinePlayers().stream().findFirst().orElse(null);
+        if (player != null) {
+            player.openInventory(menu);
+            writes(out, server, "open menu", menu, "plain", plain);
+            writes(out, server, "open menu", menu, "data", data);
+            out.add(String.format(
+                    "%s vbench build 54 items with data and setContents (open menu): %.1f ns", server, timed(refill)));
+            int[] next = {54};
+            out.add(String.format(
+                    "%s vbench build 54 items with new data and setContents (open menu): %.1f ns",
+                    server, timed(n -> {
+                        for (long i = 0; i < n; i++) {
+                            org.bukkit.inventory.ItemStack[] fresh = new org.bukkit.inventory.ItemStack[54];
+                            Arrays.setAll(fresh, k -> dataItem(next[0]++));
+                            menu.setContents(fresh);
+                        }
+                        return n;
+                    })));
+            player.closeInventory();
+        }
+        Block chest = world.getBlockAt(2, 300, 2);
+        chest.setType(Material.CHEST);
+        var inv = ((org.bukkit.block.Container) chest.getState()).getInventory();
+        writes(out, server, "chest", inv, "plain", plain);
+        writes(out, server, "chest", inv, "data", data);
+        chest.setType(Material.AIR);
+    }
+
     private List<String> run() {
         List<String> out = new ArrayList<>();
         String server = getServer().getName();
@@ -487,6 +621,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
                 })));
         high.setType(Material.AIR);
         containers(out, server, world);
+        items(out, server, world);
         Location center = new Location(world, 0.5, 65, 0.5);
         Collection<Entity> near = world.getNearbyEntities(center, 8, 8, 8);
         Entity entity =

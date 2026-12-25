@@ -1,0 +1,5 @@
+name: ApisShop
+version: 1.0.0
+main: org.openbukkit.examples.pluginapis.ShopPlugin
+api-version: '1.21'
+description: Test helper of scripts/plugin-apis-test.sh. Offers functions and events to plugins of every kind.

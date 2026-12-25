@@ -17,6 +17,23 @@ final class Registries {
 
     private static volatile Table entityTypes;
     private static volatile Table sounds;
+    private static final Map<String, Table> TABLES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The protocol ids of a registry, e.g. {@code minecraft:item}. */
+    static Table table(String registry) {
+        Table t = TABLES.get(registry);
+        if (t == null) {
+            t = Table.load(registry);
+            if (!t.names().isEmpty()) {
+                TABLES.put(registry, t);
+            }
+        }
+        return t;
+    }
+
+    static Table items() {
+        return table("minecraft:item");
+    }
 
     /** The names of a registry in protocol id order and their ids. */
     record Table(List<String> names, Map<String, Integer> ids) {

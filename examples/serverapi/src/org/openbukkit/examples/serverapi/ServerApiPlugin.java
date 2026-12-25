@@ -54,9 +54,16 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
     private final List<String> seen = new ArrayList<>();
     private Player departing;
     private String quitState;
+    private volatile String afterQuit = "not run";
+    private volatile String quitOtherThread = "not run";
     private java.util.UUID preparing;
     private int spawns;
     private boolean complete;
+    private final DropCopies dropCopies = new DropCopies();
+    private final BlockRegen blockRegen = new BlockRegen(this);
+    private final RideExits rideExits = new RideExits();
+    private final PlacedMobs placedMobs = new PlacedMobs();
+    private final AsyncHeights asyncHeights = new AsyncHeights(this);
 
     private static boolean configured(Rabbit mob) {
         return mob.isInvisible()
@@ -73,6 +80,45 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
             complete = configured(mob);
             if (spawns == 2) event.setCancelled(true);
         }
+    }
+
+    /**
+     * Calls CMI makes: the attribute key by reflection on CraftBukkit's attribute class (CMILib),
+     * a player's own view and simulation distance dropped again (-1) and a chat bubble, a text
+     * display hidden by default and not saved, spawned at a player.
+     */
+    private static String cmiCalls(World world) {
+        Player a = player("pt00000");
+        try {
+            Object key = Class.forName("org.bukkit.craftbukkit.attribute.CraftAttribute")
+                    .getMethod("getKey")
+                    .invoke(Attribute.MAX_HEALTH);
+            a.setViewDistance(5);
+            a.setViewDistance(-1);
+            a.setSimulationDistance(-1);
+            var bubble = world.spawn(a.getLocation().add(0, 2.5, 0), org.bukkit.entity.TextDisplay.class, d -> {
+                d.setVisibleByDefault(false);
+                d.setInvisible(true);
+                d.setPersistent(false);
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setLineWidth(120);
+                d.setText("bubble");
+            });
+            String out = key + " " + bubble.isVisibleByDefault() + " " + bubble.isInvisible() + " "
+                    + bubble.isPersistent() + " " + bubble.getLineWidth() + " " + bubble.isValid() + " "
+                    + a.canSee(bubble);
+            bubble.remove();
+            return out;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return e.toString();
+        }
+    }
+
+    /** Whether the player's view and simulation distance are its world's again (after the reset). */
+    private static String worldDistances(World world) {
+        Player a = player("pt00000");
+        return (a.getViewDistance() == world.getViewDistance()) + " "
+                + (a.getSimulationDistance() == world.getSimulationDistance());
     }
 
     private static boolean projectile(World world) {
@@ -142,6 +188,10 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(dropCopies, this);
+        getServer().getPluginManager().registerEvents(blockRegen, this);
+        getServer().getPluginManager().registerEvents(rideExits, this);
+        getServer().getPluginManager().registerEvents(placedMobs, this);
     }
 
     @EventHandler
@@ -176,8 +226,17 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
         for (ItemStack i : e.getItemsHarvested()) {
             items.add(i.getType().getKey() + "x" + i.getAmount());
         }
+        // Plugins create worlds from player events; Paper returns the new world there.
+        String created;
+        try {
+            World w = Bukkit.createWorld(new org.bukkit.WorldCreator("sa_callback").type(org.bukkit.WorldType.FLAT));
+            created = w == null ? "null" : w.getName();
+        } catch (RuntimeException failed) {
+            created = "failed: " + failed;
+        }
         synchronized (seen) {
             seen.add("harvest " + e.getHarvestedBlock().getType().getKey() + " " + e.getHand() + " " + items);
+            seen.add("callback world " + created);
         }
     }
 
@@ -187,7 +246,39 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
         if (p == departing) {
             quitState = p.getWorld().getName() + " " + p.getGameMode() + " " + p.getLevel() + " " + p.getWalkSpeed()
                     + " " + p.getHealth() + " " + p.getFoodLevel();
+            // Simple Voice Chat reads the player on its packet thread while the quit listeners run.
+            Thread reader = new Thread(
+                    () -> {
+                        try {
+                            quitOtherThread = p.getGameMode() + " " + p.getHealth() + " " + p.getWalkSpeed() + " "
+                                    + (p.getLocation().getWorld() == p.getWorld());
+                        } catch (RuntimeException failed) {
+                            quitOtherThread = "failed: " + failed;
+                        }
+                    },
+                    "sa-quit-reader");
+            reader.start();
+            try {
+                reader.join(2000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            // AuthMe restores the walking speed here and reads it again in a task after the quit;
+            // CMI reads the flight state in a task after the quit.
+            p.setWalkSpeed(0.2f);
+            getServer().getScheduler().runTask(this, () -> afterQuit = afterQuit(p));
         }
+    }
+
+    /** What Paper's player object of a quit player still answers: its final state. */
+    private static String afterQuit(Player p) {
+        org.bukkit.inventory.ItemStack first = p.getInventory().getItem(0);
+        return p.getWalkSpeed() + " " + p.isFlying() + " " + p.getWorld().getName() + " " + p.getGameMode() + " "
+                + p.getHealth() + " " + p.getLocation().getBlockY() + " "
+                + (first == null ? "none" : first.getType() + " x" + first.getAmount()) + " "
+                + p.getEnderChest().getItem(0) + " " + p.getClientBrandName() + " "
+                + (p.getVirtualHost() == null ? "null" : p.getVirtualHost().getHostString()) + " "
+                + p.getItemOnCursor().getType() + " " + (p.getPing() >= 0);
     }
 
     @EventHandler
@@ -236,11 +327,52 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
                 : "no chest";
     }
 
+    /**
+     * A block with physics at the world's last chunk: its neighbour chunk does not exist, Paper
+     * still sets it (and physics listeners make the layer load neighbours).
+     */
+    private Material edge(World w) {
+        org.bukkit.event.Listener physics = new org.bukkit.event.Listener() {};
+        getServer()
+                .getPluginManager()
+                .registerEvent(
+                        org.bukkit.event.block.BlockPhysicsEvent.class,
+                        physics,
+                        org.bukkit.event.EventPriority.NORMAL,
+                        (l, e) -> {},
+                        this);
+        try {
+            var edge = w.getBlockAt(29_999_999, 100, 0);
+            edge.setType(Material.STONE);
+            return edge.getType();
+        } finally {
+            org.bukkit.event.HandlerList.unregisterAll(physics);
+        }
+    }
+
+    private void prepareQuit() {
+        departing = player("pt00001");
+        departing.setLevel(11);
+        departing.setWalkSpeed(0.3f);
+        departing.setFoodLevel(13);
+        departing.setHealth(7);
+        departing.getInventory().setItem(0, new org.bukkit.inventory.ItemStack(Material.STONE, 5));
+    }
+
+    /** The commands of the listeners that act on the next event: arm one, log what it did. */
+    private void listenerCommand(String name, World w) {
+        switch (name) {
+            case "dropcopy", "dropcopycancel" -> dropCopies.arm(name.equals("dropcopycancel"));
+            case "dropcopied" ->
+                getLogger().info("drop copies: " + dropCopies.report(w, new Location(w, 6.5, 200, -2.5)));
+            case "regen" -> blockRegen.arm();
+            default -> getLogger().info("regen: " + blockRegen.result());
+        }
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length != 1) {
-            return false;
-        }
+        if (args.length == 0) return false;
         World w = Bukkit.getWorlds().get(0);
         StructureManager structures = Bukkit.getStructureManager();
         File file = new File(getDataFolder(), "house.nbt");
@@ -248,6 +380,8 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
             switch (args[0]) {
                 case "projectile" -> getLogger().info("temporary projectile " + projectile(w));
                 case "creatures" -> getLogger().info("prepared creatures " + creatures(w));
+                case "cmi" -> getLogger().info("cmi: " + cmiCalls(w));
+                case "cmiview" -> getLogger().info("cmi view: " + worldDistances(w));
                 case "build" -> {
                     for (int x = 0; x < 3; x++) {
                         for (int z = -3; z < 0; z++) {
@@ -356,14 +490,17 @@ public final class ServerApiPlugin extends JavaPlugin implements Listener {
                     player("pt00000").getInventory().setItemInMainHand(null);
                     getLogger().info("bush planted");
                 }
-                case "preparequit" -> {
-                    departing = player("pt00001");
-                    departing.setLevel(11);
-                    departing.setWalkSpeed(0.3f);
-                    departing.setFoodLevel(13);
-                    departing.setHealth(7);
-                }
-                case "quit" -> getLogger().info("quit: " + quitState + ", online after: " + departing.isOnline());
+                case "edge" -> getLogger().info("edge: " + edge(w));
+                case "dropcopy", "dropcopycancel", "dropcopied", "regen", "regenerated" -> listenerCommand(args[0], w);
+                case "mobplace", "mobplaced", "mobremoved" -> placedMobs.command(args[0], w, getLogger());
+                case "heights", "locate", "searched" -> asyncHeights.command(args[0], w);
+                case "ride" -> rideExits.run(w, args[1], args.length > 2 ? args[2] : "");
+                case "rides" -> getLogger().info("rides: " + rideExits.report(w));
+                case "preparequit" -> prepareQuit();
+                case "quit" ->
+                    getLogger()
+                            .info("quit: " + quitState + ", online after: " + departing.isOnline() + ", after quit: "
+                                    + afterQuit + ", other thread: " + quitOtherThread);
                 case "seen" -> {
                     synchronized (seen) {
                         getLogger().info("seen: " + seen);

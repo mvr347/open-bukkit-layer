@@ -38,8 +38,6 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     private long lastEpoch = -1;
     /** The passengers a plugin gave this entity after it removed it, as Paper's removed vehicle takes them. */
     volatile List<Entity> removedRiders;
-    volatile boolean deferredRemove;
-    volatile Boolean cachedInvulnerable;
 
     protected VEntityBase(VWorld world, UUID uuid) {
         this.world = world;
@@ -51,14 +49,21 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (npc != null) {
             return npc;
         }
+        VEntity cached = Facades.cached(world, uuid, null);
+        if (cached != null) {
+            return cached;
+        }
         try {
-            return (VEntity) NEW.invokeExact(world, uuid);
+            return Facades.put((VEntity) NEW.invokeExact(world, uuid));
         } catch (Throwable t) {
             throw Native.rethrow(t);
         }
     }
 
     private static final java.util.Map<EntityType, MethodHandle> TYPED = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Whether its removal is watched, or never is ({@link Facades#watch}). */
+    volatile boolean watched;
+
     /** Its type when known without asking the server (an entity that is not in its world yet). */
     EntityType knownType;
 
@@ -79,11 +84,15 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                 || !type.getEntityClass().isInterface()) {
             return create(world, uuid);
         }
+        VEntity cached = Facades.cached(world, uuid, type);
+        if (cached != null) {
+            return cached;
+        }
         MethodHandle h = typed(type);
         try {
             VEntity e = (VEntity) h.invokeExact(world, uuid);
             e.knownType = type;
-            return e;
+            return Facades.put(e);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         }
@@ -163,7 +172,58 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
     }
 
+    /**
+     * The entities of running events about something the server adds only after them. The server
+     * already has them in its world, on Paper no world finds them yet: queries leave them out.
+     * One a listener removed stays here, by the last tick in which the server may still remove it.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<UUID, Integer> ANNOUNCED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Whether no world finds the entity {@code id}, although the server has it already or still. */
+    static boolean hidden(UUID id) {
+        if (ANNOUNCED.isEmpty()) return false;
+        Integer until = ANNOUNCED.get(id);
+        if (until == null) return false;
+        if (until >= Layer.server.getCurrentTick()) return true;
+        ANNOUNCED.remove(id, until);
+        return false;
+    }
+
+    /** Notes that the event about this entity starts or ended ({@link #hidden}). */
+    final void announced(boolean runs) {
+        if (runs) {
+            // (the spawn event of one a listener of its place event removed changes nothing)
+            if (!hidden(uuid)) ANNOUNCED.put(uuid, Integer.MAX_VALUE);
+        } else if (this instanceof VEntity v && v.removedData != null) {
+            int now = Layer.server.getCurrentTick();
+            ANNOUNCED.values().removeIf(until -> until < now);
+            ANNOUNCED.put(uuid, now + 1);
+        } else {
+            ANNOUNCED.remove(uuid, Integer.MAX_VALUE);
+        }
+    }
+
+    static void forgetAnnounced() {
+        ANNOUNCED.clear();
+    }
+
     long pendingEpoch = -1;
+    /**
+     * Whether the server made the entity but adds it only after the event that runs (a drop): its
+     * values are the server's, but as on Paper it is not valid yet.
+     */
+    boolean unadded;
+
+    final void unadded(boolean waits) {
+        unadded = waits;
+        announced(waits);
+    }
+
+    /** Whether the event that announced the pending entity still runs (see {@link #announcedBy}). */
+    private boolean inAnnouncingEvent;
+    /** Whether the server adds the pending entity as a fresh one (see {@link #announcedBy}). */
+    private boolean fresh;
 
     /** An entity about to be added at a place: reads before it exists answer from here. */
     static Entity pending(VWorld world, UUID uuid, EntityType type, Location at) {
@@ -176,7 +236,41 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         e.lastZ = at.getZ();
         e.lastYaw = at.getYaw();
         e.lastPitch = at.getPitch();
-        return e;
+        return Facades.watch(e);
+    }
+
+    /**
+     * The data and place of the entity's spawn by a plugin, in callback {@link #spawnCallback}. An
+     * event that lends the world read-only (a mob placed in a BlockPlaceEvent) has the server
+     * queue the spawn for the world's next apply point: until then reads find no entity, and the
+     * callback that spawned it reads it from here, as Paper's entity is in the world at once.
+     */
+    private volatile java.util.Map<String, Object> spawnData;
+
+    private long spawnCallback = -1;
+
+    /** Notes the spawn of the entity at {@code at} with {@code data} by a plugin's call. */
+    final void spawned(Location at, java.util.Map<String, Object> data) {
+        cacheLocation(at);
+        spawnData = data == null ? null : new java.util.HashMap<>(data);
+        spawnCallback = Ctx.outermost;
+    }
+
+    /**
+     * The data of the entity's spawn while a read that found no entity may be one its server
+     * queued: in the callback that spawned it. Null otherwise, also once it was removed there.
+     */
+    final java.util.Map<String, Object> queuedSpawn() {
+        if (spawnData == null || !Ctx.mine() || this instanceof VEntity v && v.removedData != null) return null;
+        if (spawnCallback == Ctx.outermost) return spawnData;
+        spawnData = null;
+        return null;
+    }
+
+    /** Where the layer last saw the entity, null when never. */
+    Location lastSeen() {
+        World w = lastWorld;
+        return w == null ? null : new Location(w, lastX, lastY, lastZ, lastYaw, lastPitch);
     }
 
     /** Remembers where the entity is (from an event): reads the server cannot answer use it. */
@@ -247,7 +341,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     public int getEntityId() {
         if (networkId == 0) {
             // The id stays the entity's for its life.
-            double id = prop(SoulEntities.prop.NETWORK_ID, 0);
+            double id = prop(SoulEntities.PROP_NETWORK_ID, 0);
             if (id > 0) {
                 networkId = (int) id;
             } else {
@@ -259,6 +353,13 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     /** The network id once read; 0 before. */
     private volatile int networkId;
+
+    /** The network id an event of the server names the entity with (its tracking), also once it is gone. */
+    final void networkIdIs(int id) {
+        if (id > 0 && networkId == 0) {
+            networkId = id;
+        }
+    }
 
     // ----- Metadata (Metadatable): kept per entity UUID for the server's lifetime, as Bukkit's
     // entity metadata store does.
@@ -328,7 +429,25 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (into == null) {
             return null;
         }
-        checkSession();
+        if (this instanceof VPlayerProps p
+                && p.ended()
+                && lastWorld != null
+                && !(this instanceof VPlayer v && FakeSpawn.of(v) != null)) {
+            // where the player was when its session ended, as Paper's player object keeps it
+            into.setWorld(lastWorld);
+            into.set(lastX, lastY, lastZ);
+            into.setYaw(lastYaw);
+            into.setPitch(lastPitch);
+            return into;
+        }
+        if (this instanceof VPlayer p && FakeSpawn.of(p) instanceof FakeSpawn s) {
+            return copy(s.location(), into);
+        }
+        if (this instanceof VPlayerProps p && p.keptLocation() instanceof Location at) {
+            // another thread reads while the quit listeners run: where the quit found the player
+            return copy(at, into);
+        }
+        checkReadable();
         if (this instanceof VPlayer player) {
             Location at = Commands.origin(player);
             if (at == null && Ctx.mine()) at = player.movedFrom;
@@ -339,6 +458,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                 into.setPitch(at.getPitch());
                 return into;
             }
+            if (player.publishedLocation(into, false)) return into;
         }
         boolean mine = Ctx.mine();
         if (lastWorld != null
@@ -352,10 +472,20 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             into.setPitch(lastPitch);
             return into;
         }
-        if (Ctx.asyncTask()) return onOwner(() -> getLocation(into));
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Location.SIZE);
         int status = SoulEntities.location(Ctx.current(), s.uuid(uuid), out);
+        if (status == SoulCore.STATUS_NOT_FOUND
+                && this instanceof VPlayerProps p
+                && p.keptLocation() instanceof Location at) {
+            // the read waited for the world while the player quit
+            return copy(at, into);
+        }
+        if (status == SoulCore.STATUS_NOT_FOUND
+                && (leftDuringRead() || queuedSpawn() != null)
+                && lastSeen() instanceof Location at) {
+            return copy(at, into);
+        }
         Ctx.check(status, "Entity.getLocation");
         VWorld w = Layer.server.world(EntityApi.worldIndex(out, SoulCore.Location.world));
         if (w == null) throw new IllegalStateException("Entity world is unavailable");
@@ -369,6 +499,14 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (mine) {
             remember(into.getWorld(), into.getX(), into.getY(), into.getZ(), into.getYaw(), into.getPitch());
         }
+        return into;
+    }
+
+    private static Location copy(Location from, Location into) {
+        into.setWorld(from.getWorld());
+        into.set(from.getX(), from.getY(), from.getZ());
+        into.setYaw(from.getYaw());
+        into.setPitch(from.getPitch());
         return into;
     }
 
@@ -387,15 +525,26 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         lastYaw = yaw;
         lastPitch = pitch;
         lastEpoch = Native.epoch;
+        if (spawnData != null && spawnCallback != Ctx.outermost) spawnData = null; // a later callback
+    }
+
+    /** The next read asks the server for the position. */
+    final void forgetLocation() {
+        lastWorld = null;
+    }
+
+    /**
+     * The position remembered since read epoch {@code since} still holds: only calls that read
+     * (and no plugin code) ran since then.
+     */
+    final void stillHolds(long since) {
+        if (lastEpoch >= since) lastEpoch = Native.epoch;
     }
 
     @Override
     public EntityType getType() {
         if (knownType != null) {
             return knownType;
-        }
-        if (Ctx.asyncTask()) {
-            return onOwner(this::getType);
         }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
@@ -414,8 +563,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public List<Entity> getPassengers() {
-        checkSession();
-        if (Ctx.asyncTask()) return onOwner(this::getPassengers);
+        if (LoginPlayer.of(this) != null) return List.of();
+        checkReadable();
         if (VWorldGaps.Unspawned.isUnspawned(this)) return List.of();
         List<Entity> riders = removedRiders;
         if (riders != null) {
@@ -424,6 +573,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         var s = Native.scratch();
         int[] status = new int[1];
         List<UUID> ids = EntityApi.uuids(sink -> SoulEntities.passengers(Ctx.current(), s.uuid(uuid), sink), status);
+        // A queued spawn's riders are added with it: none ride it before.
+        if (status[0] == SoulCore.STATUS_NOT_FOUND && queuedSpawn() != null) return List.of();
         Ctx.check(status[0], "Entity.getPassengers");
         List<Entity> result = new ArrayList<>(ids.size());
         for (UUID id : ids) {
@@ -436,9 +587,11 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     /** The online players Soulshale shows this entity to (Paper's tracker). */
     @Override
     public java.util.Set<org.bukkit.entity.Player> getTrackedBy() {
+        if (LoginPlayer.of(this) != null) return java.util.Set.of();
         checkSession();
-        if (VWorldGaps.Unspawned.isUnspawned(this) || removedRiders != null) return java.util.Set.of();
-        if (Ctx.asyncTask()) return onOwner(this::getTrackedBy);
+        if (unadded || VWorldGaps.Unspawned.isUnspawned(this) || removedRiders != null || awaitsSpawn()) {
+            return java.util.Set.of();
+        }
         var s = Native.scratch();
         int[] status = new int[1];
         List<UUID> ids = EntityApi.uuids(sink -> SoulEntities.viewers(Ctx.current(), s.uuid(uuid), sink), status);
@@ -461,14 +614,11 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public boolean isValid() {
-        if (deferredRemove
+        if (unadded
                 || awaitsSpawn()
                 || VWorldGaps.Unspawned.isUnspawned(this)
                 || this instanceof VEntity v && v.removedData != null) {
             return false;
-        }
-        if (Ctx.asyncTask()) {
-            return onOwner(this::isValid);
         }
         // Paper: false once the entity left its world (removed, died, exploded, unloaded).
         boolean mine = Ctx.mine();
@@ -479,7 +629,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Location.SIZE);
         int status = SoulEntities.location(Ctx.current(), s.uuid(uuid), out);
-        if (status == SoulCore.status.OK && mine) {
+        if (status == SoulCore.STATUS_OK && mine) {
             VWorld w = Layer.server.world(EntityApi.worldIndex(out, SoulCore.Location.world));
             if (w == null) throw new IllegalStateException("Entity world is unavailable");
             remember(
@@ -490,16 +640,79 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                     out.get(JAVA_FLOAT, SoulCore.Location.yaw),
                     out.get(JAVA_FLOAT, SoulCore.Location.pitch));
         }
-        if (status == SoulCore.status.NOT_FOUND) return false;
-        if (status == SoulCore.status.WRONG_OWNER && Ctx.mine()) {
-            return !(this instanceof VPlayer p) || p.isOnline();
-        }
+        if (status == SoulCore.STATUS_NOT_FOUND) return queuedSpawn() != null;
         Ctx.check(status, "Entity.isValid");
         return true;
     }
 
+    /** Whether the server has the entity: also one it adds only after the running event. */
+    final boolean present() {
+        return unadded ? !(this instanceof VEntity v && v.removedData != null) : isValid();
+    }
+
+    /**
+     * Paper's {@code isRemoved}: the entity left its world or was removed. One that is only not in
+     * a world yet (its own spawn event runs, a plugin made it) is not valid, but not removed.
+     */
+    final boolean removed() {
+        if (this instanceof VEntity v) {
+            if (v.removedData != null || v.removedInSpawnEvent || v.kept(VEntity.KEPT_CONVERTED, 0) != 0) return true;
+            var state = VWorldGaps.Unspawned.state(v);
+            if (state != null) return state.removed;
+            if (VEntityKinds.detached(v) != null) return false;
+        }
+        return !unadded && !awaitsSpawn() && !isValid();
+    }
+
     boolean awaitsSpawn() {
-        return pendingEpoch >= 0 && pendingEpoch == Native.epoch;
+        return pendingEpoch >= 0
+                && (pendingEpoch == Native.epoch || inAnnouncingEvent || this instanceof VEntity v && v.inSpawnEvent);
+    }
+
+    /**
+     * Lets the pending entity await its spawn in every stage of the event that announced it, not
+     * only in the first (each stage is a read epoch of its own). {@code fresh}: the server adds it
+     * with a fresh entity's values, which its reads answer until then (Paper's entity has them
+     * before it is added).
+     */
+    EventStates.Fire announcedBy(EventStates.Fire fire, boolean fresh) {
+        return announcedBy(fire, fresh, null);
+    }
+
+    /** {@link #announcedBy(EventStates.Fire, boolean)}; {@code last} runs after the last stage, the entity still awaiting its spawn. */
+    EventStates.Fire announcedBy(EventStates.Fire fire, boolean fresh, Runnable last) {
+        if (fire == null) return null;
+        inAnnouncingEvent = true;
+        announced(true);
+        this.fresh = fresh;
+        return fire.then(() -> {
+            try {
+                if (last != null) last.run();
+            } finally {
+                announced(false);
+                inAnnouncingEvent = false;
+            }
+        });
+    }
+
+    /**
+     * {@code fire}, an event about this entity before the server adds it. What Paper does with one
+     * its listeners refuse ({@code refused}): {@code discards} removes it, else it is only never
+     * added; either way it still answers and is copied afterwards.
+     */
+    EventStates.Fire unaddedIn(EventStates.Fire fire, java.util.function.BooleanSupplier refused, boolean discards) {
+        unadded(true);
+        return fire.then(() -> {
+            unadded(false);
+            if (!refused.getAsBoolean()) return;
+            if (discards) ((VEntityCommon) this).keepRemoved();
+            else ((VEntityCommon) this).neverAdded();
+        });
+    }
+
+    /** Whether a read answers a fresh entity's value: the entity is not in the world yet. */
+    final boolean freshUntilSpawn() {
+        return fresh && awaitsSpawn();
     }
 
     // ----- What the API interfaces of entity kinds ask often (Tameable, Projectile, Ageable,
@@ -518,37 +731,91 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     }
 
     protected double prop(int prop, double fallback) {
-        if (this instanceof VEntity v && v.removedData != null) return kept(prop, fallback);
+        if (this instanceof VPlayerProps p) {
+            Double last = p.finalProp(prop);
+            if (last != null) return last;
+        }
+        if (this instanceof VEntity v && v.removedData instanceof java.util.Map<String, Object> data) {
+            // Paper's removed entity keeps its fields: what a plugin set since, else its data (its
+            // health only where it was kept: the data of a converted or killed one is older)
+            Double set = keptValue(prop);
+            if (set != null || prop == SoulEntities.PROP_HEALTH) return set != null ? set : fallback;
+            return VWorldGaps.Unspawned.State.spawnProperty(data, prop, fallback);
+        }
         var state = VWorldGaps.Unspawned.state(this);
         if (state != null) return state.property(prop, fallback);
-        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE && Ctx.asyncTask()) {
-            Boolean cached = cachedInvulnerable;
-            if (cached != null) return cached ? 1.0 : 0.0;
-        }
-        if (Ctx.asyncTask()) return onOwner(() -> prop(prop, fallback));
-        checkSession();
+        if (freshUntilSpawn()) return fallback;
+        checkReadable();
         Native.scratch();
         int[] status = new int[1];
         double value = Api.prop(uuid, prop, status);
-        if (status[0] == SoulCore.status.INVALID_ARGUMENT && localPlayerProperty(prop)) return kept(prop, fallback);
-        Ctx.check(status[0], "Entity property " + prop);
-        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
-            cachedInvulnerable = value != 0;
+        if (status[0] == SoulCore.STATUS_NOT_FOUND
+                && this instanceof VPlayerProps p
+                && p.finalProp(prop) instanceof Double last) {
+            return last; // the read waited for the world while the player quit
         }
+        if (status[0] == SoulCore.STATUS_NOT_FOUND && leftDuringRead()) return prop(prop, fallback);
+        if (status[0] == SoulCore.STATUS_INVALID_ARGUMENT && localPlayerProperty(prop)) return kept(prop, fallback);
+        if (status[0] == SoulCore.STATUS_NOT_FOUND && queuedSpawn() instanceof java.util.Map<String, Object> data) {
+            // A new mob has its type's full health unless its data gives one.
+            if (prop == SoulEntities.PROP_MAX_HEALTH
+                    || prop == SoulEntities.PROP_HEALTH && !data.containsKey("Health")) {
+                Double max = EntityDefaults.base(getType(), "minecraft:max_health");
+                if (max != null) return max;
+            }
+            return VWorldGaps.Unspawned.State.spawnProperty(data, prop, fallback);
+        }
+        Ctx.check(status[0], "Entity property " + prop);
         return value;
+    }
+
+    /**
+     * Whether the server has no such entity because it left its world while this thread's read waited
+     * for it: its kept state answers from now on, as the fields of Paper's removed entity.
+     */
+    final boolean leftDuringRead() {
+        return this instanceof VEntity v && v.removedNow();
     }
 
     private boolean localPlayerProperty(int prop) {
         return this instanceof VPlayer
                 && (prop == VEntityTraits.JUMPING
                         || prop == VEntityTraits.NO_ACTION_TICKS
-                        || prop == SoulEntities.prop.BODY_YAW);
+                        || prop == SoulEntities.PROP_BODY_YAW);
+    }
+
+    /** Takes the kept state of {@code from}, another facade of the same removed entity: both answer and keep alike from now on. */
+    final void shareGone(VEntityBase from) {
+        synchronized (from) {
+            if (from.kept == null) from.kept = new java.util.concurrent.ConcurrentHashMap<>();
+            if (from.detached == null) from.detached = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+        }
+        kept = from.kept;
+        detached = from.detached;
+        removedRiders = from.removedRiders;
+        if (from.lastWorld != null) {
+            lastWorld = from.lastWorld;
+            lastX = from.lastX;
+            lastY = from.lastY;
+            lastZ = from.lastZ;
+            lastYaw = from.lastYaw;
+            lastPitch = from.lastPitch;
+        }
     }
 
     /** The kept value of a property ({@link #keep}), null when none. */
     final Double keptValue(int prop) {
         java.util.Map<Integer, Double> k = kept;
         return k == null ? null : k.get(prop);
+    }
+
+    /**
+     * What a plugin set on an entity after it was removed ({@link #keep}), null when nothing: Paper's removed entity
+     * keeps its fields. Of a player who left or still logs in, the value it holds without the server.
+     */
+    static Double removedKept(Object e, int prop) {
+        if (e instanceof VPlayerProps p) return p.finalProp(prop);
+        return e instanceof VEntity v && v.removedData != null ? v.keptValue(prop) : null;
     }
 
     /** The server took a value of the property again: the kept one goes. */
@@ -612,12 +879,12 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public float getFallDistance() {
-        return (float) prop(SoulEntities.prop.FALL_DISTANCE, 0);
+        return (float) prop(SoulEntities.PROP_FALL_DISTANCE, 0);
     }
 
     @Override
     public void setFallDistance(float distance) {
-        setProp(SoulEntities.prop.FALL_DISTANCE, Math.max(0, distance), "Entity.setFallDistance");
+        setProp(SoulEntities.PROP_FALL_DISTANCE, Math.max(0, distance), "Entity.setFallDistance");
     }
 
     /**
@@ -628,7 +895,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     public static void gone(Object self, IllegalStateException e) {
         if (!(self instanceof VEntity v)
                 || e.getClass() == IllegalStateException.class && ANSWERS.contains(e.getMessage())
-                || v.removedData == null) {
+                || !v.removedNow()) {
             throw e;
         }
     }
@@ -713,7 +980,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
         var s = Native.scratch();
         return SoulEntities.location(Ctx.current(), s.uuid(uuid), s.alloc(SoulCore.Location.SIZE))
-                == SoulCore.status.NOT_FOUND;
+                == SoulCore.STATUS_NOT_FOUND;
     }
 
     /**
@@ -826,11 +1093,12 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
     }
 
-    protected final <T> T onOwner(java.util.function.Supplier<T> body) {
-        return Layer.server.scheduler.onWorldAndWait(worldId(), () -> {
+    /** {@link #checkSession} of a read: the events of a player that just quit still read it. */
+    final void checkReadable() {
+        if (!watched && this instanceof VEntity v) Facades.watch(v);
+        if (!(this instanceof VPlayer p && Events.quitting(p))) {
             checkSession();
-            return body.get();
-        });
+        }
     }
 
     protected final void write(java.util.function.IntSupplier call, String what) {
@@ -838,19 +1106,13 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             throw new UnsupportedOperationException(what + " requires a live entity");
         }
         checkSession();
-        int status = Ctx.asyncTask() ? onOwner(call::getAsInt) : call.getAsInt();
-        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
-            Layer.server.scheduler.onWorld(w.id, () -> {
-                if (isValid()) {
-                    call.getAsInt();
-                }
-            });
-            return;
-        }
-        Ctx.check(status, what);
+        Ctx.check(call.getAsInt(), what);
     }
 
     protected void setProp(int prop, double value, String what) {
+        if (this instanceof VPlayerProps p && p.keepFinal(prop, value)) {
+            return;
+        }
         if (this instanceof VEntity v && v.removedData != null) {
             keep(prop, value);
             return;
@@ -860,35 +1122,21 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             state.setProperty(prop, value);
             return;
         }
-        if (Ctx.asyncTask()) {
-            onOwner(() -> {
-                setProp(prop, value, what);
-                return null;
-            });
-            return;
-        }
         checkSession();
         Native.scratch();
         int status = Api.setProp(uuid, prop, value);
-        if (status == SoulCore.status.INVALID_ARGUMENT && localPlayerProperty(prop)) {
+        if (status == SoulCore.STATUS_INVALID_ARGUMENT && localPlayerProperty(prop)) {
             keep(prop, value);
             return;
         }
-        if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0 && getWorld() instanceof VWorld w) {
-            Layer.server.scheduler.onWorld(w.id, () -> {
-                if (isValid()) {
-                    setProp(prop, value, what);
-                }
-            });
-            if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
-                cachedInvulnerable = value != 0;
-            }
+        if (status == SoulCore.STATUS_NOT_FOUND && this instanceof VEntity v && v.removedNow()) {
+            keep(prop, value);
             return;
         }
         Ctx.check(status, what);
         unkeep(prop);
-        if (this instanceof VPlayer && prop == SoulEntities.prop.INVULNERABLE) {
-            cachedInvulnerable = value != 0;
+        if (queuedSpawn() instanceof java.util.Map<String, Object> data) {
+            VWorldGaps.Unspawned.State.setSpawnProperty(data, prop, value);
         }
     }
 }

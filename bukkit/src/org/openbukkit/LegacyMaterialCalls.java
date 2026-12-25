@@ -243,7 +243,7 @@ public final class LegacyMaterialCalls {
             return cf.transformClass(model, transform);
         } catch (RuntimeException e) {
             org.openbukkit.jvm.Native.log(
-                    org.openbukkit.abi.SoulCore.log_level.WARN,
+                    org.openbukkit.abi.SoulCore.LOG_LEVEL_WARN,
                     "Class " + model.thisClass().asInternalName() + " could not be adapted to legacy materials (" + e
                             + "); it is loaded as it is");
             return bytes;

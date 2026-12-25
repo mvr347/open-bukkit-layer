@@ -48,7 +48,7 @@ public final class BedrockPlayer implements FloodgatePlayer {
         int status = Native.forEach(
                 sink -> SoulBedrock.player(Native.plugin, s.uuid(uuid), sink),
                 facts -> out[0] = new BedrockPlayer(uuid, facts));
-        return status == SoulCore.status.OK ? out[0] : null;
+        return status == SoulCore.STATUS_OK ? out[0] : null;
     }
 
     private static String text(MemorySegment rec, long offset) {

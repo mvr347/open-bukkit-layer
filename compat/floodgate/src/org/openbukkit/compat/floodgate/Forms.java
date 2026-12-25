@@ -34,7 +34,7 @@ final class Forms {
         }
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
-        if (SoulBedrock.send_form(Native.plugin, s.uuid(player), s.str(json), out) != SoulCore.status.OK) {
+        if (SoulBedrock.send_form(Native.plugin, s.uuid(player), s.str(json), out) != SoulCore.STATUS_OK) {
             return false;
         }
         PENDING.put(out.get(JAVA_INT, 0), new Pending(player, answer));
@@ -59,7 +59,7 @@ final class Forms {
         try {
             pending.answer.accept(data);
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "[floodgate] A form handler failed: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "[floodgate] A form handler failed: " + Native.trace(t));
         }
     }
 

@@ -355,7 +355,7 @@ final class VEntityMobsMore {
             if (this instanceof org.bukkit.entity.Villager) {
                 VEntityActions.act(
                         this,
-                        org.openbukkit.abi.SoulEntities.entity_action.VILLAGER_ADD_TRADES,
+                        org.openbukkit.abi.SoulEntities.ENTITY_ACTION_VILLAGER_ADD_TRADES,
                         1,
                         null,
                         null,
@@ -401,7 +401,8 @@ final class VEntityMobsMore {
 
         @Override
         default MerchantRecipe getRecipe(int i) {
-            return getRecipes().get(i);
+            List<MerchantRecipe> recipes = getRecipes();
+            return recipes.get(Objects.checkIndex(i, recipes.size()));
         }
 
         @Override

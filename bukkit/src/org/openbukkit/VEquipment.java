@@ -3,6 +3,7 @@ package org.openbukkit;
 
 import java.util.Map;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -55,65 +56,114 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
     }
 
     private int read(EquipmentSlot slot, String[] snbt) {
+        if (entity.removedData != null) return kept(slot, snbt);
         var state = entity.draft;
-        if (state == null) return EntityApi.slot(entity.getUniqueId(), names(slot)[0], snbt);
-        if (state.handle() == 0) {
-            ItemStack item = state.deferredEquipment.get(slot);
-            snbt[0] = item == null || item.isEmpty() ? "{}" : VItemStack.snbt(item);
-            return SoulCore.status.OK;
+        if (state == null || state.handle() == 0) {
+            int status = EntityApi.slot(entity.getUniqueId(), names(slot)[0], snbt);
+            return status != SoulCore.STATUS_OK && entity.removedNow() ? kept(slot, snbt) : status;
         }
         var out = Native.scratch().alloc(Long.BYTES);
         int status = SoulEntities.prepared_slot(Native.plugin, state.prepared, index(slot), out);
-        if (status == SoulCore.status.OK) {
+        if (status == SoulCore.STATUS_OK) {
             String text = Api.takeInventory(out.get(java.lang.foreign.ValueLayout.JAVA_LONG, 0));
             snbt[0] = text.isEmpty() ? "{}" : text;
         }
         return status;
     }
 
-    private int write(EquipmentSlot slot, ItemStack item) {
-        var state = entity.draft;
-        if (state != null && state.handle() == 0) {
-            state.deferredEquipment.put(slot, item == null || item.isEmpty() ? null : item.clone());
-            return SoulCore.status.OK;
+    /**
+     * A slot of a removed entity, from its kept data: Paper's removed entity keeps its equipment.
+     * Never the server's (an entity loaded again under the same UUID is another one).
+     */
+    private int kept(EquipmentSlot slot, String[] snbt) {
+        Map<String, Object> data = entity.removedData;
+        synchronized (data) {
+            Object item = data.get("equipment") instanceof Map<?, ?> m ? m.get(names(slot)[1]) : null;
+            snbt[0] = item instanceof Map<?, ?> i && !i.isEmpty() ? Snbt.write(item) : "{}";
         }
+        return SoulCore.STATUS_OK;
+    }
+
+    /** Sets a slot of a removed entity in its kept data only, as on Paper: nothing reaches a world. */
+    @SuppressWarnings("unchecked")
+    private int keep(EquipmentSlot slot, String snbt) {
+        Map<String, Object> data = entity.removedData;
+        synchronized (data) {
+            Map<String, Object> equipment = data.get("equipment") instanceof Map<?, ?> m
+                    ? (Map<String, Object>) m
+                    : new java.util.LinkedHashMap<>();
+            data.put("equipment", equipment);
+            Map<String, Object> item = Snbt.compound(snbt);
+            if (item.isEmpty()) {
+                equipment.remove(names(slot)[1]);
+            } else {
+                equipment.put(names(slot)[1], item);
+            }
+        }
+        return SoulCore.STATUS_OK;
+    }
+
+    private int write(EquipmentSlot slot, ItemStack item) {
         String snbt = VItemStack.snbt(item);
-        if (state == null) return EntityApi.setSlot(entity.getUniqueId(), names(slot)[0], snbt);
+        if (entity.removedData != null) return keep(slot, snbt);
         long stack = Api.inventoryStack(snbt);
         try {
-            return SoulEntities.set_prepared_slot(Native.plugin, state.prepared, index(slot), stack);
+            return write(slot, item, stack);
         } finally {
             Api.release(stack);
         }
     }
 
+    /** Writes {@code stack}, the handle of {@code item}, into a slot of an entity that is there. */
+    private int write(EquipmentSlot slot, ItemStack item, long stack) {
+        var state = entity.draft;
+        if (state == null || state.handle() == 0) {
+            int status = EntityApi.setSlot(entity.getUniqueId(), names(slot)[0], stack);
+            return status != SoulCore.STATUS_OK && entity.removedNow() ? keep(slot, VItemStack.snbt(item)) : status;
+        }
+        return SoulEntities.set_prepared_slot(Native.plugin, state.prepared, index(slot), stack);
+    }
+
+    /** A copy of the slot's stack, as Paper's: changes of it stay out of the slot ({@link #live}). */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(entity.worldId(), () -> getItem(slot));
-        }
+        return stack(slot);
+    }
+
+    private VItemStack stack(EquipmentSlot slot) {
         String[] snbt = new String[1];
         Ctx.check(read(slot, snbt), "EntityEquipment.getItem");
-        VItemStack v = VItemStack.fromSnbt(snbt[0]);
-        // A mirror of the slot, as Paper's: its changes write through.
-        return v.isEmpty() ? v : v.mirror(this, slot.ordinal());
+        return VItemStack.fromSnbt(snbt[0]);
+    }
+
+    /**
+     * The stack in a slot of {@code who} whose changes write through, where Paper hands out the
+     * entity's own stack (a player's always is).
+     */
+    static ItemStack live(LivingEntity who, EquipmentSlot slot) {
+        EntityEquipment equipment = who.getEquipment();
+        if (!(equipment instanceof VEquipment e)) return equipment.getItem(slot);
+        VItemStack v = e.stack(slot);
+        return v.isEmpty() ? v : v.mirror(e, slot.ordinal());
     }
 
     private String raw(EquipmentSlot slot) {
         String[] snbt = new String[1];
-        return read(slot, snbt) == SoulCore.status.OK ? VItemStack.Slots.raw(VItemStack.fromSnbt(snbt[0])) : null;
+        return read(slot, snbt) == SoulCore.STATUS_OK ? VItemStack.Slots.raw(VItemStack.fromSnbt(snbt[0])) : null;
     }
 
     @Override
     public String writeBack(int slot, VItemStack stack, String before) {
         EquipmentSlot equipment = EquipmentSlot.values()[slot];
         String now = raw(equipment);
-        if (now == null || !now.equals(before) || write(equipment, stack) != SoulCore.status.OK) return null;
-        return raw(equipment);
+        if (now == null || !now.equals(before)) return null;
+        return WornItem.change(
+                entity, equipment, () -> write(equipment, stack) == SoulCore.STATUS_OK ? raw(equipment) : null);
     }
 
     @Override
     public void setItem(EquipmentSlot slot, ItemStack item) {
+        WornItem.replace(entity, slot);
         Ctx.check(write(slot, item), "EntityEquipment.setItem");
     }
 
@@ -232,9 +282,13 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
     @Override
     public void setArmorContents(ItemStack[] items) {
         EquipmentSlot[] slots = {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
-        for (int i = 0; i < slots.length; i++) {
-            setItem(slots[i], items != null && i < items.length ? items[i] : null);
+        VItemStack[] stacks = VInventory.copies(items, slots.length);
+        if (entity.removedData != null) {
+            for (int i = 0; i < slots.length; i++) setItem(slots[i], stacks[i]);
+            return;
         }
+        VInventory.withHandles(
+                stacks, (i, handle) -> Ctx.check(write(slots[i], stacks[i], handle), "EntityEquipment.setItem"));
     }
 
     @Override

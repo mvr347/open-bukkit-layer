@@ -112,7 +112,7 @@ final class ClassCache {
                             if (!told) {
                                 told = true;
                                 Native.log(
-                                        SoulCore.log_level.INFO,
+                                        SoulCore.LOG_LEVEL_INFO,
                                         "The JVM class cache waits for memory: writing all "
                                                 + classes + " classes takes about " + needMib(classes) + " MiB, " + free
                                                 + " MiB are free (" + (limited ? "memory limit" : "available memory")
@@ -415,7 +415,7 @@ final class ClassCache {
             Files.deleteIfExists(log);
             Files.deleteIfExists(archive.resolveSibling("jvm-classes.failed"));
             Native.log(
-                    SoulCore.log_level.INFO,
+                    SoulCore.LOG_LEVEL_INFO,
                     "JVM class cache written (" + (Files.size(archive) >> 20) + " MiB in "
                             + (System.nanoTime() - start) / 1_000_000 + " ms"
                             + (limit < classes
@@ -552,7 +552,7 @@ final class ClassCache {
             Files.deleteIfExists(jar);
         }
         Native.log(
-                SoulCore.log_level.DEBUG,
+                SoulCore.LOG_LEVEL_DEBUG,
                 "JVM class cache: " + written.size() + " of Mojang's classes as NMS mode defines them");
         return out.toString();
     }
@@ -568,7 +568,7 @@ final class ClassCache {
             // then the next start tries again
         }
         Native.log(
-                SoulCore.log_level.WARN,
+                SoulCore.LOG_LEVEL_WARN,
                 "The JVM class cache was not written (" + why
                         + "; tried again when the plugins, the layer or the JVM options change, or after 7 days");
     }

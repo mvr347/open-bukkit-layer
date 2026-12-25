@@ -24,7 +24,6 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -43,10 +42,11 @@ public final class SelfTest {
         long t0 = System.nanoTime();
         System.gc();
         long heap0 = used();
-        Nms.bootstrap(new FakeHost());
+        FakeHost host = new FakeHost();
+        Nms.bootstrap(host);
         long t1 = System.nanoTime();
         Path packs = Files.createTempDirectory("nms-selftest");
-        List<String> diff = Nms.start(packs.resolve("datapacks"), List.of("vanilla"));
+        List<String> diff = startWithEarlyHandshake(packs.resolve("datapacks"));
         check(diff.isEmpty(), "registries consistent: " + diff);
         long t2 = System.nanoTime();
         System.gc();
@@ -101,6 +101,7 @@ public final class SelfTest {
                                 0,
                                 null));
         check(info.entries().size() == 1, "Paper's ClientboundPlayerInfoUpdatePacket(EnumSet, Entry)");
+        poseFlags(host, player, npc);
         player.connection.send(info);
         for (int i = 0; i < 100 && SENT.getOrDefault(uuid, List.of()).size() < 5; i++) {
             Thread.sleep(10);
@@ -114,6 +115,8 @@ public final class SelfTest {
         check(sent.size() == 5, "5 packets on the player's connection, got " + ids);
         check(ids.get(0).equals(ids.get(3)), "bundle delimiters " + ids);
 
+        SelfTestChunkViews.run((ShadowLevel) level, host.chunks);
+        SelfTestChunkViews.viewers(host, player);
         valuesAndPaperMembers();
         // Method handles: reflection would resolve every method's types, also getBukkitEntity()'s CraftBukkit ones.
         var lookup = java.lang.invoke.MethodHandles.publicLookup();
@@ -147,12 +150,22 @@ public final class SelfTest {
                 player.startRiding(seat, true, true) && player.getVehicle() == seat,
                 "player mounts a packet-only seat (sit plugins)");
         player.stopRiding();
+        ArmorStand onHead = new ArmorStand(EntityTypes.ARMOR_STAND, level);
+        check(
+                !onHead.startRiding(player, false, true)
+                        && onHead.startRiding(player, true, true)
+                        && onHead.getVehicle() == player,
+                "a forced ride mounts a player as Paper's does, an unforced one does not (sit plugins)");
+        onHead.stopRiding();
         levelMembers(level, player);
         worldMembers(level);
         paperChunks(level);
         lateTap(uuid, player);
         channelListeners();
+        LoginSelfTest.loginWhileATimerWaits();
         objectHandlers();
+        fakePlayers(host, level);
+        fakePlayersLater(host, level);
         System.gc();
         System.out.printf(
                 "NMS self test passed; heap now +%d MiB, classes %d%n",
@@ -162,8 +175,155 @@ public final class SelfTest {
         System.exit(0);
     }
 
+    /**
+     * #1960, what bot plugins do (FakePlayerPlugin): their own {@code ServerPlayer}, placed with
+     * {@code placeNewPlayer}, is online and the mirror at once; the position the plugin moves it to
+     * goes to Soulshale as its client's move and stays while that is on its way, a teleport of
+     * Soulshale reaches it, and {@code PlayerList.remove} lets it quit at once. The getters of
+     * {@code DedicatedServer} read its settings.
+     */
+    private static void fakePlayers(FakeHost host, ServerLevel level) throws Throwable {
+        var server = (net.minecraft.server.dedicated.DedicatedServer) Nms.server();
+        check(server.viewDistance() > 0 && server.getMotd() != null, "DedicatedServer.settings");
+        check(
+                level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.NATURAL_HEALTH_REGENERATION)
+                        && server.getGameRules() == level.getGameRules(),
+                "the level's game rules");
+        UUID id = UUID.randomUUID();
+        ServerPlayer bot = new ServerPlayer(
+                Nms.server(), level, new com.mojang.authlib.GameProfile(id, "Bot"), ClientInformation.createDefault());
+        bot.setPos(10.5, 80, -3.5);
+        Nms.server().getPlayerList().placeNewPlayer(null, bot, null);
+        NmsHost.Player info = host.placed.get(id);
+        check(info != null && info.x() == 10.5 && info.z() == -3.5, "placeNewPlayer places the plugin's player");
+        check(
+                Nms.player(id) == bot && Nms.server().getPlayerList().getPlayer(id) == bot && bot.getId() == 77,
+                "the plugin's player is the mirror at once");
+        // The plugin's physics (doTick) moves it; its touches take nothing Soulshale's player takes.
+        bot.doTick();
+        check(
+                ShadowLevel.reactsToTouch(net.minecraft.world.entity.item.ItemEntity.class)
+                        && ShadowLevel.reactsToTouch(net.minecraft.world.entity.ExperienceOrb.class)
+                        && ShadowLevel.reactsToTouch(net.minecraft.world.entity.projectile.arrow.Arrow.class)
+                        && !ShadowLevel.reactsToTouch(ArmorStand.class)
+                        && level.getEntities(bot, bot.getBoundingBox().inflate(100)).stream()
+                                .noneMatch(e -> ShadowLevel.reactsToTouch(e.getClass())),
+                "a placed player's touches find no item, orb or arrow");
+        bot.setPos(11.5, 80, -3.5);
+        Nms.tick();
+        byte[] move = host.fed.size() < 2 ? null : host.fed.get(host.fed.size() - 2);
+        byte[] tickEnd = host.fed.isEmpty() ? null : host.fed.get(host.fed.size() - 1);
+        byte[] expected = Nms.encode(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(
+                11.5, 80, -3.5, 0, 0, bot.onGround(), false));
+        check(
+                java.util.Arrays.equals(move, expected)
+                        && java.util.Arrays.equals(
+                                tickEnd,
+                                Nms.encode(
+                                        net.minecraft.network.protocol.game.ServerboundClientTickEndPacket.INSTANCE)),
+                "its move goes to Soulshale as its client's, with the end of its tick");
+        Thread.sleep(30);
+        check(Nms.player(id) == bot && bot.getX() == 11.5, "the mirror keeps its move while it is on its way");
+        // What a bot plugin feeds its listener (an attack) is its client's input.
+        var attack = new net.minecraft.network.protocol.game.ServerboundAttackPacket(4242);
+        try {
+            attack.handle(bot.connection);
+        } catch (net.minecraft.server.RunningOnDifferentThreadException handedOver) {
+            // as Mojang's handlers off the server thread
+        }
+        check(
+                java.util.Arrays.equals(host.fed.get(host.fed.size() - 1), Nms.encode(attack)),
+                "a packet fed to its listener goes to Soulshale");
+        host.placed.put(id, FakeHost.at(info, id, "Bot", 77, info.dimension(), 100.5, 64, 7.5));
+        Thread.sleep(30);
+        check(Nms.player(id) == bot && bot.getX() == 100.5 && bot.getZ() == 7.5, "a teleport of Soulshale reaches it");
+        Nms.server().getPlayerList().remove(bot);
+        check(!host.placed.containsKey(id), "PlayerList.remove lets it quit");
+        Nms.quit(id);
+        check(Nms.server().getPlayerList().getPlayer(id) == null, "out of the player list");
+    }
+
+    /**
+     * #1969: {@code placeNewPlayer} in an event inside its world's step, which Soulshale places
+     * after the world's tick: the plugin's player stays the mirror (in the player list) until it
+     * joins and is a placed player from then on, a removal meanwhile lets it quit once it joined,
+     * and one that never joins stops being a mirror.
+     */
+    private static void fakePlayersLater(FakeHost host, ServerLevel level) {
+        var list = Nms.server().getPlayerList();
+        host.later = true;
+        UUID id = UUID.randomUUID();
+        ServerPlayer bot = new ServerPlayer(
+                Nms.server(),
+                level,
+                new com.mojang.authlib.GameProfile(id, "Later"),
+                ClientInformation.createDefault());
+        bot.setPos(4.5, 80, 2.5);
+        list.placeNewPlayer(null, bot, null);
+        Nms.tick();
+        check(
+                list.getPlayer(id) == bot && host.placings.contains("placing " + id) && !host.placed.containsKey(id),
+                "placeNewPlayer inside a world's step answers, the plugin's player stays its mirror");
+        host.placed.put(id, host.waiting.remove(id));
+        Nms.tick();
+        check(Nms.player(id) == bot && list.getPlayer(id) == bot, "it is the placed player once it joined");
+        list.remove(bot);
+        check(!host.placed.containsKey(id), "PlayerList.remove lets it quit");
+        Nms.quit(id);
+
+        UUID gone = UUID.randomUUID();
+        ServerPlayer removed = new ServerPlayer(
+                Nms.server(),
+                level,
+                new com.mojang.authlib.GameProfile(gone, "Gone"),
+                ClientInformation.createDefault());
+        list.placeNewPlayer(null, removed, null);
+        list.remove(removed);
+        host.placed.put(gone, host.waiting.remove(gone));
+        Nms.tick();
+        check(!host.placed.containsKey(gone), "a player removed while it waited quits once it joined");
+        Nms.quit(gone);
+
+        UUID never = UUID.randomUUID();
+        ServerPlayer lost = new ServerPlayer(
+                Nms.server(),
+                level,
+                new com.mojang.authlib.GameProfile(never, "Never"),
+                ClientInformation.createDefault());
+        list.placeNewPlayer(null, lost, null);
+        for (int i = 0; i < 25; i++) {
+            Nms.tick();
+        }
+        check(
+                list.getPlayer(never) == null && host.placings.contains("failed " + never),
+                "a player that never joins is no mirror any more");
+        host.waiting.clear();
+        host.later = false;
+    }
+
+    /**
+     * What GSit does to show a player lying: the mirror's invisible flag and glowing tag reach the
+     * server, an NPC's do not, and the mirror has the client's skin parts and main hand to copy.
+     */
+    private static void poseFlags(FakeHost host, ServerPlayer player, ServerPlayer npc) {
+        player.setInvisible(true);
+        player.setGlowingTag(false);
+        npc.setInvisible(true);
+        check(
+                host.flags.equals(
+                        List.of("invisible " + player.getUUID() + " true", "glowing " + player.getUUID() + " false")),
+                "a mirror's setInvisible and setGlowingTag reach the server, an NPC's not: " + host.flags);
+        check(player.isInvisible(), "the mirror is invisible itself");
+        check(
+                player.clientInformation().modelCustomisation() == 0x7f
+                        && player.getMainArm() == net.minecraft.world.entity.HumanoidArm.LEFT,
+                "the mirror has the client's skin parts and main hand");
+        host.flags.clear();
+    }
+
     /** Items and texts from their SNBT and JSON forms, and Paper's members of Mojang's classes. */
     private static void valuesAndPaperMembers() throws Throwable {
+        ItemSelfTest.itemsAsMojangReadsThem();
         ItemStack sword = Values.item(
                 "{id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:sharpness\":5}}}");
         check(sword.getCount() == 1 && sword.isEnchanted(), "item from SNBT");
@@ -177,6 +337,19 @@ public final class SelfTest {
                         .getDeclaredField("gameProfile")
                         .getModifiers()),
                 "Paper's public Player.gameProfile");
+        int maxValue = net.minecraft.world.entity.ai.attributes.RangedAttribute.class
+                .getDeclaredField("maxValue")
+                .getModifiers();
+        check(
+                java.lang.reflect.Modifier.isPublic(maxValue) && !java.lang.reflect.Modifier.isFinal(maxValue),
+                "Paper's public, not final RangedAttribute.maxValue (EliteMobs)");
+        check(
+                net.minecraft.world.entity.Entity.class
+                        .getDeclaredField("trackedEntity")
+                        .getType()
+                        .getName()
+                        .equals("net.minecraft.server.level.ChunkMap$TrackedEntity"),
+                "Paper's Entity.trackedEntity (ESU)");
         // Iris finds these by their exact modifiers (protected int, private final List, protected final Either).
         int height = net.minecraft.world.level.levelgen.structure.ScatteredFeaturePiece.class
                 .getDeclaredField("heightPosition")
@@ -241,6 +414,9 @@ public final class SelfTest {
                 "A refused block write fails in the shadow level");
         check(level.getWaypointManager() != null, "the shadow level has a waypoint manager (sit plugins)");
         check(
+                ((net.minecraft.server.dedicated.DedicatedServer) Nms.server()).getProperties() != null,
+                "DedicatedServer.getProperties() reads server.properties (BlockReports)");
+        check(
                 Nms.server().getWorldData().enabledFeatures().contains(net.minecraft.world.flag.FeatureFlags.VANILLA),
                 "MinecraftServer.getWorldData() (Worlds)");
         check(
@@ -299,6 +475,7 @@ public final class SelfTest {
                                         .size()
                                 == 1,
                 "Paper's Ingredient.ofStacks (CustomCrafting)");
+        LayerStartSelfTest.run();
         ArmorStand seat = new ArmorStand(EntityTypes.ARMOR_STAND, level);
         seat.setPos(2, 70, 2);
         var lookup = PaperMembers.entityLookup(level);
@@ -572,12 +749,12 @@ public final class SelfTest {
                 .lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)
                 .getOrThrow(net.minecraft.world.level.biome.Biomes.DESERT);
         net.minecraft.world.level.chunk.ChunkAccess.class
-                .getMethod("setNoiseBiome", int.class, int.class, int.class, net.minecraft.core.Holder.class)
-                .invoke(copy, 1, 0, 2, desert);
+                .getMethod("setBiome", int.class, int.class, int.class, net.minecraft.core.Holder.class)
+                .invoke(copy, 5, 0, 9, desert);
         check(
-                copy.getNoiseBiome(1, 0, 2).is(net.minecraft.world.level.biome.Biomes.DESERT)
-                        && !copy.getNoiseBiome(0, 0, 0).is(net.minecraft.world.level.biome.Biomes.DESERT),
-                "Paper's ChunkAccess.setNoiseBiome");
+                copy.getBiome(5, 0, 9).is(net.minecraft.world.level.biome.Biomes.DESERT)
+                        && !copy.getBiome(4, 0, 9).is(net.minecraft.world.level.biome.Biomes.DESERT),
+                "Paper's ChunkAccess.setBiome");
         var map = level.getChunkSource().chunkMap;
         check(
                 map.getClass().getMethod("getVisibleChunkIfPresent", long.class).invoke(map, 0L) == null
@@ -640,6 +817,8 @@ public final class SelfTest {
                         && Taps.channel(uuid) != null
                         && channel(player) == Taps.channel(uuid)
                         && Taps.channel(uuid).pipeline().get("selftest-late-write") != null
+                        // The tap closes the mirror's own channel on its event loop.
+                        && own.closeFuture().awaitUninterruptibly(1000)
                         && !own.isOpen()
                         && Taps.channel(uuid).pipeline().get(io.netty.handler.flow.FlowControlHandler.class) == null,
                 "handlers added to a player's channel in play see the server's packets from then on " + seen);
@@ -678,6 +857,43 @@ public final class SelfTest {
         Object connection = Fields.get(
                 player.connection, net.minecraft.server.network.ServerCommonPacketListenerImpl.class, "connection");
         return (io.netty.channel.Channel) Fields.get(connection, net.minecraft.network.Connection.class, "channel");
+    }
+
+    /**
+     * A plugin taps the listening channel while the plugins load (PacketEvents) and a client
+     * connects before the shadow server's registries exist: its handshake waits for the start and
+     * passes the plugin's handlers, the packet is kept.
+     */
+    private static List<String> startWithEarlyHandshake(Path datapacks) throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        net.kyori.adventure.key.Key key = net.kyori.adventure.key.Key.key("selftest", "early");
+        Nms.allocate();
+        io.papermc.paper.network.ChannelInitializeListenerHolder.addListener(
+                key, channel -> seen.add(String.valueOf(channel.remoteAddress())));
+        Taps.check();
+        // id 0, protocol 128, address "", port 25565, intent status
+        byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 1};
+        java.util.concurrent.CompletableFuture<byte[]> early = new java.util.concurrent.CompletableFuture<>();
+        Thread client = new Thread(() -> {
+            try {
+                early.complete(
+                        Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 6, null, "127.0.0.1:4999", handshake, null));
+            } catch (Throwable t) {
+                early.completeExceptionally(t);
+            }
+        });
+        client.start();
+        for (int i = 0; i < 500 && client.getState() != Thread.State.TIMED_WAITING && !early.isDone(); i++) {
+            Thread.sleep(10);
+        }
+        boolean waited = client.getState() == Thread.State.TIMED_WAITING;
+        List<String> diff = Nms.start(datapacks, List.of("vanilla"));
+        byte[] out = early.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        check(
+                waited && out == null && seen.equals(List.of("/127.0.0.1:4999")),
+                "a handshake before the shadow server's start waits for it and passes the plugin's handlers " + seen);
+        io.papermc.paper.network.ChannelInitializeListenerHolder.removeListener(key);
+        return diff;
     }
 
     /**
@@ -961,194 +1177,10 @@ public final class SelfTest {
         return r.totalMemory() - r.freeMemory();
     }
 
-    private static void check(boolean ok, String what) {
+    static void check(boolean ok, String what) {
         if (!ok) {
             throw new AssertionError(what);
         }
         System.out.println("ok " + what);
-    }
-
-    /** A host with three worlds and one player at (1.5, 70, 1.5); records sent packets. */
-    static final class FakeHost implements NmsHost {
-        private int nextId = 1_000_000;
-        volatile UUID creative;
-
-        @Override
-        public void log(int level, String message) {
-            System.out.println("[NMS] " + message);
-        }
-
-        @Override
-        public boolean isServerThread() {
-            return true;
-        }
-
-        /** Entities plugins added to a shadow level, by type. */
-        final List<String> spawned = new CopyOnWriteArrayList<>();
-
-        @Override
-        public Entity spawnEntity(String dimension, String type, double x, double y, double z, String snbt) {
-            spawned.add(type);
-            return new Entity(UUID.randomUUID(), type, reserveEntityIds(1), dimension, x, y, z, 0, 0);
-        }
-
-        @Override
-        public void removeEntity(UUID entity) {
-            Mirrors.removed(entity);
-        }
-
-        @Override
-        public synchronized int reserveEntityIds(int count) {
-            int first = nextId;
-            nextId += count;
-            return first;
-        }
-
-        @Override
-        public Path levelDirectory() {
-            return Path.of("selftest-world");
-        }
-
-        @Override
-        public int[] blockEntities(String dimension, int chunkX, int chunkZ) {
-            return chunkX == 0 && chunkZ == 0 ? new int[0] : null;
-        }
-
-        @Override
-        public void sendPacket(UUID player, byte[] body) {
-            SENT.computeIfAbsent(player, k -> new CopyOnWriteArrayList<>()).add(body);
-        }
-
-        @Override
-        public void kick(UUID player, String reasonJson) {}
-
-        @Override
-        public boolean receiveConnection(long connection, byte[] body) {
-            RECEIVED.add(body);
-            return true;
-        }
-
-        @Override
-        public boolean packetTap(boolean on) {
-            return true;
-        }
-
-        @Override
-        public List<World> worlds() {
-            return List.of(
-                    new World("minecraft:overworld", "minecraft:overworld"),
-                    new World("minecraft:the_nether", "minecraft:the_nether"));
-        }
-
-        @Override
-        public Player player(UUID uuid) {
-            return new Player(
-                    uuid,
-                    "Tester",
-                    42,
-                    "minecraft:overworld",
-                    1.5,
-                    70,
-                    1.5,
-                    0,
-                    0,
-                    uuid.equals(creative) ? 1 : 0,
-                    20,
-                    null,
-                    null,
-                    12);
-        }
-
-        @Override
-        public List<UUID> onlinePlayers() {
-            return List.of();
-        }
-
-        @Override
-        public int blockState(String dimension, int x, int y, int z) {
-            return 1;
-        }
-
-        @Override
-        public boolean setBlockState(String dimension, int x, int y, int z, int state) {
-            return false;
-        }
-
-        @Override
-        public Object entity(String dimension, UUID uuid) {
-            return Mirrors.byUuid(uuid);
-        }
-
-        @Override
-        public Object entity(String dimension, int id) {
-            return Mirrors.byNetworkId(id);
-        }
-
-        @Override
-        public List<Object> entities(String dimension, double[] box) {
-            return new java.util.ArrayList<>(Mirrors.in(Nms.level(dimension)));
-        }
-
-        @Override
-        public long[] time(String dimension) {
-            return new long[] {0, 0};
-        }
-
-        @Override
-        public int difficulty(String dimension) {
-            return 2;
-        }
-
-        @Override
-        public int opLevel(UUID player) {
-            return 0;
-        }
-
-        @Override
-        public int tickCount() {
-            return 0;
-        }
-
-        @Override
-        public int maxPlayers() {
-            return 20;
-        }
-
-        @Override
-        public List<String> registryEntries(String registry) {
-            return null;
-        }
-
-        @Override
-        public String blockStateName(int id) {
-            return id < Block.BLOCK_STATE_REGISTRY.size()
-                    ? net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(Block.stateById(id))
-                    : null;
-        }
-
-        @Override
-        public int seaLevel(String dimension) {
-            return 63;
-        }
-
-        @Override
-        public java.util.List<java.util.UUID> viewers(String dimension, java.util.UUID entity) {
-            return java.util.List.of();
-        }
-
-        @Override
-        public Object bukkitEntity(Object entity) {
-            return null;
-        }
-
-        @Override
-        public Object bukkitWorld(String dimension) {
-            return null;
-        }
-
-        @Override
-        public Object bukkitServer() {
-            return null;
-        }
     }
 }

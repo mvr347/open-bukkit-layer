@@ -95,8 +95,8 @@ final class BatchChunks {
         int status = write
                 ? SoulChunks.write_queued(Native.plugin, handle, d)
                 : SoulChunks.read_queued(Native.plugin, handle, d);
-        MemorySegment ctx = Ctx.current();
-        if (status == SoulCore.status.WRONG_OWNER && !ctx.equals(MemorySegment.NULL)) {
+        MemorySegment ctx = Ctx.callback();
+        if (status == SoulCore.STATUS_WRONG_OWNER && !ctx.equals(MemorySegment.NULL)) {
             status = write ? SoulChunks.write(ctx, handle, d) : SoulChunks.read(ctx, handle, d);
         }
         return status;
@@ -110,7 +110,7 @@ final class BatchChunks {
         Buffers b = BUFFERS.get();
         b.ensure(1);
         MemorySegment d = header(b, 0, 0, 0, 0);
-        return SoulChunks.read_queued(Native.plugin, Api.world(0), d) == SoulCore.status.WRONG_OWNER;
+        return SoulChunks.read_queued(Native.plugin, Api.world(0), d) == SoulCore.STATUS_WRONG_OWNER;
     }
 
     // A queued read calls the sink on the world's owner, not on the thread waiting for the result.
@@ -160,13 +160,13 @@ final class BatchChunks {
             items(r, SoulChunks.ChunkSection.indices, b.indices.asSlice(2L * VOLUME * i), VOLUME);
             items(r, SoulChunks.ChunkSection.biomes, b.biomes.asSlice(4L * BIOMES * i), BIOMES);
         }
-        MemorySegment d = header(b, x, z, load ? SoulChunks.batch_flag.LOAD : 0, count);
+        MemorySegment d = header(b, x, z, load ? SoulChunks.BATCH_FLAG_LOAD : 0, count);
         ByteArrayOutputStream outNbt = blockEntities ? new ByteArrayOutputStream() : null;
         int status = blockEntities ? readWithBlockEntities(world, d, outNbt) : call(false, world, d);
-        if (status == SoulCore.status.NOT_LOADED || status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_LOADED || status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             throw new IllegalStateException("chunks.read failed with status " + status);
         }
         if (blockEntities && outNbt.size() == 0) {
@@ -272,7 +272,7 @@ final class BatchChunks {
         }
         var s = Native.scratch();
         MemorySegment d =
-                header(b, x, z, SoulChunks.batch_flag.LOAD | (update ? SoulChunks.batch_flag.UPDATE : 0), count);
+                header(b, x, z, SoulChunks.BATCH_FLAG_LOAD | (update ? SoulChunks.BATCH_FLAG_UPDATE : 0), count);
         if (blockEntities != null && blockEntities.length > 0) {
             MemorySegment bytes = s.alloc(blockEntities.length);
             MemorySegment.copy(blockEntities, 0, bytes, JAVA_BYTE, 0, blockEntities.length);

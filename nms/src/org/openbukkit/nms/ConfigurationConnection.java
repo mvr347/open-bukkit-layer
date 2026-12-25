@@ -5,6 +5,7 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.connection.PaperCommonConnection;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.mods.ModList;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.Map;
@@ -85,6 +86,11 @@ final class ConfigurationConnection extends PaperCommonConnection<ServerConfigur
     @Override
     public String getClientBrandName() {
         return null;
+    }
+
+    @Override
+    public ModList getModList() {
+        return Nms.host().connectionMods(channel.id);
     }
 
     @Override

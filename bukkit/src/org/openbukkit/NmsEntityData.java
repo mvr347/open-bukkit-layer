@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.openbukkit;
+
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
+
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+import java.util.UUID;
+import org.openbukkit.abi.*;
+import org.openbukkit.jvm.Native;
+import org.openbukkit.nms.EntityHost;
+
+/** Whole entity data, places and riding for the mirrors, through {@code soulshale.entities} 1.25. */
+final class NmsEntityData extends NmsEdits implements EntityHost {
+    @Override
+    public UUID vehicle(UUID entity) {
+        var s = Native.scratch();
+        MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
+        return SoulEntities.vehicle(Ctx.current(), s.uuid(entity), out) == SoulCore.STATUS_OK ? Native.uuid(out) : null;
+    }
+
+    @Override
+    public List<UUID> passengers(UUID entity) {
+        var s = Native.scratch();
+        return EntityApi.uuids(sink -> SoulEntities.passengers(Ctx.current(), s.uuid(entity), sink), new int[1]);
+    }
+
+    @Override
+    public void dismount(UUID entity) {
+        var s = Native.scratch();
+        known(SoulEntities.dismount(Ctx.current(), s.uuid(entity)), "Entity.stopRiding");
+    }
+
+    @Override
+    public byte[] data(UUID entity) {
+        return EntityBytes.read(entity);
+    }
+
+    @Override
+    public void load(UUID entity, byte[] nbt) {
+        var s = Native.scratch();
+        known(SoulEntities.load_nbt_bytes(Ctx.current(), s.uuid(entity), EntityApi.bytes(s, nbt)), "Entity.load");
+    }
+
+    @Override
+    public void merge(UUID entity, byte[] nbt) {
+        var s = Native.scratch();
+        known(SoulEntities.merge_nbt_bytes(Ctx.current(), s.uuid(entity), EntityApi.bytes(s, nbt)), "Entity data");
+    }
+
+    @Override
+    public void move(UUID entity, boolean position, double x, double y, double z, float yaw, float pitch) {
+        var s = Native.scratch();
+        MemorySegment id = s.uuid(entity);
+        MemorySegment at = s.alloc(SoulCore.Location.SIZE);
+        if (!known(SoulEntities.location(Ctx.current(), id, at), "Entity position")) {
+            return;
+        }
+        double hx = at.get(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.x);
+        double hy = at.get(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.y);
+        double hz = at.get(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.z);
+        boolean moves = position
+                && (hx != x || hy != y || hz != z)
+                && SoulEntities.vehicle(Ctx.current(), id, s.alloc(SoulCore.Uuid.SIZE)) != SoulCore.STATUS_OK;
+        if (!moves
+                && at.get(JAVA_FLOAT, SoulCore.Location.yaw) == yaw
+                && at.get(JAVA_FLOAT, SoulCore.Location.pitch) == pitch) {
+            return;
+        }
+        if (moves) {
+            at.set(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.x, x);
+            at.set(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.y, y);
+            at.set(JAVA_DOUBLE, SoulCore.Location.pos + SoulCore.Vec3.z, z);
+        }
+        at.set(JAVA_FLOAT, SoulCore.Location.yaw, yaw);
+        at.set(JAVA_FLOAT, SoulCore.Location.pitch, pitch);
+        // The server turns the head with the entity; Mojang's setters leave it.
+        int[] living = new int[1];
+        double head = Api.prop(entity, SoulEntities.PROP_HEAD_YAW, living);
+        if (known(SoulEntities.teleport_with(Ctx.current(), id, at, KEEP), "Entity position")
+                && living[0] == SoulCore.STATUS_OK
+                && (float) head != yaw) {
+            turnHead(entity, (float) head);
+        }
+    }
+
+    private static final int KEEP = SoulEntities.TELEPORT_FLAG_VELOCITY_X
+            | SoulEntities.TELEPORT_FLAG_VELOCITY_Y
+            | SoulEntities.TELEPORT_FLAG_VELOCITY_Z
+            | SoulEntities.TELEPORT_FLAG_VEHICLE;
+
+    @Override
+    public void turnHead(UUID entity, float yaw) {
+        Native.scratch();
+        known(Api.setProp(entity, SoulEntities.PROP_HEAD_YAW, yaw), "Entity.setYHeadRot");
+    }
+
+    @Override
+    public void turnBody(UUID entity, float yaw) {
+        Native.scratch();
+        known(Api.setProp(entity, SoulEntities.PROP_BODY_YAW, yaw), "Entity.setYBodyRot");
+    }
+
+    /** Whether the call found the entity; one that is gone is no error. */
+    private static boolean known(int status, String what) {
+        return Ctx.found(status, what);
+    }
+}

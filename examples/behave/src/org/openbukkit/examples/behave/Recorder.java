@@ -35,11 +35,12 @@ import org.bukkit.event.hanging.HangingEvent;
 import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.vehicle.VehicleEvent;
+import org.bukkit.event.world.ChunkEvent;
 
 /**
  * Records every event of the Paper API: at start it finds all event classes of the API jar that
  * have a handler list of their own and registers one MONITOR listener for each (and a LOWEST one
- * for the mutation policy). An event is recorded with its API class name, whether it is
+ * for the mutation policy, a NORMAL one for the {@link Probe}). An event is recorded with its API class name, whether it is
  * asynchronous and cancelled, and the values of all its getters, normalized ({@link Norm}).
  * Frequent timing events (ticks, chunk loading, movement of mobs) are only counted.
  */
@@ -108,9 +109,12 @@ final class Recorder implements Listener {
     private final Map<String, Integer> noise = new ConcurrentHashMap<>();
     private final Map<Class<?>, List<Method>> getters = new ConcurrentHashMap<>();
     private volatile boolean recording = true;
+    /** Names of {@link #NOISE} events a scenario records all the same, until the reset. */
+    final Set<String> traced = ConcurrentHashMap.newKeySet();
+
     final Set<String> registered = new TreeSet<>();
     final Set<String> seen = ConcurrentHashMap.newKeySet();
-    /** Mutation policy: event name → action ("cancel", "uncancel", "set:<method>:<value>"). */
+    /** Mutation policy: event name → action ("cancel", "uncancel", "set:<method>:<value>", "cancel+set:<method>:<value>", "call:<target>:<method>[:<arg>...]", several joined by "+", "cancel" among them cancels the event, "result:<material>" for PrepareItemCraftEvent, "use:<block result>:<item result>" for PlayerInteractEvent); "at:<x>,<y>,<z>:" before it waits for the event of that block or its chunk. */
     final Map<String, String> policy = new ConcurrentHashMap<>();
 
     Recorder(BehavePlugin plugin) {
@@ -131,6 +135,9 @@ final class Recorder implements Listener {
             try {
                 Bukkit.getPluginManager()
                         .registerEvent(c, this, EventPriority.LOWEST, (l, e) -> mutate(e), plugin, false);
+                // A plugin's usual reads and harmless writes of the event's objects (Probe).
+                Bukkit.getPluginManager()
+                        .registerEvent(c, this, EventPriority.NORMAL, (l, e) -> plugin.probe.on(e), plugin, false);
                 Bukkit.getPluginManager()
                         .registerEvent(c, this, EventPriority.MONITOR, (l, e) -> record(e), plugin, false);
                 registered.add(c.getSimpleName());
@@ -140,7 +147,7 @@ final class Recorder implements Listener {
         }
     }
 
-    private List<Class<? extends Event>> eventClasses() {
+    List<Class<? extends Event>> eventClasses() {
         List<Class<? extends Event>> out = new ArrayList<>();
         try {
             // Written by scripts/behave-test.sh: all event classes of the API as class literals.
@@ -194,19 +201,65 @@ final class Recorder implements Listener {
         return out;
     }
 
+    /** Whether an event is about the block {@code "x,y,z"}, or about its chunk. */
+    private static boolean about(Event e, String at) {
+        if (e instanceof BlockEvent b) {
+            return at.equals(b.getBlock().getX() + "," + b.getBlock().getY() + ","
+                    + b.getBlock().getZ());
+        }
+        String[] p = at.split(",");
+        return e instanceof ChunkEvent c
+                && c.getChunk().getX() == Integer.parseInt(p[0]) >> 4
+                && c.getChunk().getZ() == Integer.parseInt(p[2]) >> 4;
+    }
+
     private void mutate(Event e) {
         String name = Norm.eventName(e.getClass());
         String p = policy.get(name);
         if (p == null || e instanceof ServerCommandEvent c && c.getCommand().startsWith("ssbehave ")) {
             return;
         }
+        if (p.startsWith("at:")) {
+            String[] parts = p.split(":", 3);
+            if (!about(e, parts[1])) {
+                return;
+            }
+            p = parts[2];
+        }
+        if (p.startsWith("cancel+set:") && e instanceof Cancellable c) {
+            c.setCancelled(true);
+            p = p.substring(7);
+        }
         if (p.equals("cancel") && e instanceof Cancellable c) {
             c.setCancelled(true);
         } else if (p.equals("uncancel") && e instanceof Cancellable c) {
             c.setCancelled(false);
+        } else if (p.startsWith("use:") && e instanceof org.bukkit.event.player.PlayerInteractEvent click) {
+            String[] parts = p.split(":", 3);
+            click.setUseInteractedBlock(Event.Result.valueOf(parts[1]));
+            click.setUseItemInHand(Event.Result.valueOf(parts[2]));
         } else if (p.startsWith("set:")) {
             String[] parts = p.split(":", 3);
             Fuzz.callSetter(e, parts[1], parts.length > 2 ? parts[2] : "");
+        } else if (p.startsWith("call:")) {
+            policy.remove(name);
+            plugin.current = e;
+            if (e instanceof org.bukkit.event.block.BlockDropItemEvent drop) {
+                plugin.fixture.dropping(drop.getItems());
+            } else if (e instanceof org.bukkit.event.player.PlayerDropItemEvent drop) {
+                plugin.fixture.dropping(List.of(drop.getItemDrop()));
+            }
+            for (String call : p.substring(5).split("\\+")) {
+                if (call.equals("cancel") && e instanceof Cancellable c) {
+                    c.setCancelled(true);
+                    continue;
+                }
+                plugin.fuzz.callInside(e, plugin.call(call.split(":")));
+            }
+            plugin.current = null;
+        } else if (p.startsWith("result:") && e instanceof org.bukkit.event.inventory.PrepareItemCraftEvent c) {
+            org.bukkit.Material m = org.bukkit.Material.matchMaterial(p.substring(7));
+            c.getInventory().setResult(m == null ? null : new org.bukkit.inventory.ItemStack(m));
         } else if (p.startsWith("fuzz:")) {
             policy.remove(name);
             String[] parts = p.split(":");
@@ -220,7 +273,7 @@ final class Recorder implements Listener {
         if (!recording) {
             return;
         }
-        if (NOISE.contains(name)) {
+        if (NOISE.contains(name) && !traced.contains(name)) {
             noise.merge(name, 1, Integer::sum);
             return;
         }
@@ -242,6 +295,7 @@ final class Recorder implements Listener {
         for (Method m : getters.computeIfAbsent(Norm.apiClass(e.getClass()), Recorder::gettersOf)) {
             Object v;
             try {
+                Fuzz.touched(m);
                 Object raw = m.invoke(e);
                 // The command list whole (it is longer than lists are kept): every command counts.
                 v = e instanceof org.bukkit.event.player.PlayerCommandSendEvent
@@ -255,6 +309,9 @@ final class Recorder implements Listener {
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
                 v = "!" + ex.getClass().getSimpleName();
+                if (TRACE) {
+                    plugin.getLogger().log(java.util.logging.Level.WARNING, name + "." + m.getName(), ex);
+                }
             }
             fields.put(m.getName(), v);
         }
@@ -290,7 +347,9 @@ final class Recorder implements Listener {
             return false;
         }
         World main = Bukkit.getWorlds().get(0);
-        return l.getWorld() != main || Math.abs(l.getX()) > 32 || Math.abs(l.getZ()) > 32 || l.getY() < Fixture.Y - 40;
+        // Nothing of the world's own is below it: what falls out there is a scenario's.
+        boolean below = l.getY() < Fixture.Y - 40 && l.getY() >= main.getMinHeight();
+        return l.getWorld() != main || Math.abs(l.getX()) > 32 || Math.abs(l.getZ()) > 32 || below;
     }
 
     static List<Method> gettersOf(Class<?> c) {
@@ -322,7 +381,9 @@ final class Recorder implements Listener {
                 || n.equals("motd")
                 || n.equals("reason")
                 || n.equals("title")
-                || n.equals("lines");
+                || n.equals("lines")
+                || n.equals("useInteractedBlock")
+                || n.equals("useItemInHand");
     }
 
     /** The events since the last call, and the counts of the timing events. */
@@ -345,6 +406,24 @@ final class Recorder implements Listener {
                 out.add(e.get("ev") + (Boolean.TRUE.equals(e.get("cancelled")) ? "!" : ""));
             }
             events.clear();
+        }
+        return out;
+    }
+
+    /** How many events were recorded since the last take. */
+    int count() {
+        synchronized (events) {
+            return events.size();
+        }
+    }
+
+    /** The names of the events recorded after the first {@code from} (kept for the scenario's recording). */
+    List<String> namesFrom(int from) {
+        List<String> out = new ArrayList<>();
+        synchronized (events) {
+            for (Map<String, Object> e : events.subList(Math.min(from, events.size()), events.size())) {
+                out.add(e.get("ev") + (Boolean.TRUE.equals(e.get("cancelled")) ? "!" : ""));
+            }
         }
         return out;
     }

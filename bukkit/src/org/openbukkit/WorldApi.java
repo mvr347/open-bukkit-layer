@@ -7,6 +7,8 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
@@ -26,13 +28,43 @@ final class WorldApi {
             String dimensionType,
             String dimensionDir) {}
 
-    /** A loaded world's current info. */
+    /** A loaded world's current info, or that of the world {@code createWorld} is opening. */
     static Info info(int world) {
-        Info info = infoOf(Api.handle(world));
-        if ((info.flags() & SoulWorlds.world_flag.LOADED) == 0) {
+        long handle = Api.handle(world);
+        Info info = infoOf(handle);
+        if ((info.flags() & SoulWorlds.WORLD_FLAG_LOADED) == 0 && !opening(world, handle)) {
             throw new IllegalStateException("World " + world + " is not loaded");
         }
         return info;
+    }
+
+    /**
+     * Whether the server still prepares the world of this handle while the layer already lists
+     * it: as on Paper, a world being created is a world (its generator looks it up) before the
+     * server has generated its first chunks.
+     */
+    private static boolean opening(int world, long handle) {
+        VWorld listed = Layer.server == null ? null : Layer.server.world(world);
+        return listed != null && listed.handle == handle;
+    }
+
+    /** Whether the world of this handle is loaded; false once the server has unloaded it. */
+    static boolean loaded(long handle) {
+        var s = Native.scratch();
+        boolean[] loaded = {false};
+        int status = Native.forEach(
+                sink -> SoulWorlds.info(Native.plugin, s.world(handle), sink),
+                item -> loaded[0] =
+                        (item.get(JAVA_INT, SoulWorlds.WorldInfo.flags) & SoulWorlds.WORLD_FLAG_LOADED) != 0);
+        return status == SoulCore.STATUS_OK ? loaded[0] : status != SoulCore.STATUS_NOT_FOUND;
+    }
+
+    /** The handle of the world of a dimension key. */
+    static long find(String dimension) {
+        var s = Native.scratch();
+        MemorySegment out = s.alloc(SoulCore.WorldHandle.SIZE);
+        Ctx.check(SoulWorlds.find(Native.plugin, s.str(dimension), out), "World lookup");
+        return Native.handle(out, 0);
     }
 
     static Info infoOf(long handle) {
@@ -69,9 +101,9 @@ final class WorldApi {
             return type;
         }
         return switch (item.get(JAVA_INT, SoulWorlds.WorldInfo.environment)) {
-            case SoulWorlds.environment.NETHER -> "minecraft:the_nether";
-            case SoulWorlds.environment.THE_END -> "minecraft:the_end";
-            case SoulWorlds.environment.NORMAL -> "minecraft:overworld";
+            case SoulWorlds.ENVIRONMENT_NETHER -> "minecraft:the_nether";
+            case SoulWorlds.ENVIRONMENT_THE_END -> "minecraft:the_end";
+            case SoulWorlds.ENVIRONMENT_NORMAL -> "minecraft:overworld";
             default -> null;
         };
     }
@@ -83,6 +115,32 @@ final class WorldApi {
         }
         String dir = Native.string(item.asSlice(SoulWorlds.WorldInfo.dimension_dir, SoulCore.Str.SIZE));
         return dir == null ? "" : dir;
+    }
+
+    /**
+     * The UUID of the world of {@code handle} (since worlds 1.20): the one Paper keeps in its
+     * folder; from older servers the one they derive from its key.
+     */
+    static UUID uid(long handle, String key) {
+        if (SoulWorlds.hostMinor() < 20) {
+            return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        }
+        var s = Native.scratch();
+        UUID[] found = {null};
+        int status = Native.forEach(
+                sink -> SoulWorlds.info(Native.plugin, s.world(handle), sink),
+                item -> found[0] =
+                        uid(item, item.get(JAVA_INT, SoulWorlds.WorldInfo.size), SoulWorlds.WorldInfo.uid, key));
+        Ctx.check(status, "World.getUID");
+        return found[0];
+    }
+
+    /** The world UUID at {@code offset} of a record of {@code size} bytes; that of the key without one. */
+    static UUID uid(MemorySegment record, int size, long offset, String key) {
+        UUID uid = size < offset + SoulCore.Uuid.SIZE ? null : Native.uuid(record.asSlice(offset, SoulCore.Uuid.SIZE));
+        return uid == null || (uid.getMostSignificantBits() == 0 && uid.getLeastSignificantBits() == 0)
+                ? UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8))
+                : uid;
     }
 
     /** An {@code Aabb} record in the thread's scratch. */
@@ -150,7 +208,7 @@ final class WorldApi {
      * world's owner from a thread that runs no callback.
      */
     static int read(int world, MemorySegment data) {
-        MemorySegment ctx = Ctx.current();
+        MemorySegment ctx = Ctx.callback();
         MemorySegment handle = Api.world(world);
         return ctx.equals(MemorySegment.NULL)
                 ? SoulChunks.read_queued(Native.plugin, handle, data)
@@ -159,7 +217,7 @@ final class WorldApi {
 
     /** Writes sections of a chunk, from the same threads as {@link #read}. */
     static int write(int world, MemorySegment data) {
-        MemorySegment ctx = Ctx.current();
+        MemorySegment ctx = Ctx.callback();
         MemorySegment handle = Api.world(world);
         return ctx.equals(MemorySegment.NULL)
                 ? SoulChunks.write_queued(Native.plugin, handle, data)

@@ -14,8 +14,8 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * ShadowTracking} fills in its chunk map). Its chunk lookups answer with Soulshale's loaded
  * chunks, their blocks read at once ({@link ShadowChunk#withBlocks}), from any thread but a
  * Netty event loop (which never waits for a world): anti-xray plugins (Orebfuscator) read the
- * chunks around a chunk packet and around players from their own threads. A changed block goes
- * to the players near it as it is now.
+ * chunks around a chunk packet and around players from their own threads. In a callback they are the
+ * writable views of {@link ChunkEdits}. A changed block goes to the players near it as it is now.
  */
 final class ShadowChunkCache extends ServerChunkCache {
     private ShadowChunkCache() {
@@ -30,7 +30,12 @@ final class ShadowChunkCache extends ServerChunkCache {
     /** Soulshale's chunk when it is loaded, else (and on a Netty event loop) null. */
     @Override
     public LevelChunk getChunkNow(int x, int z) {
-        return ShadowLevel.networkThread() ? null : ShadowChunk.withBlocks(shadow(), x, z);
+        if (ShadowLevel.networkThread()) {
+            return null;
+        }
+        ShadowLevel level = shadow();
+        ChunkEdits edits = level.edits();
+        return edits != null && edits.owned() ? edits.view(x, z) : ShadowChunk.withBlocks(level, x, z);
     }
 
     /** Only loaded chunks: Soulshale loads and generates its chunks itself. */
@@ -59,9 +64,18 @@ final class ShadowChunkCache extends ServerChunkCache {
         return Nms.host().chunkLoaded(shadow().dimensionName(), x, z);
     }
 
+    /** Soulshale's own chunks keep their lists of filled sections. */
+    @Override
+    public void onSectionEmptinessChanged(int x, int y, int z, boolean empty) {}
+
     /** Sends the block as it is now to the players who see its chunk. */
     @Override
     public void blockChanged(BlockPos pos) {
+        ChunkEdits edits = shadow().edits();
+        if (edits != null && edits.unwritten(pos)) {
+            // Soulshale shows the players the block it gets.
+            return;
+        }
         Nms.host().resendBlock(shadow().dimensionName(), pos.getX(), pos.getY(), pos.getZ());
     }
 }

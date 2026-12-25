@@ -18,7 +18,6 @@ import org.bukkit.block.structure.UsageMode;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BlockVector;
@@ -30,7 +29,8 @@ final class VTileMachines {
     // ----- Spawners
 
     /** A monster spawner: what it spawns and its timing and ranges. */
-    public abstract static class VSpawner extends VTileState implements org.bukkit.block.CreatureSpawner, VSpawnerData {
+    public abstract static class VSpawner extends VTileState
+            implements org.bukkit.block.CreatureSpawner, VSpawnerTimes {
         @Override
         public Object spawnTag(String key) {
             return get(key);
@@ -88,126 +88,6 @@ final class VTileMachines {
                 entity.put("id", type.getKey().toString());
             }
             spawnData(entity);
-        }
-
-        @Override
-        public void setSpawnedItem(ItemStack item) {
-            if (item == null || item.isEmpty()) {
-                throw new IllegalArgumentException("Item cannot be empty");
-            }
-            Map<String, Object> entity = new LinkedHashMap<>();
-            entity.put("id", "minecraft:item");
-            entity.put("Item", itemNbt(item));
-            spawnData(entity);
-        }
-
-        @Override
-        public int getDelay() {
-            return getInt("Delay", 20);
-        }
-
-        @Override
-        public void setDelay(int delay) {
-            put("Delay", (short) delay);
-        }
-
-        @Override
-        public int getMinSpawnDelay() {
-            return getInt("MinSpawnDelay", 200);
-        }
-
-        @Override
-        public void setMinSpawnDelay(int delay) {
-            if (delay > getMaxSpawnDelay()) {
-                throw new IllegalArgumentException(
-                        "Minimum Spawn Delay must be less than or equal to Maximum Spawn Delay");
-            }
-            put("MinSpawnDelay", (short) delay);
-        }
-
-        @Override
-        public int getMaxSpawnDelay() {
-            return getInt("MaxSpawnDelay", 800);
-        }
-
-        @Override
-        public void setMaxSpawnDelay(int delay) {
-            if (delay <= 0) {
-                throw new IllegalArgumentException("Maximum Spawn Delay must be greater than 0.");
-            }
-            if (delay < getMinSpawnDelay()) {
-                throw new IllegalArgumentException(
-                        "Maximum Spawn Delay must be greater than or equal to Minimum Spawn Delay");
-            }
-            put("MaxSpawnDelay", (short) delay);
-        }
-
-        @Override
-        public int getSpawnCount() {
-            return getInt("SpawnCount", 4);
-        }
-
-        @Override
-        public void setSpawnCount(int count) {
-            if (count < 0) {
-                throw new IllegalArgumentException("Spawn count must be greater than or equal to 0");
-            }
-            put("SpawnCount", (short) count);
-        }
-
-        @Override
-        public int getMaxNearbyEntities() {
-            return getInt("MaxNearbyEntities", 6);
-        }
-
-        @Override
-        public void setMaxNearbyEntities(int max) {
-            put("MaxNearbyEntities", (short) max);
-        }
-
-        @Override
-        public int getRequiredPlayerRange() {
-            return getInt("RequiredPlayerRange", 16);
-        }
-
-        @Override
-        public void setRequiredPlayerRange(int range) {
-            put("RequiredPlayerRange", (short) range);
-        }
-
-        @Override
-        public int getSpawnRange() {
-            return getInt("SpawnRange", 4);
-        }
-
-        @Override
-        public void setSpawnRange(int range) {
-            put("SpawnRange", (short) range);
-        }
-
-        @Override
-        public boolean isActivated() {
-            double r = getRequiredPlayerRange();
-            for (Player p : world.getPlayers()) {
-                if (!p.isDead()
-                        && p.getGameMode() != org.bukkit.GameMode.SPECTATOR
-                        && p.getLocation().distanceSquared(new Location(world, x + 0.5, y + 0.5, z + 0.5)) < r * r) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        @Override
-        public void resetTimer() {
-            int min = getMinSpawnDelay();
-            int max = getMaxSpawnDelay();
-            setDelay(
-                    max <= min
-                            ? min
-                            : min
-                                    + java.util.concurrent.ThreadLocalRandom.current()
-                                            .nextInt(max - min));
         }
     }
 

@@ -40,10 +40,35 @@ final class Pets {
                 .invoke(null, server, pig);
         log.info("pets getEntity: " + found.getType() + ", same entity "
                 + found.getUniqueId().equals(pig.getUUID()));
+        bubble(log, world, level);
         UUID pigId = pig.getUUID();
         pig.discard();
         zombie.discard();
         log.info("pets removed: " + (world.getEntity(pigId) == null));
+    }
+
+    /**
+     * CMI's chat bubble: a text display that only exists for its packets, set up through the Bukkit
+     * object Paper gives for it ({@code getBukkitEntity()}); the settings are the entity's data.
+     */
+    private static void bubble(Logger log, World world, ServerLevel level) throws ReflectiveOperationException {
+        var text = new net.minecraft.world.entity.Display.TextDisplay(EntityTypes.TEXT_DISPLAY, level);
+        text.absSnapTo(-4.5, 202, 3.5, 0, 0);
+        var getBukkitEntity = net.minecraft.world.entity.Entity.class.getMethod("getBukkitEntity");
+        Object bukkit = getBukkitEntity.invoke(text);
+        if (!(bukkit instanceof org.bukkit.entity.TextDisplay bubble)) {
+            log.info("pets bubble: " + bukkit);
+            return;
+        }
+        bubble.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+        bubble.setLineWidth(120);
+        bubble.setText("bubble");
+        bubble.setTextOpacity((byte) 100);
+        var values = text.getEntityData().getNonDefaultValues();
+        log.info("pets bubble: " + bubble.getLineWidth() + " " + bubble.getText() + " " + bubble.getBillboard()
+                + " " + bubble.getTextOpacity() + ", same object " + (getBukkitEntity.invoke(text) == bubble)
+                + ", handle " + (InternalsPlugin.handle(bubble) == text) + ", changed data "
+                + (values == null ? 0 : values.size()) + ", in world " + (world.getEntity(text.getUUID()) != null));
     }
 
     private static String describe(World world, net.minecraft.world.entity.Entity handle, Class<?> own)

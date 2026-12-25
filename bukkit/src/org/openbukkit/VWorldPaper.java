@@ -37,26 +37,26 @@ interface VWorldPaper extends World {
 
     @Override
     default boolean isVoidDamageEnabled() {
-        return NativeProps.worldNumber(this, SoulWorlds.world_prop.VOID_DAMAGE, "World.isVoidDamageEnabled") != 0;
+        return NativeProps.worldNumber(this, SoulWorlds.WORLD_PROP_VOID_DAMAGE, "World.isVoidDamageEnabled") != 0;
     }
 
     @Override
     default void setVoidDamageEnabled(boolean enabled) {
         NativeProps.setWorld(
-                this, SoulWorlds.world_prop.VOID_DAMAGE, () -> NativeProps.flag(enabled), "World.setVoidDamageEnabled");
+                this, SoulWorlds.WORLD_PROP_VOID_DAMAGE, () -> NativeProps.flag(enabled), "World.setVoidDamageEnabled");
     }
 
     @Override
     default float getVoidDamageAmount() {
         return (float)
-                NativeProps.worldNumber(this, SoulWorlds.world_prop.VOID_DAMAGE_AMOUNT, "World.getVoidDamageAmount");
+                NativeProps.worldNumber(this, SoulWorlds.WORLD_PROP_VOID_DAMAGE_AMOUNT, "World.getVoidDamageAmount");
     }
 
     @Override
     default void setVoidDamageAmount(float amount) {
         NativeProps.setWorld(
                 this,
-                SoulWorlds.world_prop.VOID_DAMAGE_AMOUNT,
+                SoulWorlds.WORLD_PROP_VOID_DAMAGE_AMOUNT,
                 () -> Api.floatValue(amount),
                 "World.setVoidDamageAmount");
     }
@@ -64,14 +64,14 @@ interface VWorldPaper extends World {
     @Override
     default double getVoidDamageMinBuildHeightOffset() {
         return NativeProps.worldNumber(
-                this, SoulWorlds.world_prop.VOID_DAMAGE_OFFSET, "World.getVoidDamageMinBuildHeightOffset");
+                this, SoulWorlds.WORLD_PROP_VOID_DAMAGE_OFFSET, "World.getVoidDamageMinBuildHeightOffset");
     }
 
     @Override
     default void setVoidDamageMinBuildHeightOffset(double offset) {
         NativeProps.setWorld(
                 this,
-                SoulWorlds.world_prop.VOID_DAMAGE_OFFSET,
+                SoulWorlds.WORLD_PROP_VOID_DAMAGE_OFFSET,
                 () -> Api.floatValue(offset),
                 "World.setVoidDamageMinBuildHeightOffset");
     }
@@ -80,13 +80,13 @@ interface VWorldPaper extends World {
 
     @Override
     default int getTileEntityCount() {
-        return (int) NativeProps.worldNumber(this, SoulWorlds.world_prop.BLOCK_ENTITIES, "World.getTileEntityCount");
+        return (int) NativeProps.worldNumber(this, SoulWorlds.WORLD_PROP_BLOCK_ENTITIES, "World.getTileEntityCount");
     }
 
     @Override
     default int getTickableTileEntityCount() {
         return (int) NativeProps.worldNumber(
-                this, SoulWorlds.world_prop.TICKING_BLOCK_ENTITIES, "World.getTickableTileEntityCount");
+                this, SoulWorlds.WORLD_PROP_TICKING_BLOCK_ENTITIES, "World.getTickableTileEntityCount");
     }
 
     // ----- Lightning
@@ -95,9 +95,6 @@ interface VWorldPaper extends World {
     private Location lightning(Location at, boolean rodOnly, String what) {
         VEntityKinds.notNull(at, "location");
         NativeProps.worlds(what);
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(self().id, () -> lightning(at, rodOnly, what));
-        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Value.SIZE);
         Ctx.check(
@@ -108,7 +105,7 @@ interface VWorldPaper extends World {
                         rodOnly ? 1 : 0,
                         out),
                 what);
-        if (out.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.value_tag.VEC3) {
+        if (out.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.VALUE_TAG_VEC3) {
             return null;
         }
         return new Location(
@@ -125,6 +122,7 @@ interface VWorldPaper extends World {
 
     @Override
     default Location findLightningTarget(Location location) {
+        PaperRefusals.POI.check();
         return lightning(location, false, "World.findLightningTarget");
     }
 
@@ -158,16 +156,10 @@ interface VWorldPaper extends World {
 
     // ----- Chunks
 
-    /** Paper's {@code isChunkInUse}: a player of the world has the chunk on its client. */
+    /** As Paper's: whether the chunk is loaded. */
     @Override
     default boolean isChunkInUse(int x, int z) {
-        long key = org.bukkit.Chunk.getChunkKey(x, z);
-        for (Player p : getPlayers()) {
-            if (p.isChunkSent(key)) {
-                return true;
-            }
-        }
-        return false;
+        return isChunkLoaded(x, z);
     }
 
     /** A snapshot of an empty chunk (air, full sky light) with the world's biomes there when asked for. */
@@ -207,15 +199,11 @@ interface VWorldPaper extends World {
     @Override
     default int getHighestBlockYAt(int x, int z, HeightMap heightMap) {
         java.util.Objects.requireNonNull(heightMap, "heightMap");
-        if (Ctx.asyncTask() && this instanceof VWorld w) {
-            // a plugin's async task: one read on the world instead of one per block
-            return Layer.server.scheduler.onWorldAndWait(w.id, () -> getHighestBlockYAt(x, z, heightMap));
-        }
         int map = switch (heightMap) {
-            case WORLD_SURFACE -> org.openbukkit.abi.SoulBlocks.heightmap.WORLD_SURFACE;
-            case OCEAN_FLOOR -> org.openbukkit.abi.SoulBlocks.heightmap.OCEAN_FLOOR;
-            case MOTION_BLOCKING -> org.openbukkit.abi.SoulBlocks.heightmap.MOTION_BLOCKING;
-            case MOTION_BLOCKING_NO_LEAVES -> org.openbukkit.abi.SoulBlocks.heightmap.MOTION_BLOCKING_NO_LEAVES;
+            case WORLD_SURFACE -> org.openbukkit.abi.SoulBlocks.HEIGHTMAP_WORLD_SURFACE;
+            case OCEAN_FLOOR -> org.openbukkit.abi.SoulBlocks.HEIGHTMAP_OCEAN_FLOOR;
+            case MOTION_BLOCKING -> org.openbukkit.abi.SoulBlocks.HEIGHTMAP_MOTION_BLOCKING;
+            case MOTION_BLOCKING_NO_LEAVES -> org.openbukkit.abi.SoulBlocks.HEIGHTMAP_MOTION_BLOCKING_NO_LEAVES;
             // the worldgen maps are no live ones: found by their rule below
             default -> -1;
         };
@@ -298,7 +286,7 @@ interface VWorldPaper extends World {
 
             @Override
             public List<Biome> getBiomes(WorldInfo info) {
-                String tag = switch (world.getEnvironment()) {
+                String tag = switch (world.typeEnvironment()) {
                     case NETHER -> "is_nether";
                     case THE_END -> "is_end";
                     default -> "is_overworld";

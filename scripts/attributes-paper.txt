@@ -1,0 +1,89 @@
+live back/player: 11.0 give_p,give_t,item_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live consumer/consumer: 2.0 consumer_p,consumer_t
+live consumer/stand: 2.0 stand_p,stand_t
+live copy/copy: 1.0 later_p
+live copy/snapshot: 1.0 later_p
+live created/created: 2.0 created_p,created_t
+live death/player: 10.0 give_p,give_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live give/player: 11.0 give_p,give_t,item_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live held/player: 8.0 give_p,join_p,join_t,login_p,login_t,random,random,second_p
+live join-first/player: 6.0 join_p,join_t,login_p,login_t,random,random
+live join-rejoin/player: 8.0 give_p,join_p,join_t,login_p,login_t,random,random,second_p
+live join-restart/player: 8.0 give_p,join_p,join_t,login_p,login_t,random,random,second_p
+live login-first/player: 3.0 login_p,login_t,random
+live login-rejoin/player: 3.0 login_p,login_t,random
+live login-restart/player: 3.0 login_p,login_t,random
+live mobs/consumer: 2.0 consumer_p,consumer_t
+live mobs/created: 2.0 created_p,created_t
+live mobs/event: 2.0 event_p,event_t
+live mobs/health-points: 40.0 40.0
+live mobs/health: 0.0 -
+live mobs/later: 2.0 later_p,later_t
+live mobs/stand: 2.0 stand_p,stand_t
+live quit-none/player: 10.0 give_p,give_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live quit-rejoin/player: 8.0 give_p,join_p,join_t,login_p,login_t,random,random,second_p
+live quit-restart/player: 8.0 give_p,join_p,join_t,login_p,login_t,random,random,second_p
+live reload/consumer: 2.0 consumer_p,consumer_t
+live reload/created: 2.0 created_p,created_t
+live reload/event: 2.0 event_p,event_t
+live reload/health-points: 40.0 40.0
+live reload/health: 0.0 -
+live reload/player: 10.0 give_p,give_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live reload/stand: 2.0 stand_p,stand_t
+live respawn-event/player: 10.0 give_p,give_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+live restart/consumer: 1.0 consumer_p
+live restart/created: 1.0 created_p
+live restart/event: 1.0 event_p
+live restart/health-points: 20.0 20.0
+live restart/health: 0.0 -
+live restart/stand: 1.0 stand_p
+live spawn-event/consumer: 2.0 consumer_p,consumer_t
+live unload/consumer: 1.0 consumer_p
+live unload/created: 1.0 created_p
+live unload/event: 1.0 event_p
+live unload/health-points: 20.0 20.0
+live unload/health: 0.0 -
+live unload/stand: 1.0 stand_p
+live world/later: 1.0 later_p
+live world/player: 11.0 give_p,give_t,item_t,join_p,join_t,login_p,login_t,random,random,second_p,second_t
+refused give/give_p: IllegalArgumentException Modifier is already applied on this attribute!
+refused give/give_t: IllegalArgumentException Modifier is already applied on this attribute!
+refused join-rejoin/join_p: IllegalArgumentException Modifier is already applied on this attribute!
+refused join-restart/join_p: IllegalArgumentException Modifier is already applied on this attribute!
+saved back/player: give_p,join_p,login_p,second_p
+saved consumer/consumer: consumer_p
+saved consumer/stand: stand_p
+saved copy/copy: later_p
+saved copy/snapshot: later_p
+saved created/created: created_p
+saved death/player: give_p,join_p,login_p,second_p
+saved give/player: give_p,join_p,login_p,second_p
+saved join-first/player: join_p,login_p
+saved join-rejoin/player: give_p,join_p,login_p,second_p
+saved join-restart/player: give_p,join_p,login_p,second_p
+saved mobs/consumer: consumer_p
+saved mobs/created: created_p
+saved mobs/event: event_p
+saved mobs/health: -
+saved mobs/later: later_p
+saved mobs/player: give_p,join_p,login_p,second_p
+saved mobs/stand: stand_p
+saved reload/consumer: consumer_p
+saved reload/created: created_p
+saved reload/event: event_p
+saved reload/health: -
+saved reload/player: give_p,join_p,login_p,second_p
+saved reload/stand: stand_p
+saved restart/consumer: consumer_p
+saved restart/created: created_p
+saved restart/event: event_p
+saved restart/health: -
+saved restart/stand: stand_p
+saved spawn-event/consumer: consumer_p
+saved unload/consumer: consumer_p
+saved unload/created: created_p
+saved unload/event: event_p
+saved unload/health: -
+saved unload/stand: stand_p
+saved world/later: later_p
+saved world/player: give_p,join_p,login_p,second_p

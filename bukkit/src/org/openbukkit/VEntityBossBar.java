@@ -65,7 +65,7 @@ final class VEntityBossBar implements BossBar {
                     rec.get(JAVA_INT, state + SoulBossBars.EntityBarState.visible) != 0,
                     players);
         });
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "Boss.getBossBar");
@@ -97,9 +97,9 @@ final class VEntityBossBar implements BossBar {
 
     private static int bit(BarFlag flag) {
         return switch (flag) {
-            case DARKEN_SKY -> SoulBossBars.bossbar_flag.DARKEN_SCREEN;
-            case PLAY_BOSS_MUSIC -> SoulBossBars.bossbar_flag.PLAY_MUSIC;
-            case CREATE_FOG -> SoulBossBars.bossbar_flag.CREATE_FOG;
+            case DARKEN_SKY -> SoulBossBars.BOSSBAR_FLAG_DARKEN_SCREEN;
+            case PLAY_BOSS_MUSIC -> SoulBossBars.BOSSBAR_FLAG_PLAY_MUSIC;
+            case CREATE_FOG -> SoulBossBars.BOSSBAR_FLAG_CREATE_FOG;
         };
     }
 
@@ -116,7 +116,7 @@ final class VEntityBossBar implements BossBar {
                 SoulBossBars.set_entity_bar_name(
                         Ctx.current(),
                         s.uuid(entity),
-                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.text_format.JSON)),
+                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON)),
                 "BossBar.setTitle");
     }
 

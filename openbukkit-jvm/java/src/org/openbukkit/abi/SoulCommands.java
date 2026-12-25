@@ -3,91 +3,96 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.commands 1.6: its constants, records and functions. */
+/** Interface soulshale.commands 1.12: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulCommands {
     private SoulCommands() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 6;
+    public static final int VERSION_MINOR = 12;
 
-    /** Constants node. */
-    public static final class node {
-        private node() {}
-        public static final int LITERAL = 0;
-        public static final int ARGUMENT = 1;
-    }
+    // Constants node.
+    public static final int NODE_LITERAL = 0;
+    public static final int NODE_ARGUMENT = 1;
 
-    /** Constants node_index. */
-    public static final class node_index {
-        private node_index() {}
-        public static final int ROOT = -1;
-    }
+    // Constants node_index.
+    public static final int NODE_INDEX_ROOT = -1;
 
-    /** Constants arg. */
-    public static final class arg {
-        private arg() {}
-        public static final int BOOL = 0;
-        public static final int INTEGER = 1;
-        public static final int LONG = 2;
-        public static final int FLOAT = 3;
-        public static final int DOUBLE = 4;
-        public static final int WORD = 5;
-        public static final int STRING = 6;
-        public static final int GREEDY_STRING = 7;
-        public static final int PLAYER = 8;
-        public static final int PLAYERS = 9;
-        public static final int BLOCK_POS = 10;
-        public static final int ENTITY = 11;
-        public static final int ENTITIES = 12;
-        public static final int VEC3 = 13;
-        public static final int ROTATION = 14;
-        public static final int IDENTIFIER = 15;
-        public static final int BLOCK_STATE = 16;
-        public static final int ITEM_STACK = 17;
-        public static final int COMPONENT = 18;
-        public static final int NBT_COMPOUND = 19;
-        public static final int GAME_MODE = 20;
-        public static final int TIME = 21;
-        public static final int UUID = 22;
-    }
+    // Constants arg.
+    public static final int ARG_BOOL = 0;
+    public static final int ARG_INTEGER = 1;
+    public static final int ARG_LONG = 2;
+    public static final int ARG_FLOAT = 3;
+    public static final int ARG_DOUBLE = 4;
+    public static final int ARG_WORD = 5;
+    public static final int ARG_STRING = 6;
+    public static final int ARG_GREEDY_STRING = 7;
+    public static final int ARG_PLAYER = 8;
+    public static final int ARG_PLAYERS = 9;
+    public static final int ARG_BLOCK_POS = 10;
+    public static final int ARG_ENTITY = 11;
+    public static final int ARG_ENTITIES = 12;
+    public static final int ARG_VEC3 = 13;
+    public static final int ARG_ROTATION = 14;
+    public static final int ARG_IDENTIFIER = 15;
+    public static final int ARG_BLOCK_STATE = 16;
+    public static final int ARG_ITEM_STACK = 17;
+    public static final int ARG_COMPONENT = 18;
+    public static final int ARG_NBT_COMPOUND = 19;
+    public static final int ARG_GAME_MODE = 20;
+    public static final int ARG_TIME = 21;
+    public static final int ARG_UUID = 22;
+    public static final int ARG_WORLD = 23;
+    public static final int ARG_FINE_POSITION = 24;
+    public static final int ARG_RESOURCE = 25;
+    public static final int ARG_RESOURCE_KEY = 26;
+    public static final int ARG_NAMED_COLOR = 27;
+    public static final int ARG_HEX_COLOR = 28;
+    public static final int ARG_ITEM_PREDICATE = 29;
+    public static final int ARG_BLOCK_PREDICATE = 30;
+    public static final int ARG_INTEGER_RANGE = 31;
+    public static final int ARG_DOUBLE_RANGE = 32;
+    public static final int ARG_SIGNED_MESSAGE = 33;
+    public static final int ARG_SCOREBOARD_DISPLAY_SLOT = 34;
+    public static final int ARG_OBJECTIVE_CRITERIA = 35;
+    public static final int ARG_ANGLE = 36;
+    public static final int ARG_AXES = 37;
+    public static final int ARG_COLUMN_BLOCK_POS = 38;
+    public static final int ARG_COLUMN_FINE_POSITION = 39;
+    public static final int ARG_PLAYER_PROFILES = 40;
+    public static final int ARG_TEMPLATE_MIRROR = 41;
+    public static final int ARG_TEMPLATE_ROTATION = 42;
+    public static final int ARG_HEIGHTMAP = 43;
+    public static final int ARG_ENTITY_ANCHOR = 44;
+    public static final int ARG_STYLE = 45;
 
-    /** Constants sender. */
-    public static final class sender {
-        private sender() {}
-        public static final int CONSOLE = 0;
-        public static final int PLAYER = 1;
-        public static final int COMMAND_BLOCK = 2;
-        public static final int ENTITY = 3;
-    }
+    // Constants sender.
+    public static final int SENDER_CONSOLE = 0;
+    public static final int SENDER_PLAYER = 1;
+    public static final int SENDER_COMMAND_BLOCK = 2;
+    public static final int SENDER_ENTITY = 3;
 
-    /** Constants permission. */
-    public static final class permission {
-        private permission() {}
-        public static final int DENY = 0;
-        public static final int ALLOW = 1;
-        public static final int UNDEFINED = 2;
-    }
+    // Constants permission.
+    public static final int PERMISSION_DENY = 0;
+    public static final int PERMISSION_ALLOW = 1;
+    public static final int PERMISSION_UNDEFINED = 2;
+    public static final int PERMISSION_ALLOW_BY_DEFAULT = 3;
+    public static final int PERMISSION_DENY_BY_DEFAULT = 4;
 
-    /** Constants command_flag. */
-    public static final class command_flag {
-        private command_flag() {}
-        public static final int ASYNC_SUGGEST = 1;
-    }
+    // Constants command_flag.
+    public static final int COMMAND_FLAG_ASYNC_SUGGEST = 1;
 
-    /** Constants permission_default. */
-    public static final class permission_default {
-        private permission_default() {}
-        public static final int FALSE = 0;
-        public static final int TRUE = 1;
-        public static final int OP = 2;
-        public static final int NOT_OP = 3;
-    }
+    // Constants permission_default.
+    public static final int PERMISSION_DEFAULT_FALSE = 0;
+    public static final int PERMISSION_DEFAULT_TRUE = 1;
+    public static final int PERMISSION_DEFAULT_OP = 2;
+    public static final int PERMISSION_DEFAULT_NOT_OP = 3;
 
     /** Record CommandNode: layout, size and field offsets. */
     public static final class CommandNode {
@@ -125,13 +130,14 @@ public final class SoulCommands {
     /** Record CommandSpec: layout, size and field offsets. */
     public static final class CommandSpec {
         private CommandSpec() {}
-        public static final long SIZE = 56;
+        public static final long SIZE = 72;
         public static final long size = 0;
         public static final long nodes = 8;
         public static final long execute = 24;
         public static final long suggest = 32;
         public static final long user = 40;
         public static final long flags = 48;
+        public static final long registries = 56;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -140,24 +146,27 @@ public final class SoulCommands {
             ADDRESS.withName("suggest"),
             ADDRESS.withName("user"),
             JAVA_INT.withName("flags"),
-            MemoryLayout.paddingLayout(4)).withName("CommandSpec");
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Items.LAYOUT.withName("registries")).withName("CommandSpec");
     }
 
     /** Record Sender: layout, size and field offsets. */
     public static final class Sender {
         private Sender() {}
-        public static final long SIZE = 56;
+        public static final long SIZE = 64;
         public static final long size = 0;
         public static final long kind = 4;
         public static final long entity = 8;
         public static final long world = 24;
         public static final long pos = 32;
+        public static final long answer = 56;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("kind"),
             SoulCore.Uuid.LAYOUT.withName("entity"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
-            SoulCore.Vec3.LAYOUT.withName("pos")).withName("Sender");
+            SoulCore.Vec3.LAYOUT.withName("pos"),
+            JAVA_LONG.withName("answer")).withName("Sender");
     }
 
     /** Record CommandArg: layout, size and field offsets. */
@@ -223,25 +232,43 @@ public final class SoulCommands {
     /** Record ServerCommand: layout, size and field offsets. */
     public static final class ServerCommand {
         private ServerCommand() {}
-        public static final long SIZE = 48;
+        public static final long SIZE = 64;
         public static final long size = 0;
         public static final long name = 8;
         public static final long permission = 24;
         public static final long level = 40;
         public static final long alias = 44;
+        public static final long owner = 48;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
             SoulCore.Str.LAYOUT.withName("name"),
             SoulCore.Str.LAYOUT.withName("permission"),
             JAVA_INT.withName("level"),
-            JAVA_INT.withName("alias")).withName("ServerCommand");
+            JAVA_INT.withName("alias"),
+            SoulCore.Str.LAYOUT.withName("owner")).withName("ServerCommand");
+    }
+
+    /** Record TakenCommand: layout, size and field offsets. */
+    public static final class TakenCommand {
+        private TakenCommand() {}
+        public static final long SIZE = 56;
+        public static final long size = 0;
+        public static final long name = 8;
+        public static final long owner = 24;
+        public static final long given = 40;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("name"),
+            SoulCore.Str.LAYOUT.withName("owner"),
+            SoulCore.Str.LAYOUT.withName("given")).withName("TakenCommand");
     }
 
     /** Record SuggestRequest: layout, size and field offsets. */
     public static final class SuggestRequest {
         private SuggestRequest() {}
-        public static final long SIZE = 64;
+        public static final long SIZE = 72;
         public static final long size = 0;
         public static final long provider = 4;
         public static final long sender = 8;
@@ -250,6 +277,7 @@ public final class SoulCommands {
         public static final long has_rotation = 48;
         public static final long yaw = 52;
         public static final long pitch = 56;
+        public static final long start = 64;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("provider"),
@@ -259,7 +287,8 @@ public final class SoulCommands {
             JAVA_INT.withName("has_rotation"),
             JAVA_FLOAT.withName("yaw"),
             JAVA_FLOAT.withName("pitch"),
-            MemoryLayout.paddingLayout(4)).withName("SuggestRequest");
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("start")).withName("SuggestRequest");
     }
 
     /** Descriptors of the callback types (for upcall stubs). */
@@ -272,7 +301,7 @@ public final class SoulCommands {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.commands";
     public static final int MAJOR = 1;
-    public static final int MINOR = 6;
+    public static final int MINOR = 12;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -369,12 +398,14 @@ public final class SoulCommands {
     }
     /** commands.run [write(world)] -> CommandResult (normal). */
     public static int run(MemorySegment ctx, MemorySegment world, MemorySegment sender, MemorySegment line, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("commands.run");
         Native.bump();
         try {
             return (int) H_run.H.invokeExact(ctx, world, sender, line, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -477,6 +508,96 @@ public final class SoulCommands {
         Native.bump();
         try {
             return (int) H_storage_keys.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_answer {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.answer", 112, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, SoulCore.Str.LAYOUT), false);
+    }
+    /** commands.answer [global] (normal). */
+    public static int answer(int plugin, long answer, MemorySegment text) {
+        Native.bump();
+        try {
+            return (int) H_answer.H.invokeExact(plugin, answer, text);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_hold_answer {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.hold_answer", 120, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), false);
+    }
+    /** commands.hold_answer [global] -> u64 (normal). */
+    public static int hold_answer(int plugin, long answer, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_hold_answer.H.invokeExact(plugin, answer, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_release_answer {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.release_answer", 128, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG), false);
+    }
+    /** commands.release_answer [global] (normal). */
+    public static int release_answer(int plugin, long hold) {
+        Native.bump();
+        try {
+            return (int) H_release_answer.H.invokeExact(plugin, hold);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_permission_state {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.permission_state", 136, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** commands.permission_state [host] -> u32 (normal). */
+    public static int permission_state(int plugin, MemorySegment player, MemorySegment node, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_permission_state.H.invokeExact(plugin, player, node, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_taken_commands {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.taken_commands", 144, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** commands.taken_commands [host] -> Each<TakenCommand> (normal). */
+    public static int taken_commands(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_taken_commands.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_permissions_changed {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.permissions_changed", 152, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+    }
+    /** commands.permissions_changed [host] (normal). */
+    public static int permissions_changed(int plugin, MemorySegment player, int commands) {
+        Native.bump();
+        try {
+            return (int) H_permissions_changed.H.invokeExact(plugin, player, commands);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

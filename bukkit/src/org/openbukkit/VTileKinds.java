@@ -41,14 +41,23 @@ final class VTileKinds {
             Map.entry("minecraft:chest", new Kind(VContainerState.VChest.class)),
             Map.entry("minecraft:trapped_chest", new Kind(VContainerState.VChest.class)),
             Map.entry(
-                    "minecraft:barrel", new Kind(VContainerState.class, org.bukkit.block.Barrel.class, VLidded.class)),
+                    "minecraft:barrel",
+                    new Kind(VContainerState.class, org.bukkit.block.Barrel.class, VLidded.class, VLootRecords.class)),
             Map.entry(
                     "minecraft:shulker_box",
-                    new Kind(VContainerState.class, org.bukkit.block.ShulkerBox.class, VLidded.class)),
+                    new Kind(
+                            VContainerState.class,
+                            org.bukkit.block.ShulkerBox.class,
+                            VLidded.class,
+                            VLootRecords.class)),
             Map.entry("minecraft:dispenser", new Kind(VBlockSources.VDispenser.class)),
             Map.entry("minecraft:dropper", new Kind(VBlockSources.VDropper.class)),
-            Map.entry("minecraft:hopper", new Kind(VContainerState.class, org.bukkit.block.Hopper.class)),
-            Map.entry("minecraft:crafter", new Kind(VContainerState.class, org.bukkit.block.Crafter.class)),
+            Map.entry(
+                    "minecraft:hopper",
+                    new Kind(VContainerState.class, org.bukkit.block.Hopper.class, VLootRecords.class)),
+            Map.entry(
+                    "minecraft:crafter",
+                    new Kind(VContainerState.class, org.bukkit.block.Crafter.class, VLootRecords.class)),
             Map.entry("minecraft:furnace", new Kind(VContainerState.VFurnace.class, VBlockRound3.KFurnaceSpeed.class)),
             Map.entry(
                     "minecraft:blast_furnace",
@@ -173,7 +182,12 @@ final class VTileKinds {
 
     /** The state of a block with a block entity: the kind of its block entity type, with its data as the snapshot. */
     static VTileState create(VWorld world, int x, int y, int z, int state) {
-        return of(world, x, y, z, state, NativeAccess.readTile(world, x, y, z));
+        Map<String, Object> data = NativeAccess.tileOrEmpty(world, x, y, z);
+        if (data.isEmpty()) {
+            // A moving piston in its own physics event: its block entity comes right after the block.
+            data.put("id", blockEntityId(Materials.of(state), Map.of()));
+        }
+        return of(world, x, y, z, state, data);
     }
 
     /** The state of a block whose block entity data is {@code nbt} (with its {@code id}). */
@@ -251,7 +265,11 @@ final class VTileKinds {
         } else if (n.endsWith("command_block")) {
             return "minecraft:command_block";
         }
-        return n.equals("spawner") ? "minecraft:mob_spawner" : "minecraft:" + n;
+        return switch (n) {
+            case "spawner" -> "minecraft:mob_spawner";
+            case "moving_piston" -> "minecraft:piston";
+            default -> "minecraft:" + n;
+        };
     }
 
     /** The block state an item would place, from its components; null for an item without a block entity. */
@@ -345,6 +363,7 @@ final class VTileKinds {
 
         @Override
         public SignSide getTargetSide(Player player) {
+            VEntityKinds.notNull(player, "player");
             return getSide(getInteractableSideFor(player.getX(), player.getZ()));
         }
 
@@ -364,7 +383,13 @@ final class VTileKinds {
             } else {
                 return Side.FRONT;
             }
-            float angle = (float) Math.toDegrees(Math.atan2(pz - (z + cz), px - (x + cx))) - 90;
+            double dx = px - (x + cx);
+            double dz = pz - (z + cz);
+            if (!Double.isFinite(dx) || !Double.isFinite(dz)) {
+                // Vanilla's Mth.atan2 gives NaN for an infinite distance: the angle test fails
+                return Side.BACK;
+            }
+            float angle = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90;
             float diff = Math.abs(((angle - rot) % 360 + 540) % 360 - 180);
             return diff <= 90 ? Side.FRONT : Side.BACK;
         }
@@ -374,7 +399,7 @@ final class VTileKinds {
         public java.util.UUID getAllowedEditorUniqueId() {
             return isPlaced()
                     ? NativeProps.blockUuid(
-                            this, org.openbukkit.abi.SoulBlocks.block_prop.SIGN_EDITOR, "Sign.getAllowedEditorUniqueId")
+                            this, org.openbukkit.abi.SoulBlocks.BLOCK_PROP_SIGN_EDITOR, "Sign.getAllowedEditorUniqueId")
                     : null;
         }
 
@@ -392,7 +417,7 @@ final class VTileKinds {
             }
             NativeProps.setBlock(
                     this,
-                    org.openbukkit.abi.SoulBlocks.block_prop.SIGN_EDITOR,
+                    org.openbukkit.abi.SoulBlocks.BLOCK_PROP_SIGN_EDITOR,
                     () -> NativeProps.uuid(uuid),
                     "Sign.setAllowedEditorUniqueId");
         }
@@ -1278,12 +1303,15 @@ final class VTileKinds {
 
         @Override
         public long getSeed() {
-            return get("LootTableSeed") instanceof Number n ? n.longValue() : 0;
+            Long kept = VContainerState.keptLoot(this, VLootRecords.Kept.SEED);
+            return kept != null ? kept : get("LootTableSeed") instanceof Number n ? n.longValue() : 0;
         }
 
         @Override
         public void setSeed(long seed) {
-            put("LootTableSeed", seed);
+            if (!VContainerState.keepLoot(this, VLootRecords.Kept.SEED, seed)) {
+                put("LootTableSeed", seed);
+            }
         }
 
         protected VBrushable(VWorld world, int x, int y, int z, int state) {

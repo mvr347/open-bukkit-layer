@@ -1,0 +1,176 @@
+# Functions and events between plugins
+
+[Open Bukkit Layer](../README.md) › Functions and events between plugins
+
+Your Paper plugin can offer functions to other plugins and call theirs. On a
+[Soulshale](https://github.com/hthoene/soulshale) server it does not matter how the other plugin is built:
+Java, native (Rust, C) or WebAssembly. On Paper the same jar runs too, it just finds nothing there.
+
+```mermaid
+flowchart LR
+    menu["Your Paper plugin"] -- "price: diamond?" --> server["Server"]
+    server -- "asks" --> shop["Native plugin shop"]
+    shop -- "12.5" --> server
+    server -- "12.5" --> menu
+```
+
+- **You write plugins:** [Set it up](#set-it-up), [Offer a function](#offer-a-function),
+  [Open or restricted?](#open-or-restricted), [Call a function](#call-a-function), [Events](#events)
+- **You run a server:** [For server owners](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#for-server-owners)
+
+Your other Java plugins do not notice any of this: Bukkit's services, events and plugin list stay as they
+are.
+
+## Set it up
+
+1. Get `openbukkit-plugin-apis-<version>.jar` from the layer's
+   [GitHub releases](https://github.com/hthoene/open-bukkit-layer/releases), or build it with `scripts/build.sh` (it is in `build/dist/`
+   then). It is small, needs Java 21 and is under the Apache License 2.0, so it fits into every plugin.
+2. Put it **into your plugin's jar**, for example with Gradle's Shadow plugin:
+
+   ```kotlin
+   dependencies {
+       implementation(files("libs/openbukkit-plugin-apis-<version>.jar"))
+   }
+   ```
+
+   You may move the package `org.openbukkit.apis` to one of your own.
+
+`PluginApis.available()` says whether the server can do it. You do not have to ask: without it, `has` is
+false, `register` and `publish` do nothing, and a call fails with `NOT_AVAILABLE`.
+
+## Offer a function
+
+```java
+import org.openbukkit.apis.*;
+
+@Override
+public void onEnable() {
+    PluginApis.of(this).offer("shop", 1, 0)
+            .open("price", call -> new Data().with("price", prices.get(call.request().text("item"))))
+            .restricted("give_money", this::giveMoney)
+            .register();
+}
+
+private Data giveMoney(ApiOffer.Call call) {
+    // Read and check everything first, then change something.
+    UUID to = call.request().uuid("to");
+    long amount = call.request().integer("amount");
+    if (amount < 1 || amount > 1_000_000) {
+        return new Data().with("given", false);
+    }
+    give(to, amount);
+    return new Data().with("given", true);
+}
+```
+
+- The name is your plugin's id (`shop`), or your id, `:` and a name of yours (`shop:orders`). The id is
+  your plugin's name in lower case, and every other character than `a-z`, `0-9`, `_` and `-` becomes `_`:
+  `My Shop` is `my_shop`. `PluginApis.of(this).id()` tells it.
+- `1, 0` is the version. Raise the second number when you add a function or a field. Raise the first one
+  when a plugin that uses the old version would break.
+- `call.caller()` is the id of the plugin that calls. The server says it, so nobody can lie about it.
+- A "no" is not an error. Put it in the answer: `given: false`.
+- Need time, for example for a database? `openLater` and `restrictedLater` get an `Answer`, which you
+  send when you are done, from any thread.
+- Your functions run on the main thread. `openAsync` and `restrictedAsync` are for functions that are safe
+  on every thread and do not use the world.
+- When your plugin is disabled, its functions are gone. Offer them in `onEnable`, then they come back with
+  it.
+
+## Open or restricted?
+
+You decide it for every function. There is no third way, so a function without this decision does not
+compile.
+
+| | Open | Restricted |
+|---|---|---|
+| Who may call it | Every plugin | Native and Paper plugins, and the WebAssembly plugins the server owner allows |
+| Use it for | What gives the caller no power | Everything else |
+| Examples | **Ask for a price**, a player's level that everyone can see, the name of a region | **Give money**, change a price, run a command, tell where a player lives |
+
+Three questions help. One "yes" is enough for **restricted**:
+
+1. Does it change something that belongs to players or to the server?
+2. Does it tell something that not every player may know?
+3. Does your plugin do something for the caller that the caller may not do itself?
+
+Not sure? Take restricted. You can open a function later without breaking anybody.
+
+Why does it matter? WebAssembly plugins run in a sandbox: they can do only what the server owner allows.
+Your plugin has more power. An open function that gives money would hand that power to every plugin in
+the sandbox. Native and Paper plugins have no sandbox, so nothing holds them back: also check in a
+restricted function what you are asked to do.
+
+## Call a function
+
+```java
+PluginApi shop = PluginApis.of(this).find("shop", 1);   // keep it in a field
+
+if (shop.has("price")) {
+    Data answer = shop.call("price", new Data().with("item", "diamond"));
+    double price = answer.number("price");
+}
+
+// Without waiting. The answer comes on the main thread.
+shop.callLater("history", new Data().with("item", "diamond"))
+        .whenComplete((answer, failure) -> show(answer, failure));
+```
+
+- Call from `onEnable` on. The other plugin may come later or be reloaded: `shop` finds it again by itself.
+- **On another thread** use `callLater`. `call` never waits for another plugin there: it answers `BUSY`
+  when the other plugin is a Java plugin, because its functions run on the main thread, and when a plugin it
+  needs is at work. The function did not run then. So the server does not hang when the main thread waits
+  for your thread.
+- You may wait for the answer of `callLater` with `get()`, but never on the main thread: there it throws an
+  exception instead of stopping the server. Do not let the main thread wait for a thread that does it
+  either: the answer comes on the main thread.
+- `PluginApis.list()` lists everything the plugins of the server offer.
+
+### When a call fails
+
+A `PluginCallException` has a `code()`:
+
+| Code | Did the function run? | What to do |
+|---|---|---|
+| `BUSY` | No | Use `callLater`, or try again in a later tick |
+| `DENIED` | No | The server owner has to allow it; the console names the command |
+| `NOT_FOUND`, `DISABLED` | No | The other plugin is not there |
+| `LIMIT`, `INVALID_ARGUMENT`, `WRONG_PHASE` | No | Change your call |
+| `NOT_AVAILABLE` | No | This server does not connect plugins, for example Paper |
+| `UNCLEAR` | **Maybe** | **Do not call again.** Ask the other plugin what happened |
+| `FAILED` | Yes | The function answered an error; the message says why |
+
+**Money and items must never arrive twice.** Neither the server nor this library repeats a call, and after
+`UNCLEAR` you must not repeat it either. Send a number of your own with each order
+(`"order": "my-menu-1734"`). The other plugin remembers it and ignores a number it already knows. Then you
+can ask what became of an order.
+
+**An item in a request is a copy.** Take the item away on your side first, then send it.
+
+## Events
+
+```java
+// In the shop, on the main thread. The name begins with your plugin's id.
+boolean cancelled = apis.publish("shop:sold", new Data().with("item", "diamond").with("count", 3));
+
+// In another plugin:
+apis.on("shop:sold", event -> count(event.data().text("item")));
+```
+
+Only events that `shop` really published arrive, and never your own ones. A listener may cancel an event;
+the plugin that published it decides what that means. These are not Bukkit events: a Java plugin that
+should hear them needs this library too.
+
+## What you can send
+
+`Data` holds named fields: `null`, `true` and `false`, whole numbers (64 bits), numbers with a fraction,
+text, bytes, lists and fields inside a field (another `Data` or a `Map`). A UUID becomes a text. A request
+and an answer hold at most 1 MiB each. Never send worlds, players or items themselves: they mean nothing in
+another plugin.
+
+A field that is new in your answer breaks nobody: the others do not read it. A new field in a request must
+be optional: look at `get("count")` first, it is `null` when the field is missing.
+
+The bytes are the same for every kind of plugin:
+[Functions other plugins call](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#what-you-can-send).

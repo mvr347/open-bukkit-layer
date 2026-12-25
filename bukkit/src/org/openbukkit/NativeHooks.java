@@ -34,26 +34,24 @@ public final class NativeHooks {
         }
         MemorySegment upcall = Native.upcall(NativeHooks.class, "run", SoulEvents.Fn.EventFn);
         for (int kind : HOOKS.keySet()) {
-            Api.subscribe(kind, SoulCore.priority.NORMAL, 0, upcall, MemorySegment.ofAddress(kind));
+            Api.subscribe(kind, SoulCore.PRIORITY_NORMAL, 0, upcall, MemorySegment.ofAddress(kind));
         }
     }
 
     @SuppressWarnings("unused")
     private static int run(MemorySegment user, MemorySegment ctx, MemorySegment header) {
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
         try {
             Hook hook = HOOKS.get((int) user.address());
             if (hook != null) {
                 hook.handle(header);
             }
         } catch (Throwable t) {
-            RepeatedErrors.log(SoulCore.log_level.ERROR, "Native event hook failed", t);
+            RepeatedErrors.log(SoulCore.LOG_LEVEL_ERROR, "Native event hook failed", t);
         } finally {
             Ctx.set(previous);
-            Native.epoch++;
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 }

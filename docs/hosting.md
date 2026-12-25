@@ -26,9 +26,9 @@ your server fills once per tick, so the game state can stay on your tick thread.
    `native/<target>/`, the jars) into your server's `plugins/` folder. The library must be built
    for your server's target triple.
 4. Put a plugin jar into `plugins/` and start the server with its folder as the working
-   directory. The layer needs a Java runtime (`jvm.java-home` in
-   `plugins/openbukkit/config.toml`, `JAVA_HOME`, or one unpacked into
-   `plugins/openbukkit/runtime/`).
+   directory. The layer needs a Java runtime (`java-home` under `[jvm]` in
+   `plugins/openbukkit/config.toml`, one unpacked into `plugins/openbukkit/runtime/`,
+   `JAVA_HOME`, or `java` on the `PATH`, in this order; see [Configuration](configuration.md#java-home)).
 5. Check it: the conformance kit (every function answers) and the smoke test with real plugins
    (below).
 
@@ -54,7 +54,7 @@ interface buys.
 The layer follows the newest Minecraft release. A host of an older Minecraft version (1.21.11 is
 the one checked) can run plugins that use only the Bukkit, Spigot and Paper API; plugins that
 reach into Minecraft's internals (NMS mode, and the layer's adapters for such plugins) need a
-host of the version the layer's NMS mode is made for (`nms/minecraft.txt`, now 26.4). On an
+host of the version the layer's NMS mode is made for (`nms/minecraft.txt`, now 26.4.1). On an
 older host:
 
 - **Version:** the host reports its Minecraft version, data version and protocol through
@@ -92,14 +92,20 @@ kind you fire in `events.fired_kinds`.
 | Moving | `PLAYER_MOVE`, `PLAYER_TELEPORT`, `PLAYER_CHANGE_WORLD`, `PLAYER_RESPAWN`, `PLAYER_GAME_MODE_CHANGE` |
 | Interaction | `PLAYER_INTERACT`, `PLAYER_INTERACT_ENTITY`, `PLAYER_DROP_ITEM`, `ENTITY_PICKUP_ITEM` |
 | Blocks and protection | `BLOCK_BREAK`, `BLOCK_PLACE`, `BLOCK_IGNITE`, `BLOCK_PISTON`, `ENTITY_EXPLODE`, `ENTITY_CHANGE_BLOCK` |
-| Combat and life | `ENTITY_SPAWN`, `ENTITY_DAMAGE`, `PLAYER_DEATH`, `ENTITY_DROPS`, `PLAYER_FOOD_LEVEL_CHANGE` |
+| Combat and life | `ENTITY_SPAWN`, `ENTITY_DAMAGE`, `PLAYER_DEATH`, `ENTITY_DYING` (before events 1.50: `ENTITY_DROPS`), `PLAYER_FOOD_LEVEL_CHANGE` |
 | Menus | `INVENTORY_OPEN`, `INVENTORY_CLICK`, `INVENTORY_DRAG`, `INVENTORY_CLOSE` |
 | Worlds | `CHUNK_LOAD`, `CHUNK_UNLOAD`, `WORLD_UNLOAD` |
 
 Some kinds come in groups: menus need open, click and close together (the layer keeps its views
-with them); a player's death comes with its drops; `BLOCK_BREAK` comes with `BLOCK_DROP` for the
+with them); `BLOCK_BREAK` comes with `BLOCK_DROP` for the
 experience. Every other kind is optional: a plugin that listens to an event you never fire
 simply never gets it, and the layer warns once.
+
+Deaths need interface events 1.50 to behave as on Paper: `PLAYER_DEATH` and `ENTITY_DYING` ask
+before anything of the death happens, so a plugin can cancel it, and carry the drops, experience,
+levels, sound and messages it may change. With an older server the layer uses `PLAYER_DEATH` and
+`ENTITY_DROPS`, which come when the death has begun: cancelling them is ignored and new levels
+do not count.
 
 ## Threads
 
@@ -143,11 +149,19 @@ starts it with `-Xrs`, so `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` stay with 
 
 The JVM's heap counts against your process. The layer sizes it from the process's memory limit
 (cgroup `memory.max`) and what the process already uses, and returns unused heap; set it by hand
-with `options` under `[jvm]` in `plugins/openbukkit/config.toml` or `OPENBUKKIT_JVM_OPTIONS`.
+with `max-heap` under `[jvm]` in `plugins/openbukkit/config.toml`, or with `-Xmx` in `options` there
+or in `OPENBUKKIT_JVM_OPTIONS` (see [Configuration](configuration.md)).
 
 Boss bars, plugin scoreboards, per-player borders and the other per-player views go through the
 host's `soulshale.client` interface when it offers one; the JVM option
 `-Dopenbukkit.client-views=packets` makes the layer write their packets itself instead.
+
+Bot plugins that make their own players (`PlayerList.placeNewPlayer` in NMS mode, as
+FakePlayerPlugin does) need the host's `soulshale.fakeplayers` interface: the host places the
+player without a client and takes its input as client packets (`network.receive`). Without it
+`placeNewPlayer` fails with `IllegalStateException`. With its version 1.1 (`take_packet`) the
+motion the host gives such a player (knockback, `setVelocity`, explosions) reaches the plugin's
+player and connection; an older host leaves it out.
 
 ## Files
 
@@ -166,6 +180,12 @@ your host, the same scripted steps on Paper, and compares what players and admin
 EULA=true SERVER_CMD=/path/to/your-server LOADBOT_BIN=<loadbot> scripts/scenario-test.sh --suite
 EULA=true SERVER_CMD=/path/to/your-server LOADBOT_BIN=<loadbot> scripts/plugin-test.sh --only Vault,LuckPerms,EssentialsX,WorldEdit,WorldGuard,PlaceholderAPI,ProtocolLib
 ```
+
+`scripts/scenario-test.sh --flows` runs the plugin flows Soulshale's release check runs (admin and
+player flows of PlotSquared, Multiverse, GrimAC, CoreProtect, FancyNpcs and more, and everyday
+player interactions); besides differences it fails on a refused plugin call, a thread waiting
+longer than a second, the watchdog, a crash or an anti-cheat flag only your host raises, unless
+`scripts/flows-known.txt` registers it.
 
 `scripts/scenario-test.sh --suite` fails unless every scenario passes; `scripts/plugin-test.sh`
 reports per plugin whether it loaded, enabled and ran its commands without errors. The bot is

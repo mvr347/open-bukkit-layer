@@ -35,3 +35,8 @@ soulshale.worldgen.*
 soulshale.client.*
 soulshale.structures.*
 soulshale.trim.*
+soulshale.services.*
+soulshale.audio.*
+soulshale.fakeplayers.*
+soulshale.translations.*
+soulshale.interop.*

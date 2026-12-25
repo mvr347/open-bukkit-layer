@@ -149,15 +149,17 @@ final class RegistryBuilders2 {
                             0.5F)));
         }
 
-        private static TypedKey<org.bukkit.Sound> soundKey(String id) {
-            return TypedKey.create(RegistryKey.SOUND_EVENT, Key.key(id));
+        private static io.papermc.paper.registry.holder.RegistryHolder<
+                        org.bukkit.Sound, io.papermc.paper.registry.data.SoundEventRegistryEntry>
+                soundKey(String id) {
+            return sound(new JsonPrimitive(id));
         }
 
-        private static String soundId(JsonElement e) {
-            if (e instanceof JsonObject o && o.get("sound_id") instanceof JsonPrimitive p) {
-                return p.getAsString();
-            }
-            return e == null ? "minecraft:intentionally_empty" : e.getAsString();
+        private static io.papermc.paper.registry.holder.RegistryHolder<
+                        org.bukkit.Sound, io.papermc.paper.registry.data.SoundEventRegistryEntry>
+                sound(JsonElement e) {
+            return org.openbukkit.registry.SoundHolders.holder(
+                    e == null ? new JsonPrimitive("minecraft:intentionally_empty") : e);
         }
 
         private static float f(JsonObject o, String field) {
@@ -173,8 +175,8 @@ final class RegistryBuilders2 {
 
         private static JsonObject sounds(SoundSettings s) {
             JsonObject o = new JsonObject();
-            o.addProperty("hit_sound", s.hitSound().key().asString());
-            o.addProperty("push_sound", s.pushSound().key().asString());
+            o.add("hit_sound", org.openbukkit.registry.SoundHolders.json(s.hitSound()));
+            o.add("push_sound", org.openbukkit.registry.SoundHolders.json(s.pushSound()));
             o.addProperty("push_sound_cooldown", s.pushSoundCooldown());
             o.addProperty("push_sound_impulse_threshold", s.pushSoundImpulseThreshold());
             return o;
@@ -268,8 +270,8 @@ final class RegistryBuilders2 {
         public SoundSettings soundSettings() {
             JsonObject o = json.get("sound_settings") instanceof JsonObject s ? s : new JsonObject();
             return SoundSettings.of(
-                    soundKey(soundId(o.get("hit_sound"))),
-                    soundKey(soundId(o.get("push_sound"))),
+                    sound(o.get("hit_sound")),
+                    sound(o.get("push_sound")),
                     f(o, "push_sound_impulse_threshold"),
                     f(o, "push_sound_cooldown"));
         }

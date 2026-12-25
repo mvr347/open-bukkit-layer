@@ -18,6 +18,8 @@ import org.openbukkit.jvm.Native;
 public abstract class VPlayerInventory extends VHumanInventory {
     private static final MethodHandle NEW = Impl.constructor(VPlayerInventory.class, VPlayer.class);
     private static final String[] SLOTS = new String[43];
+    /** The hotbar and main slots, which a menu of the inventory shows. */
+    static final int STORAGE = 36;
 
     static {
         for (int i = 0; i < 36; i++) {
@@ -44,19 +46,49 @@ public abstract class VPlayerInventory extends VHumanInventory {
         return index == MAIN_HAND ? "weapon.mainhand" : SLOTS[index];
     }
 
+    /**
+     * {@link #name}; while an item wears, the selected slot by its number under both names: a read
+     * of one finds the write to the other that waits for the end of the step.
+     */
+    private String slotName(int index) {
+        return index == MAIN_HAND && ((VEntity) player).worn != null ? SLOTS[getHeldItemSlot()] : name(index);
+    }
+
     /** The stack in a slot as a mirror of it ({@link #MAIN_HAND}: the selected one), null when empty. */
     private VItemStack read(int index) {
-        if (Ctx.asyncTask()) return player.live(() -> read(index));
-        player.requireSession();
-        String slot = name(index);
+        String slot = slotName(index);
+        String last = player.finalSlot(slot);
+        if (last != null) {
+            // the contents when the session ended, as Paper's player object after the quit keeps them
+            return VPlayerInventory.kept(last);
+        }
         String[] snbt = new String[1];
-        int status = EntityApi.slot(player.getUniqueId(), slot, snbt);
-        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-            return null;
+        int status = player.isValid() ? EntityApi.slot(player.getUniqueId(), slot, snbt) : SoulCore.STATUS_NOT_FOUND;
+        if (status == SoulCore.STATUS_NOT_FOUND) {
+            // the read waited for the world while the player quit
+            last = player.finalSlot(slot);
+            if (last != null) return VPlayerInventory.kept(last);
+            player.requireSession();
         }
         MenuStates.checkInventory(status, "PlayerInventory.getItem");
         VItemStack v = VItemStack.fromSnbt(snbt[0]);
         return v.isEmpty() ? null : v.mirror(this, index);
+    }
+
+    /** A stack of a kept state: no change of it reaches a player. */
+    static VItemStack kept(String snbt) {
+        VItemStack v = VItemStack.fromSnbt(snbt);
+        return v.isEmpty() ? null : v;
+    }
+
+    /** The slots the server keeps for a player: its inventory, the selected hand and its ender chest. */
+    static List<String> slotNames() {
+        List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList(SLOTS));
+        names.add(name(MAIN_HAND));
+        for (int i = 0; i < VEnderChest.SIZE; i++) {
+            names.add(VEnderChest.slotName(i));
+        }
+        return names;
     }
 
     @Override
@@ -67,7 +99,31 @@ public abstract class VPlayerInventory extends VHumanInventory {
 
     @Override
     public ItemStack[] getContents() {
-        return Ctx.asyncTask() ? player.live(super::getContents) : super.getContents();
+        return super.getContents();
+    }
+
+    /** As Paper: a negative slot fails. */
+    @Override
+    public ItemStack getItem(int index) {
+        if (index < 0) {
+            throw new ArrayIndexOutOfBoundsException(index);
+        }
+        return super.getItem(index);
+    }
+
+    /** As Paper: a negative slot fails. */
+    @Override
+    public void setItem(int index, ItemStack item) {
+        if (index < 0) {
+            throw new ArrayIndexOutOfBoundsException(index);
+        }
+        super.setItem(index, item);
+    }
+
+    /** As Paper: no array empties the storage slots, as for the armor and extra slots. */
+    @Override
+    public void setStorageContents(ItemStack[] items) {
+        super.setStorageContents(items == null ? new ItemStack[0] : items);
     }
 
     @Override
@@ -76,20 +132,31 @@ public abstract class VPlayerInventory extends VHumanInventory {
             // as Paper: reading past the end is empty, writing fails
             throw new ArrayIndexOutOfBoundsException(index);
         }
+        if (player.keepLoginSlot(name(index), VItemStack.snbt(stack))) return;
         player.requireSession();
-        String slot = name(index);
-        String snbt = VItemStack.snbt(stack);
-        int status = EntityApi.setSlot(player.getUniqueId(), slot, snbt);
-        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-            int worldId = player.worldId();
-            Layer.server.scheduler.onWorld(worldId, () -> {
-                if (player.isOnline()) {
-                    EntityApi.setSlot(player.getUniqueId(), slot, snbt);
-                }
-            });
+        WornItem.replace(player, this, index);
+        MenuStates.checkInventory(
+                EntityApi.setSlot(player.getUniqueId(), slotName(index), VItemStack.snbt(stack)),
+                "PlayerInventory.setItem");
+    }
+
+    @Override
+    public String writeBack(int index, VItemStack stack, String before) {
+        return WornItem.change(player, this, index, () -> super.writeBack(index, stack, before));
+    }
+
+    @Override
+    void putAll(int first, VItemStack[] stacks) {
+        if (player.loggingIn()) {
+            for (int i = 0; i < stacks.length; i++) put(first + i, stacks[i]);
             return;
         }
-        MenuStates.checkInventory(status, "PlayerInventory.setItem");
+        player.requireSession();
+        for (int i = 0; i < stacks.length; i++) WornItem.replace(player, this, first + i);
+        withHandles(
+                stacks,
+                (i, handle) -> MenuStates.checkInventory(
+                        EntityApi.setSlot(player.getUniqueId(), name(first + i), handle), "PlayerInventory.setItem"));
     }
 
     @Override
@@ -102,42 +169,45 @@ public abstract class VPlayerInventory extends VHumanInventory {
         return player;
     }
 
+    /** As Paper: the player always looks into it, and once more with a menu of it. */
     @Override
     public List<HumanEntity> getViewers() {
         List<HumanEntity> viewers = new java.util.ArrayList<>();
         viewers.add(player);
-        for (VPlayer p : Layer.server.players.values())
-            if (p != player && p.openView != null && p.openView.top == this) viewers.add(p);
+        for (VPlayer p : Layer.server.players.values()) {
+            VInventoryView view = p.openView;
+            if (p.eventTop != this && (view == null || view.top != this)) continue;
+            viewers.add(view != null && view.ownerLeft ? viewers.lastIndexOf(player) : viewers.size(), p);
+        }
         return viewers;
+    }
+
+    /**
+     * As Paper when the player leaves its world or the server: closes its own inventory view (an open
+     * menu closes in the core and fires its own close), then the menus others have open of this
+     * inventory. Its own view opened again before that, so it comes after them.
+     */
+    void closeViews() {
+        var why = org.bukkit.event.inventory.InventoryCloseEvent.Reason.UNLOADED;
+        if (player.openView == null && Events.listens(org.bukkit.event.inventory.InventoryCloseEvent.class)) {
+            Layer.server.pluginManager.fire(
+                    new org.bukkit.event.inventory.InventoryCloseEvent(player.getOpenInventory(), why));
+        }
+        for (VPlayer p : Layer.server.players.values()) {
+            VInventoryView view = p.openView;
+            if (p == player || view == null || view.top != this) continue;
+            view.ownerLeft = true;
+            p.closeInventory(why);
+        }
     }
 
     @Override
     public int getHeldItemSlot() {
-        if (Ctx.asyncTask()) return player.live(this::getHeldItemSlot);
+        if (player.answersKept()) return (int) player.get(SoulEntities.PROP_PLAYER_SELECTED_SLOT);
         player.requireSession();
         Native.scratch();
         int[] status = new int[1];
-        double slot = Api.prop(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, status);
-        if (status[0] == org.openbukkit.abi.SoulCore.status.OK) {
-            int s = (int) slot;
-            player.heldSlot = s;
-            return s;
-        }
-        if (status[0] == org.openbukkit.abi.SoulCore.status.NOT_FOUND) {
-            ItemStack hand = slot(MAIN_HAND);
-            int cached = player.heldSlot;
-            if (cached >= 0 && cached <= 8 && java.util.Objects.equals(hand, slot(cached))) {
-                return cached;
-            }
-            for (int i = 0; i < 9; i++) {
-                if (java.util.Objects.equals(hand, slot(i))) {
-                    player.heldSlot = i;
-                    return i;
-                }
-            }
-            if (cached >= 0 && cached <= 8) return cached;
-            return 0;
-        }
+        double slot = Api.prop(player.getUniqueId(), SoulEntities.PROP_PLAYER_SELECTED_SLOT, status);
         MenuStates.checkInventory(status[0], "PlayerInventory.getHeldItemSlot");
         return (int) slot;
     }
@@ -147,20 +217,15 @@ public abstract class VPlayerInventory extends VHumanInventory {
         if (slot < 0 || slot > 8) {
             throw new IllegalArgumentException("Slot is not between 0 and 8 inclusive");
         }
+        if (player.loggingIn()) {
+            player.keepFinal(SoulEntities.PROP_PLAYER_SELECTED_SLOT, slot);
+            // as Paper: the slot is set, then telling the client fails without a connection
+            throw new NullPointerException("The player has no connection yet");
+        }
         player.requireSession();
         Native.scratch();
-        int status = Api.setProp(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, slot);
-        if (status == org.openbukkit.abi.SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-            int worldId = player.worldId();
-            Layer.server.scheduler.onWorld(worldId, () -> {
-                if (player.isOnline()) {
-                    Api.setProp(player.getUniqueId(), SoulEntities.prop.PLAYER_SELECTED_SLOT, slot);
-                }
-            });
-            player.heldSlot = slot;
-            return;
-        }
-        MenuStates.checkInventory(status, "PlayerInventory.setHeldItemSlot");
-        player.heldSlot = slot;
+        MenuStates.checkInventory(
+                Api.setProp(player.getUniqueId(), SoulEntities.PROP_PLAYER_SELECTED_SLOT, slot),
+                "PlayerInventory.setHeldItemSlot");
     }
 }

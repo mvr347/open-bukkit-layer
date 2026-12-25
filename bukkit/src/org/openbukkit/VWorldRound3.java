@@ -12,7 +12,6 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
@@ -47,13 +46,6 @@ interface VWorldRound3 extends World {
         return ((VWorld) this).id;
     }
 
-    private <T> T onWorld(Supplier<T> body) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(worldId(), body);
-        }
-        return body.get();
-    }
-
     /** A pos record of the scratch memory. */
     private static MemorySegment pos(Native.Scratch s, Location l) {
         return s.pos(l.getBlockX(), l.getBlockY(), l.getBlockZ());
@@ -65,40 +57,35 @@ interface VWorldRound3 extends World {
     private Object[] clock(WorldClock clock, String what) {
         need(what);
         VEntityKinds.notNull(clock, "Clock");
-        return onWorld(() -> {
-            var s = Native.scratch();
-            MemorySegment out = s.alloc(SoulWorlds.ClockInfo.SIZE);
-            out.fill((byte) 0);
-            out.set(JAVA_INT, SoulWorlds.ClockInfo.size, (int) SoulWorlds.ClockInfo.SIZE);
-            int key = Api.key(clock.getKey().toString());
-            int status = key == 0
-                    ? SoulCore.status.NOT_FOUND
-                    : SoulWorlds.clock(Ctx.current(), s.world(Api.handle(worldId())), key, out);
-            if (status == SoulCore.status.NOT_FOUND) {
-                throw new IllegalArgumentException("This world has no clock " + clock.getKey());
-            }
-            Ctx.check(status, what);
-            return new Object[] {
-                out.get(JAVA_LONG, SoulWorlds.ClockInfo.total_ticks),
-                out.get(JAVA_FLOAT, SoulWorlds.ClockInfo.rate),
-                out.get(JAVA_INT, SoulWorlds.ClockInfo.paused) != 0
-            };
-        });
+        var s = Native.scratch();
+        MemorySegment out = s.alloc(SoulWorlds.ClockInfo.SIZE);
+        out.fill((byte) 0);
+        out.set(JAVA_INT, SoulWorlds.ClockInfo.size, (int) SoulWorlds.ClockInfo.SIZE);
+        int key = Api.key(clock.getKey().toString());
+        int status = key == 0
+                ? SoulCore.STATUS_NOT_FOUND
+                : SoulWorlds.clock(Ctx.current(), s.world(Api.handle(worldId())), key, out);
+        if (status == SoulCore.STATUS_NOT_FOUND) {
+            throw new IllegalArgumentException("This world has no clock " + clock.getKey());
+        }
+        Ctx.check(status, what);
+        return new Object[] {
+            out.get(JAVA_LONG, SoulWorlds.ClockInfo.total_ticks),
+            out.get(JAVA_FLOAT, SoulWorlds.ClockInfo.rate),
+            out.get(JAVA_INT, SoulWorlds.ClockInfo.paused) != 0
+        };
     }
 
     private void setClock(WorldClock clock, long ticks, float rate, boolean paused, String what) {
-        onWorld(() -> {
-            var s = Native.scratch();
-            MemorySegment info = s.alloc(SoulWorlds.ClockInfo.SIZE);
-            info.fill((byte) 0);
-            info.set(JAVA_INT, SoulWorlds.ClockInfo.size, (int) SoulWorlds.ClockInfo.SIZE);
-            info.set(JAVA_LONG, SoulWorlds.ClockInfo.total_ticks, ticks);
-            info.set(JAVA_FLOAT, SoulWorlds.ClockInfo.rate, rate);
-            info.set(JAVA_INT, SoulWorlds.ClockInfo.paused, paused ? 1 : 0);
-            int key = Api.key(clock.getKey().toString());
-            Ctx.check(SoulWorlds.set_clock(Ctx.current(), s.world(Api.handle(worldId())), key, info), what);
-            return null;
-        });
+        var s = Native.scratch();
+        MemorySegment info = s.alloc(SoulWorlds.ClockInfo.SIZE);
+        info.fill((byte) 0);
+        info.set(JAVA_INT, SoulWorlds.ClockInfo.size, (int) SoulWorlds.ClockInfo.SIZE);
+        info.set(JAVA_LONG, SoulWorlds.ClockInfo.total_ticks, ticks);
+        info.set(JAVA_FLOAT, SoulWorlds.ClockInfo.rate, rate);
+        info.set(JAVA_INT, SoulWorlds.ClockInfo.paused, paused ? 1 : 0);
+        int key = Api.key(clock.getKey().toString());
+        Ctx.check(SoulWorlds.set_clock(Ctx.current(), s.world(Api.handle(worldId())), key, info), what);
     }
 
     @Override
@@ -154,21 +141,19 @@ interface VWorldRound3 extends World {
         VEntityKinds.notNull(position, "Position");
         VEntityKinds.notNull(structure, "Structure");
         need("World.hasStructureAt");
-        return onWorld(() -> {
-            var s = Native.scratch();
-            MemorySegment out = s.alloc(4);
-            int status = SoulWorlds.structure_at(
-                    Ctx.current(),
-                    s.world(Api.handle(worldId())),
-                    s.pos(position.blockX(), position.blockY(), position.blockZ()),
-                    s.str(structure.getKey().toString()),
-                    out);
-            if (status == SoulCore.status.NOT_FOUND) {
-                return false;
-            }
-            Ctx.check(status, "World.hasStructureAt");
-            return out.get(JAVA_INT, 0) != 0;
-        });
+        var s = Native.scratch();
+        MemorySegment out = s.alloc(4);
+        int status = SoulWorlds.structure_at(
+                Ctx.current(),
+                s.world(Api.handle(worldId())),
+                s.pos(position.blockX(), position.blockY(), position.blockZ()),
+                s.str(structure.getKey().toString()),
+                out);
+        if (status == SoulCore.STATUS_NOT_FOUND) {
+            return false;
+        }
+        Ctx.check(status, "World.hasStructureAt");
+        return out.get(JAVA_INT, 0) != 0;
     }
 
     // ----- Points of interest
@@ -186,38 +171,37 @@ interface VWorldRound3 extends World {
             throw new IllegalArgumentException("The radius must be positive");
         }
         need(what);
+        PaperRefusals.POI.check();
         int occ = switch (((VBridge.Occupancy) occupancy).name()) {
             case "HAS_SPACE" -> 0;
             case "IS_OCCUPIED" -> 1;
             default -> 2;
         };
-        return onWorld(() -> {
-            var s = Native.scratch();
-            List<PoiSearchResult> out = new ArrayList<>();
-            int status = Native.forEach(
-                    sink -> SoulWorlds.poi(
-                            Ctx.current(), s.world(Api.handle(worldId())), pos(s, origin), radius, occ, sink),
-                    item -> {
-                        String key = Api.keyName(item.get(JAVA_INT, SoulWorlds.PoiHit.kind));
-                        NamespacedKey k = key == null ? null : NamespacedKey.fromString(key);
-                        PoiType type = k == null
-                                ? null
-                                : io.papermc.paper.registry.RegistryAccess.registryAccess()
-                                        .getRegistry(io.papermc.paper.registry.RegistryKey.POINT_OF_INTEREST_TYPE)
-                                        .get(k);
-                        if (type != null) {
-                            out.add(new PoiResult(
-                                    type,
-                                    new Location(
-                                            this,
-                                            item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.x),
-                                            item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.y),
-                                            item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.z))));
-                        }
-                    });
-            Ctx.check(status, what);
-            return out;
-        });
+        var s = Native.scratch();
+        List<PoiSearchResult> out = new ArrayList<>();
+        int status = Native.forEach(
+                sink -> SoulWorlds.poi(
+                        Ctx.current(), s.world(Api.handle(worldId())), pos(s, origin), radius, occ, sink),
+                item -> {
+                    String key = Api.keyName(item.get(JAVA_INT, SoulWorlds.PoiHit.kind));
+                    NamespacedKey k = key == null ? null : NamespacedKey.fromString(key);
+                    PoiType type = k == null
+                            ? null
+                            : io.papermc.paper.registry.RegistryAccess.registryAccess()
+                                    .getRegistry(io.papermc.paper.registry.RegistryKey.POINT_OF_INTEREST_TYPE)
+                                    .get(k);
+                    if (type != null) {
+                        out.add(new PoiResult(
+                                type,
+                                new Location(
+                                        this,
+                                        item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.x),
+                                        item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.y),
+                                        item.get(JAVA_INT, SoulWorlds.PoiHit.pos + SoulCore.BlockPos.z))));
+                    }
+                });
+        Ctx.check(status, what);
+        return out;
     }
 
     @Override

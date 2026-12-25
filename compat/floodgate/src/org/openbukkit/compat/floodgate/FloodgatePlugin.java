@@ -25,7 +25,7 @@ public final class FloodgatePlugin extends JavaPlugin implements Listener {
     public void onLoad() {
         InstanceHolder.set(OpenBukkitFloodgateApi.INSTANCE, NoLinks.INSTANCE);
         if (OpenBukkitFloodgateApi.SUPPORTED) {
-            NativeHooks.hook(SoulEvents.event.BEDROCK_FORM_RESPONSE, Forms::answer);
+            NativeHooks.hook(SoulEvents.EVENT_BEDROCK_FORM_RESPONSE, Forms::answer);
         }
     }
 

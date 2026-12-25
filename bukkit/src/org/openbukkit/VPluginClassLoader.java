@@ -7,18 +7,24 @@ import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
 import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
  * The class loader of one plugin jar: the API and the layer first, then the jar, then its
- * {@code libraries:}, then the classes of the other plugins (Bukkit's shared class lookup). A Paper
- * plugin's loader is the subclass {@link io.papermc.paper.plugin.entrypoint.classloader.PaperPluginClassLoader}.
+ * {@code libraries:}, then the classes of the other plugins (Bukkit's shared class lookup). Plugins
+ * get one of its subclasses under Paper's names: {@link org.bukkit.plugin.java.PluginClassLoader} for
+ * a Bukkit plugin, {@link io.papermc.paper.plugin.entrypoint.classloader.PaperPluginClassLoader} for a
+ * Paper plugin.
  */
-public class VPluginClassLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
+public abstract class VPluginClassLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
     static {
         ClassLoader.registerAsParallelCapable();
     }
@@ -31,7 +37,9 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
     private final File dataFolder;
     private final Logger logger;
     private final ClassLoader libraries;
-    private final ClassLoader libraryLoader;
+    /** The paths of the jars the plugin's loader added ({@code addToPluginClasspath}). */
+    private final Set<String> added;
+
     private JavaPlugin plugin;
     /** Adapts the classes of a plugin built against an older API; null when it needs nothing. */
     private LegacyApi legacy;
@@ -42,19 +50,29 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
 
     /** A class of this plugin as the layer loads it: rewritten for the current API ({@code UnsafeValues.processClass}). */
     byte[] process(String name, byte[] bytes) {
-        if (legacyMaterials) {
+        return process(name, bytes, true);
+    }
+
+    /** With {@code adapt} also for a plugin built for an older API, which the jars its loader added are not. */
+    private byte[] process(String name, byte[] bytes, boolean adapt) {
+        PlayerRecords.scan(bytes);
+        if (adapt && legacyMaterials) {
             bytes = LegacyMaterialCalls.rewrite(bytes, this);
         }
-        bytes = LegacyNames.rewrite(bytes, getParent(), this);
+        if (adapt) {
+            bytes = LegacyNames.rewrite(bytes, getParent(), this);
+        }
         bytes = Detached.rewrite(bytes);
-        if (legacy != null) {
+        bytes = ListenerCalls.rewrite(bytes, this);
+        bytes = PluginExit.rewrite(bytes, this);
+        if (adapt && legacy != null) {
             bytes = legacy.rewrite(name, bytes);
         }
         return bytes;
     }
 
-    // Listed at once for the shared class lookup; PaperPluginClassLoader only adds a field that
-    // lookups never read.
+    // Listed at once for the shared class lookup; the subclasses only add fields that lookups never
+    // read.
     @SuppressWarnings("this-escape")
     protected VPluginClassLoader(
             File file,
@@ -62,16 +80,31 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
             File dataFolder,
             Logger logger,
             ClassLoader parent,
-            ClassLoader libraries)
+            ClassLoader libraries,
+            List<Path> pluginClasspath)
             throws java.net.MalformedURLException {
-        super(description.getName(), new URL[] {file.toURI().toURL()}, parent);
+        super(description.getName(), urls(file, pluginClasspath), parent);
+        this.added = Arrays.stream(getURLs()).skip(1).map(URL::getPath).collect(Collectors.toUnmodifiableSet());
         this.file = file;
         this.description = description;
         this.dataFolder = dataFolder;
         this.logger = logger;
         this.libraries = libraries;
-        this.libraryLoader = libraries;
         ALL.add(this);
+    }
+
+    private static URL[] urls(File file, List<Path> pluginClasspath) throws java.net.MalformedURLException {
+        URL[] urls = new URL[pluginClasspath.size() + 1];
+        urls[0] = file.toURI().toURL();
+        for (int i = 1; i < urls.length; i++) {
+            urls[i] = pluginClasspath.get(i - 1).toUri().toURL();
+        }
+        return urls;
+    }
+
+    /** The logger of a plugin, under its prefix as on Paper. */
+    protected static Logger pluginLogger(PluginDescriptionFile description) {
+        return Layer.pluginLogger(description.getPrefix() != null ? description.getPrefix() : description.getName());
     }
 
     /** Construction failed before registration. Leave the shared lookup and close only our loaders. */
@@ -132,7 +165,7 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
                     // defined concurrently
                 }
             }
-            bytes = process(name, bytes);
+            bytes = process(name, bytes, !added.contains(source.getPath()));
             return defineClass(name, bytes, 0, bytes.length, new java.security.CodeSource(source, signers));
         } catch (java.io.IOException e) {
             throw new ClassNotFoundException(name, e);
@@ -224,6 +257,30 @@ public class VPluginClassLoader extends URLClassLoader implements ConfiguredPlug
     void addLibrary(URL jar) {
         addURL(jar);
     }
+
+    /**
+     * The class of this plugin's adapter that connects it to the server's standard contracts
+     * ({@code META-INF/openbukkit/bridge} in its adapter jar), null without one.
+     */
+    String bridge() {
+        URL url = compat != null ? compat.findResource("META-INF/openbukkit/bridge") : null;
+        if (url == null) {
+            return null;
+        }
+        try (java.io.InputStream in = url.openStream()) {
+            String name = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
+            return name.isEmpty() ? null : name;
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The layer's adapter class this plugin (WorldEdit or FastAsyncWorldEdit) is told to use in
+     * {@code -Dworldedit.bukkit.adapter} when it enables, null for none: both read the same property,
+     * so it is set for each right before its {@code onEnable}.
+     */
+    volatile String worldEditAdapter;
 
     /** Adds the layer's adapter jar for this plugin to its class path. */
     void addCompat(URL jar) {

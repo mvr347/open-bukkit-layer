@@ -68,6 +68,37 @@ final class VMenuViews {
         };
     }
 
+    /** The menus whose slots Bukkit types {@code SlotType.CRAFTING}, but for the result and the fuel. */
+    static boolean craftingSlots(org.bukkit.event.inventory.InventoryType type) {
+        return switch (type) {
+            case CRAFTING,
+                    WORKBENCH,
+                    FURNACE,
+                    SMOKER,
+                    BLAST_FURNACE,
+                    BREWING,
+                    ENCHANTING,
+                    BEACON,
+                    ANVIL,
+                    CARTOGRAPHY,
+                    GRINDSTONE,
+                    MERCHANT,
+                    STONECUTTER,
+                    LOOM,
+                    SMITHING -> true;
+            default -> false;
+        };
+    }
+
+    /** The raw slot Bukkit types {@code SlotType.FUEL}; -1 for none. */
+    static int fuelSlot(org.bukkit.event.inventory.InventoryType type) {
+        return switch (type) {
+            case FURNACE, SMOKER, BLAST_FURNACE -> 1;
+            case BREWING -> 3;
+            default -> -1;
+        };
+    }
+
     /** The raw slot of a menu's result (Bukkit's {@code SlotType.RESULT}); -1 for none. */
     static int resultSlot(org.bukkit.event.inventory.InventoryType type) {
         return switch (type) {
@@ -108,7 +139,7 @@ final class VMenuViews {
         }
     }
 
-    private static final Map<String, List<String>> REGISTRY_IDS = new ConcurrentHashMap<>();
+    static final Map<String, List<String>> REGISTRY_IDS = new ConcurrentHashMap<>();
 
     /** The entries of a registry in id order (the numeric ids menus show). */
     static List<String> registryIds(String registry) {
@@ -164,7 +195,7 @@ final class VMenuViews {
                     var s = Native.scratch();
                     var out = s.alloc(4);
                     if (SoulInventories.menu_data(Ctx.current(), s.uuid(player.getUniqueId()), i, out)
-                            == SoulCore.status.OK) machine[i] = out.get(JAVA_INT, 0);
+                            == SoulCore.STATUS_OK) machine[i] = out.get(JAVA_INT, 0);
                 }
             }
         }
@@ -682,6 +713,19 @@ final class VMenuViews {
         public Merchant getMerchant() {
             return merchant;
         }
+
+        /** Sends the merchant's recipes as they are now to the open menu; nothing once it is closed. */
+        @Override
+        public void updateRecipes() {
+            if (player.openView != this || merchant == null) {
+                return;
+            }
+            List<org.bukkit.inventory.MerchantRecipe> recipes =
+                    merchant instanceof VMerchant m ? m.current() : merchant.getRecipes();
+            Ctx.check(
+                    NativeBatch.setOffers(NativeBatch.Holder.menu(player.getUniqueId()), recipes),
+                    "MerchantView.updateRecipes");
+        }
     }
 
     /**
@@ -692,6 +736,8 @@ final class VMenuViews {
     public abstract static class PreparedCrafting extends VMenuInventory implements InventorySlots.Crafting {
         Recipe recipe;
         ItemStack result;
+        /** The top of the menu while it is built, which has the grid until the server has the menu; else null. */
+        VInventory built;
 
         protected PreparedCrafting(VPlayer player, String menuType) {
             super(player, menuType);
@@ -702,16 +748,28 @@ final class VMenuViews {
             if (index == 0) {
                 return result == null || result.isEmpty() ? null : VItemStack.of(result);
             }
-            return super.slot(index);
+            return built != null ? built.slot(gridSlot(index)) : super.slot(gridSlot(index));
         }
 
         @Override
         void put(int index, VItemStack stack) {
             if (index == 0) {
                 result = stack;
+            } else if (built != null) {
+                built.put(gridSlot(index), stack);
             } else {
-                super.put(index, stack);
+                super.put(gridSlot(index), stack);
             }
+        }
+
+        /** A crafter's menu starts with its grid. */
+        private int gridSlot(int index) {
+            return getType() == org.bukkit.event.inventory.InventoryType.CRAFTER ? index - 1 : index;
+        }
+
+        @Override
+        int contentsSize() {
+            return getSize();
         }
 
         @Override
@@ -724,6 +782,9 @@ final class VMenuViews {
 
     /** The anvil view of a player's open anvil: its open view, else a new one. */
     static Anvil anvilView(VPlayer p) {
+        if (MenuStates.opening(p) instanceof Anvil a) {
+            return a;
+        }
         if (p.openView instanceof Anvil a) {
             return a;
         }

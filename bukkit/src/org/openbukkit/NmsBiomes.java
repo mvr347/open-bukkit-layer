@@ -8,8 +8,9 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.levelgen.blending.Blender;
@@ -30,7 +31,8 @@ final class NmsBiomes {
     }
 
     /** A world's plugin generator, its level and the biome resolver of its biome source. */
-    record Source(ChunkGenerator generator, BiomeResolver biomes, ServerLevel level, Map<Holder<Biome>, String> keys) {
+    record Source(
+            ChunkGenerator generator, NoiseBiomeResolver biomes, ServerLevel level, Map<Holder<Biome>, String> keys) {
         /** The biome key of a 4×4×4 cell (quart coordinates). */
         String biome(int qx, int qy, int qz) {
             return key(biomes.getNoiseBiome(qx, qy, qz));
@@ -48,8 +50,8 @@ final class NmsBiomes {
         }
 
         /**
-         * The biomes of a chunk from the generator's own biome step, as Paper's: its
-         * {@code createBiomes} on a fresh chunk, whose biome fill hands each cell to
+         * The biomes of a chunk from the generator's own noise biome step, as Paper's: its
+         * {@code createNoiseBiomes} on a fresh chunk, whose noise biome fill hands each cell to
          * {@code cells}. One call per chunk instead of one biome source query per cell (Iris
          * resolves a chunk's biomes in one batch there). False when the generator filled no
          * biomes through the chunk; then nothing was set.
@@ -57,8 +59,11 @@ final class NmsBiomes {
         boolean fill(int chunkX, int chunkZ, Cells cells) {
             Capture chunk = new Capture(new ChunkPos(chunkX, chunkZ), level, this, cells);
             generator
-                    .createBiomes(
-                            level.getChunkSource().randomState(), Blender.empty(), level.structureManager(), chunk)
+                    .createNoiseBiomes(
+                            level.getChunkSource().randomState(),
+                            Blender.empty(),
+                            chunk,
+                            level.palettedContainerFactory())
                     .join();
             return chunk.filled;
         }
@@ -78,7 +83,7 @@ final class NmsBiomes {
 
         /** Vanilla's order: sections bottom up, in each x, then y, then z. */
         @Override
-        public void fillBiomesFromNoise(BiomeResolver resolver) {
+        public void fillNoiseBiomesFromNoise(PalettedContainerFactory factory, NoiseBiomeResolver resolver) {
             ChunkPos pos = getPos();
             int qx = pos.x() * 4;
             int qz = pos.z() * 4;

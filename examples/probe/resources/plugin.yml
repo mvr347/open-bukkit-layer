@@ -6,3 +6,6 @@ description: Test helper of scripts/plugin-test.sh and scripts/scenario-test.sh.
 commands:
   ssprobe:
     description: Scenario test query (console only), answered in plugins/OpenBukkitProbe/out.jsonl.
+  ssrcon:
+    description: What a command answers a remote console (the scenario "Remote console").
+    usage: "/<command> <texts|who|pass|late|slow|throw>"

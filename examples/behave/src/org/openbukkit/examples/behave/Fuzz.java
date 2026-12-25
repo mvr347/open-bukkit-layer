@@ -125,6 +125,9 @@ final class Fuzz {
     private final Fixture fx;
     private final Map<Class<?>, List<Method>> methods = new ConcurrentHashMap<>();
     final Set<String> covered = ConcurrentHashMap.newKeySet();
+    /** The API declarations (owner.name+descriptor, as scripts/ApiCoverage.java names them) invoked. */
+    static final Set<String> KEYS = ConcurrentHashMap.newKeySet();
+
     private final List<Map<String, Object>> inside = new ArrayList<>();
 
     Fuzz(BehavePlugin plugin, Fixture fx) {
@@ -177,13 +180,51 @@ final class Fuzz {
     }
 
     /**
-     * Legacy material calls (a Material with a data byte, MaterialData): Paper converts them with
-     * its legacy tables, whose first use takes longer than its watchdog allows.
+     * Legacy material calls (a Material with a data byte, MaterialData, the deprecated data bytes
+     * of blocks such as Block.getData): Paper converts them with its legacy tables, whose first use
+     * takes longer than its watchdog allows.
      */
     static boolean legacy(Method m) {
         List<Class<?>> p = List.of(m.getParameterTypes());
         return p.contains(org.bukkit.material.MaterialData.class)
-                || p.contains(org.bukkit.Material.class) && p.contains(byte.class);
+                || m.getReturnType() == org.bukkit.material.MaterialData.class
+                || p.contains(org.bukkit.Material.class) && p.contains(byte.class)
+                || (m.getReturnType() == byte.class || p.contains(byte.class))
+                        && m.isAnnotationPresent(Deprecated.class);
+    }
+
+    /** Notes the API declaration of a method about to be invoked (the coverage of the run). */
+    static void touched(Method m) {
+        Class<?> owner = apiDeclaring(m.getDeclaringClass(), m);
+        if (owner != null) {
+            KEYS.add(owner.getName().replace('.', '/') + "." + m.getName()
+                    + java.lang.invoke.MethodType.methodType(m.getReturnType(), m.getParameterTypes())
+                            .toMethodDescriptorString());
+        }
+    }
+
+    /** The API type that declares the method (the implementation's own class is not the API's). */
+    private static Class<?> apiDeclaring(Class<?> c, Method m) {
+        if (c == null) {
+            return null;
+        }
+        if (Norm.isApi(c)) {
+            try {
+                Method d = c.getDeclaredMethod(m.getName(), m.getParameterTypes());
+                if (d.getReturnType() == m.getReturnType()) {
+                    return c;
+                }
+            } catch (NoSuchMethodException e) {
+                // declared further up
+            }
+        }
+        Class<?> found = apiDeclaring(c.getSuperclass(), m);
+        for (Class<?> i : c.getInterfaces()) {
+            if (found == null) {
+                found = apiDeclaring(i, m);
+            }
+        }
+        return found;
     }
 
     static String sig(Method m) {
@@ -220,10 +261,16 @@ final class Fuzz {
             rec.put("r", "!no-target");
             return rec;
         }
-        if (target instanceof Player && m.getName().equals("remove")) {
+        // Replacing or clearing the server's permission system would break every later scenario
+        // (Paper recurses until StackOverflowError once the plugin manager is its own permission
+        // manager); skipped instead of denied so the seeded calls stay the same.
+        if (target instanceof Player && m.getName().equals("remove")
+                || m.getName().equals("overridePermissionManager")
+                || m.getName().equals("clearPermissions")) {
             rec.put("r", "!skipped");
             return rec;
         }
+        touched(m);
         try {
             Object r = m.invoke(target, args);
             if (r instanceof CompletableFuture<?> f) {
@@ -341,6 +388,33 @@ final class Fuzz {
     }
 
     /**
+     * {@code n} seeded random calls on the main thread without a reset before, between or after
+     * them: one link of a seeded story (scripts/behave_scenarios.py), whose later steps meet what
+     * the calls left behind.
+     */
+    List<Object> chain(long seed, int n) {
+        Random r = new Random(seed);
+        List<Object> out = new ArrayList<>();
+        List<String> names = fx.targetNames();
+        for (int i = 0; i < n; i++) {
+            String name = names.get(r.nextInt(names.size()));
+            List<Method> ms = methodsOf(fx.apiOf(name));
+            if (ms.isEmpty()) {
+                continue;
+            }
+            Method m = ms.get(r.nextInt(ms.size()));
+            int before = plugin.recorder.count();
+            Map<String, Object> rec = call(name, fx.target(name), m, args(m, r));
+            List<String> fired = plugin.recorder.namesFrom(before);
+            if (!fired.isEmpty()) {
+                rec.put("ev", fired);
+            }
+            out.add(rec);
+        }
+        return out;
+    }
+
+    /**
      * {@code n} seeded random calls from a thread that is not the main thread, one by one, each
      * given 3 seconds: what the API does when plugins call it asynchronously. The answer is
      * written when all calls ended.
@@ -409,6 +483,16 @@ final class Fuzz {
         }
     }
 
+    /** One call from inside an event handler (policy {@code call:<target>:<method>[:<arg>...]}). */
+    void callInside(Event e, Object rec) {
+        Map<String, Object> in = new LinkedHashMap<>();
+        in.put("in", Norm.eventName(e.getClass()));
+        in.put("call", rec);
+        synchronized (inside) {
+            inside.add(in);
+        }
+    }
+
     List<Object> takeInside() {
         synchronized (inside) {
             List<Object> out = new ArrayList<>(inside);
@@ -417,18 +501,25 @@ final class Fuzz {
         }
     }
 
-    /** Calls the one-argument setter {@code name} of an event with the pool value {@code key} (its index). */
+    /**
+     * Calls the one-argument setter {@code name} of an event with the pool value {@code key} (its
+     * index) or the location {@code key} ({@code x,y,z[,world]}).
+     */
     static void callSetter(Object target, String name, String key) {
         for (Method m : target.getClass().getMethods()) {
             if (m.getName().equals(name) && m.getParameterCount() == 1) {
+                touched(m);
                 try {
+                    Type type = m.getGenericParameterTypes()[0];
                     m.invoke(
                             target,
-                            BehavePlugin.INSTANCE
-                                    .fuzz
-                                    .pool(m.getGenericParameterTypes()[0])
-                                    .get(key.isEmpty() ? 0 : Integer.parseInt(key))
-                                    .get());
+                            key.contains(",")
+                                    ? BehavePlugin.INSTANCE.parse(type, m.getParameterTypes()[0], key)
+                                    : BehavePlugin.INSTANCE
+                                            .fuzz
+                                            .pool(type)
+                                            .get(key.isEmpty() ? 0 : Integer.parseInt(key))
+                                            .get());
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     BehavePlugin.INSTANCE.getLogger().fine("setter " + name + ": " + e);
                 }

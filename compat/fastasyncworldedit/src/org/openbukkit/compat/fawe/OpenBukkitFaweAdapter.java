@@ -25,6 +25,7 @@ import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
+import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.block.BlockTypesCache;
 import com.sk89q.worldedit.world.entity.EntityType;
 import com.sk89q.worldedit.world.item.ItemType;
@@ -292,8 +293,14 @@ public final class OpenBukkitFaweAdapter extends CachedBukkitAdapter implements 
 
     @Override
     public BlockState getBlock(Location location) {
-        return state(onOwner(() -> NativeAccess.state(
-                location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ())));
+        return onOwner(() -> read(location));
+    }
+
+    /** The state at a position; air outside the world, as from a chunk on Paper. */
+    private BlockState read(Location location) {
+        int id = NativeAccess.state(
+                location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        return id < 0 ? BlockTypes.AIR.getDefaultState() : state(id);
     }
 
     @Override
@@ -302,8 +309,7 @@ public final class OpenBukkitFaweAdapter extends CachedBukkitAdapter implements 
     }
 
     private BaseBlock fullBlock(Location location) {
-        BlockState state = state(NativeAccess.state(
-                location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ()));
+        BlockState state = read(location);
         if (!hasBlockEntity(state.getBlockType())) {
             return state.toBaseBlock();
         }
@@ -347,7 +353,7 @@ public final class OpenBukkitFaweAdapter extends CachedBukkitAdapter implements 
     @Override
     public RelighterFactory getRelighterFactory() {
         // The server relights changed blocks itself.
-        return (mode, world, queue) -> ServerRelighter.INSTANCE;
+        return ServerRelighterFactory.INSTANCE;
     }
 
     // ----- Biomes

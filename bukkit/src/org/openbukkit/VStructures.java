@@ -289,17 +289,16 @@ final class VStructures implements StructureManager {
                 }
                 World world = (World) region;
                 int state = ((VBlockData) d).stateId();
-                if (!NativeAccess.setBukkitState(world, x, y, z, state, false))
-                    throw new IllegalStateException("Cannot place structure block");
+                // As Vanilla's placeInWorld: a block that cannot be set is skipped, never an error.
+                if (!NativeAccess.setBukkitState(world, x, y, z, state, false)) continue;
                 if (b.nbt() != null) {
                     Map<String, Object> nbt = new LinkedHashMap<>(b.nbt());
                     nbt.remove("id");
                     nbt.remove("x");
                     nbt.remove("y");
                     nbt.remove("z");
-                    if (NativeAccess.state(world, x, y, z) != state
-                            || !NativeAccess.mergeBlockEntityData(world, x, y, z, nbt))
-                        throw new IllegalStateException("Cannot place structure block entity");
+                    if (NativeAccess.state(world, x, y, z) == state)
+                        NativeAccess.mergeBlockEntityData(world, x, y, z, nbt);
                 }
             }
             if (!includeEntities) {
@@ -454,7 +453,7 @@ final class VStructures implements StructureManager {
             List<EntityEntry> captured = new ArrayList<>();
             if (includeEntities) {
                 BoundingBox box = new BoundingBox(ox, oy, oz, ox + sx, oy + sy, oz + sz);
-                for (Entity e : world.getNearbyEntities(box, e -> !(e instanceof Player))) {
+                for (Entity e : ((VWorld) world).entitiesIn(box, e -> !(e instanceof Player))) {
                     org.bukkit.entity.EntitySnapshot snap = e.createSnapshot();
                     if (snap == null) throw new IllegalStateException("Missing structure entity snapshot");
                     Map<String, Object> nbt = new LinkedHashMap<>(Snbt.compound(snap.getAsString()));

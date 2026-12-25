@@ -86,7 +86,7 @@ final class ChunkLoads {
             java.util.function.Consumer<? super org.bukkit.Chunk> callback) {
         var result = new CompletableFuture<org.bukkit.Chunk>();
         result.thenAccept(callback).exceptionally(e -> {
-            RepeatedErrors.log(SoulCore.log_level.ERROR, "Chunk load or callback failed at " + x + ", " + z, e);
+            RepeatedErrors.log(SoulCore.LOG_LEVEL_ERROR, "Chunk load or callback failed at " + x + ", " + z, e);
             return null;
         });
         enqueue(world, x, z, generate, result);
@@ -116,7 +116,7 @@ final class ChunkLoads {
             if (holders != null) {
                 return holders.add(plugin);
             }
-            if (!loads.waiting.containsKey(key) && ticket(world.id, x, z, true) != SoulCore.status.OK) {
+            if (!loads.waiting.containsKey(key) && ticket(world.id, x, z, true) != SoulCore.STATUS_OK) {
                 return false;
             }
             holders = new HashSet<>(2);
@@ -133,7 +133,7 @@ final class ChunkLoads {
         if (holders == null || !holders.contains(plugin)) return false;
         if (holders.size() == 1
                 && !waiting.containsKey(key)
-                && ticket(world, (int) (key >> 32), (int) key, false) != SoulCore.status.OK) {
+                && ticket(world, (int) (key >> 32), (int) key, false) != SoulCore.STATUS_OK) {
             return false;
         }
         return holders.remove(plugin);
@@ -243,7 +243,7 @@ final class ChunkLoads {
         }
         boolean ticketed;
         try {
-            ticketed = pluginTickets.containsKey(key) || ticket(world, r.x, r.z, true) == SoulCore.status.OK;
+            ticketed = pluginTickets.containsKey(key) || ticket(world, r.x, r.z, true) == SoulCore.STATUS_OK;
         } catch (UnsupportedOperationException e) {
             ticketed = false;
         }
@@ -275,7 +275,7 @@ final class ChunkLoads {
                 for (Request r : requests) r.result.completeExceptionally(e);
             }
             requests.clear();
-            if (pluginTickets.containsKey(key) || ticket(world, x, z, false) == SoulCore.status.OK) it.remove();
+            if (pluginTickets.containsKey(key) || ticket(world, x, z, false) == SoulCore.STATUS_OK) it.remove();
         }
     }
 
@@ -283,7 +283,7 @@ final class ChunkLoads {
         var s = org.openbukkit.jvm.Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulChunks.state(Ctx.current(), Api.world(world), x, z, out), "Chunk state");
-        return out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0) != SoulChunks.chunk_state.UNLOADED;
+        return out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0) != SoulChunks.CHUNK_STATE_UNLOADED;
     }
 
     /**
@@ -325,8 +325,6 @@ final class ChunkLoads {
 
     /** {@link #generationState} for a caller that waits: on the world's owner it reads the record itself. */
     static ChunkGenerationState generationStateNow(VWorld world, int x, int z) {
-        if (Ctx.asyncTask())
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> generationStateNow(world, x, z));
         if (world.isChunkLoaded(x, z)) return ChunkGenerationState.GENERATED;
         var result = new CompletableFuture<ChunkGenerationState>();
         read(world, x, z, ChunkLoads::state, result);
@@ -334,7 +332,6 @@ final class ChunkLoads {
     }
 
     static long inhabitedTime(VWorld world, int x, int z) {
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> inhabitedTime(world, x, z));
         var result = new CompletableFuture<Long>();
         read(world, x, z, ChunkLoads::inhabitedTime, result);
         return result.join();

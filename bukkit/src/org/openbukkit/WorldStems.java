@@ -44,7 +44,7 @@ final class WorldStems {
             return null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "World " + world + ": the dimension type its plugin staged could not be read (" + e
                             + "); the environment's is used");
             return null;

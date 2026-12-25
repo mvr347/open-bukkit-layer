@@ -1,6 +1,7 @@
 # Release of the layer: a tag v<version> (the version of package/plugin.toml and Cargo.toml)
 # builds the archive openbukkit-<version>-<target>.tar.gz for each target (Linux, Windows, macOS)
-# and publishes them with SHA256SUMS as a GitHub release. Hosts pin a release with these hashes
+# and publishes them with SHA256SUMS and the library for plugin authors
+# (openbukkit-plugin-apis-<version>.jar, docs/plugin-apis.md) as a GitHub release. Hosts pin a release with these hashes
 # (Soulshale: crates/soulshale-server/openbukkit.txt) and download it when plugins/ holds Paper or
 # Spigot plugins. A manual run is a dry run: the archives become workflow
 # artifacts. A tag also gets build provenance attestations of the archives and a keyless
@@ -40,7 +41,7 @@ jobs:
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pinned toolchain (rust-toolchain.toml).
       - run: rustup toolchain install --profile minimal
       # Dry runs only: restored build output would go into the published archives unchecked.
@@ -51,7 +52,7 @@ jobs:
       - shell: bash
         run: |
           test "$(rustc -vV | sed -n 's/^host: //p')" = "${{ matrix.target }}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: library-${{ matrix.target }}
           path: target/release/${{ matrix.library }}
@@ -62,7 +63,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The JDK pinned by version and SHA-256 (Eclipse Temurin), not the newest one of the day.
       - name: Pinned JDK
         env:
@@ -71,10 +72,10 @@ jobs:
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/jdk.tar.gz" "$JDK_URL"
           echo "$JDK_SHA256  $RUNNER_TEMP/jdk.tar.gz" | sha256sum -c -
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: jdkfile
-          jdkFile: ${{ runner.temp }}/jdk.tar.gz
+          jdk-file: ${{ runner.temp }}/jdk.tar.gz
           java-version: "25.0.5"
           architecture: x64
       # The pinned toolchain (rust-toolchain.toml).
@@ -82,7 +83,8 @@ jobs:
       # Dry runs only: restored build output would go into the published archives unchecked.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           path: ~/.cache/openbukkit
           key: libraries-${{ hashFiles('bukkit/resources/libraries.txt', 'compat/*/libraries.txt') }}
@@ -93,7 +95,7 @@ jobs:
           cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           test "v$version" = "$GITHUB_REF_NAME" && test "$cargo_version" = "$version" \
             || { echo "tag $GITHUB_REF_NAME, plugin.toml $version, Cargo.toml $cargo_version"; exit 1; }
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: libraries
       - name: Package
@@ -103,11 +105,14 @@ jobs:
             target="${dir#libraries/library-}"
             scripts/package.sh "$target" "$(ls "$dir"/*)"
           done
+          cp build/dist/openbukkit-plugin-apis-*.jar build/release/
           ls -l build/release
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: layer
-          path: build/release/*.tar.gz
+          path: |
+            build/release/*.tar.gz
+            build/release/*.jar
           if-no-files-found: error
 
   release:
@@ -121,20 +126,21 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
       - name: Checksums
         run: |
           cd dist
-          sha256sum *.tar.gz > SHA256SUMS
+          sha256sum *.tar.gz *.jar > SHA256SUMS
           cat SHA256SUMS
       # `gh attestation verify <archive> --repo <repository>`.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
+            dist/*.jar
             dist/SHA256SUMS
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign SHA256SUMS
@@ -145,4 +151,17 @@ jobs:
         run: |
           cd dist
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            --title "Open Bukkit Layer ${GITHUB_REF_NAME#v}" *.tar.gz SHA256SUMS SHA256SUMS.sigstore.json
+            --title "Open Bukkit Layer ${GITHUB_REF_NAME#v}" *.tar.gz *.jar SHA256SUMS SHA256SUMS.sigstore.json
+      # The site openbukkit.org checks for a new release only every few hours on its own; this starts its update for
+      # the tag now. Needs the secret SITE_DISPATCH_TOKEN (fine-grained, Actions: read and write on the site's
+      # repository only); without it, or when the start fails, the site takes the release over at its next check.
+      - name: Start the site update
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::no SITE_DISPATCH_TOKEN; the site takes $GITHUB_REF_NAME over at its next scheduled check"
+            exit 0
+          fi
+          gh workflow run release.yml -R hthoene/openbukkit-website --ref main -f tag="$GITHUB_REF_NAME" \
+            || echo "::warning::could not start the site update; it takes $GITHUB_REF_NAME over at its next scheduled check"

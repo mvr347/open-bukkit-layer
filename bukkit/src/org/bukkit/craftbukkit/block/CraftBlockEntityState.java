@@ -48,7 +48,7 @@ public abstract class CraftBlockEntityState<T extends net.minecraft.world.level.
         NmsMode.require("CraftBlockEntityState.getSnapshot");
         net.minecraft.nbt.CompoundTag tag = getSnapshotNBT();
         snapshot = (T) net.minecraft.world.level.block.entity.BlockEntity.loadStatic(
-                getPosition(), getHandle(), tag, (net.minecraft.core.HolderLookup.Provider) NmsMode.registries());
+                getPosition(), getHandle(), tag, (net.minecraft.core.HolderGetter.Provider) NmsMode.registries());
         return snapshot;
     }
 

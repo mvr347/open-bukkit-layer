@@ -3,7 +3,6 @@ package io.papermc.paper.datacomponent.item.consumable;
 
 import io.papermc.paper.registry.set.RegistryKeySet;
 import java.util.List;
-import net.kyori.adventure.key.Key;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.openbukkit.VUseComponents;
@@ -32,7 +31,7 @@ public final class OpenBukkitConsumeEffects implements ConsumableTypesBridge {
     }
 
     @Override
-    public ConsumeEffect.PlaySound playSoundEffect(Key sound) {
+    public ConsumeEffect.PlaySound playSoundEffect(org.bukkit.Sound sound) {
         return new VUseComponents.PlaySound(sound);
     }
 

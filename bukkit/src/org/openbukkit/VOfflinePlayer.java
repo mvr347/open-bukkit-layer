@@ -72,7 +72,7 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     @Override
     public boolean isBanned() {
-        return onList(SoulServer.access_list.BAN, uuid, name);
+        return onList(SoulServer.ACCESS_LIST_BAN, uuid, name);
     }
 
     @Override
@@ -86,7 +86,7 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
         Native.scratch();
         Ctx.check(
                 Native.forEach(
-                        sink -> SoulServer.access_list(Native.plugin, SoulServer.access_list.WHITELIST, sink),
+                        sink -> SoulServer.access_list(Native.plugin, SoulServer.ACCESS_LIST_WHITELIST, sink),
                         item -> found[0] |= uuid.equals(Native.uuid(item))),
                 "whitelist lookup");
         return found[0];
@@ -94,7 +94,8 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     @Override
     public void setWhitelisted(boolean value) {
-        setOnList(SoulServer.access_list.WHITELIST, uuid, getName(), value, "");
+        PaperRefusals.syncEvent("WhitelistStateUpdateEvent");
+        setOnList(SoulServer.ACCESS_LIST_WHITELIST, uuid, getName(), value, "");
     }
 
     /** Whether a player is on one of the server's access lists ({@link SoulServer.access_list}). */
@@ -154,7 +155,7 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     @Override
     public boolean isOp() {
-        return onList(SoulServer.access_list.OPERATOR, uuid, name);
+        return onList(SoulServer.ACCESS_LIST_OPERATOR, uuid, name);
     }
 
     /** As Paper: the operator list by the player's profile, also one without a known name. */
@@ -166,7 +167,7 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
             return;
         }
         String n = getName();
-        setOnList(SoulServer.access_list.OPERATOR, uuid, n == null ? "" : n, value, "");
+        setOnList(SoulServer.ACCESS_LIST_OPERATOR, uuid, n == null ? "" : n, value, "");
     }
 
     /**
@@ -191,15 +192,12 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     private static org.bukkit.Location respawnPosition(VWorld world, org.bukkit.Location at, boolean forced) {
         NativeProps.worlds("OfflinePlayer.getRespawnLocation");
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(world.id, () -> respawnPosition(world, at, forced));
-        }
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Location.SIZE);
         MemorySegment from = WorldApi.location(world.id, at);
         int status =
                 SoulWorlds.respawn_position(Ctx.current(), s.world(Api.handle(world.id)), from, forced ? 1 : 0, out);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "OfflinePlayer.getRespawnLocation");
@@ -288,6 +286,10 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     /** The statistics file of the player in the main world's folder. */
     private java.nio.file.Path statsFile() {
+        return statsFile(uuid);
+    }
+
+    private static java.nio.file.Path statsFile(UUID uuid) {
         return Layer.server
                 .getLevelDirectory()
                 .resolve("players")
@@ -297,7 +299,11 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     /** The file's {@code stats} object and the whole file. */
     private com.google.gson.JsonObject statsJson() {
-        java.nio.file.Path file = statsFile();
+        return statsJson(uuid);
+    }
+
+    private static com.google.gson.JsonObject statsJson(UUID uuid) {
+        java.nio.file.Path file = statsFile(uuid);
         if (!java.nio.file.Files.exists(file)) {
             return new com.google.gson.JsonObject();
         }
@@ -321,8 +327,13 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
     }
 
     private int offlineStat(String criteria) {
+        return savedStatistic(uuid, criteria);
+    }
+
+    /** A statistic in a player's file, 0 for one it does not name. */
+    static int savedStatistic(UUID uuid, String criteria) {
         String[] k = statKey(criteria);
-        com.google.gson.JsonObject root = statsJson();
+        com.google.gson.JsonObject root = statsJson(uuid);
         return root.get("stats") instanceof com.google.gson.JsonObject stats
                         && stats.get(k[0]) instanceof com.google.gson.JsonObject type
                         && type.get(k[1]) instanceof com.google.gson.JsonPrimitive v

@@ -52,14 +52,14 @@ final class RegistryModifications {
         String registry = config.registry().key().asString();
         if (installed) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     plugin.getName() + " registered a handler of registry_entry_add:" + registry
                             + " after the bootstrap: it never runs");
             return;
         }
         if (RegistryEntries.builder(config.registry()) == null) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "Open Bukkit Layer: plugins cannot change entries of " + registry
                             + " (it is not loaded from data packs); the handler of " + plugin.getName()
                             + " never runs");
@@ -93,11 +93,11 @@ final class RegistryModifications {
                         .copyFrom(s.str(entry));
                 spec.set(ADDRESS, SoulData.RegistryModifierSpec.run, run);
                 int status = SoulData.modify_registry(Native.plugin, spec);
-                if (status != SoulCore.status.OK) {
+                if (status != SoulCore.STATUS_OK) {
                     Native.log(
-                            SoulCore.log_level.WARN,
+                            SoulCore.LOG_LEVEL_WARN,
                             "Open Bukkit Layer: the entries of " + e.getKey() + " cannot be changed ("
-                                    + (status == SoulCore.status.UNSUPPORTED
+                                    + (status == SoulCore.STATUS_UNSUPPORTED
                                             ? "the server is too old, it needs data 1.7"
                                             : String.valueOf(Native.lastError()))
                                     + "); the plugins' changes are left out");
@@ -136,9 +136,9 @@ final class RegistryModifications {
                 Events.setText(out, changed, 0);
             }
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Changing a registry entry failed: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Changing a registry entry failed: " + Native.trace(t));
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /** The entry {@code id} of {@code registry} as the handlers change it; null when unchanged. */
@@ -162,7 +162,7 @@ final class RegistryModifications {
                 config.run(event);
             } catch (Throwable t) {
                 Native.log(
-                        SoulCore.log_level.ERROR,
+                        SoulCore.LOG_LEVEL_ERROR,
                         "registry_entry_add:" + registry + " of " + h.plugin.getName() + " failed for " + id + ": "
                                 + Native.trace(t));
             }
@@ -178,6 +178,11 @@ final class RegistryModifications {
         @SuppressWarnings({"unchecked", "rawtypes"})
         public <V extends Keyed> Tag<V> getOrCreateTag(TagKey<V> tag) {
             return new BootstrapEvents.TagRef(tag);
+        }
+
+        @Override
+        public io.papermc.paper.registry.event.RegistryFactory factory() {
+            return RegistryHolderFactory.INSTANCE;
         }
     }
 }

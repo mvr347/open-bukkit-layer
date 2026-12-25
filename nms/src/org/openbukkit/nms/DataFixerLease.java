@@ -63,8 +63,10 @@ public final class DataFixerLease {
                 throw new IllegalStateException("Mojang's data fixer could not be built", t);
             }
             built = true;
-            log("built Mojang's data fixer in " + (System.nanoTime() - start) / 1_000_000
-                    + " ms (a plugin upgrades old data)");
+            log(
+                    NmsHost.DEBUG,
+                    "built Mojang's data fixer in " + (System.nanoTime() - start) / 1_000_000
+                            + " ms (a plugin upgrades old data)");
         }
         lastUse = System.nanoTime();
         if (!watched && keepNanos > 0) {
@@ -112,7 +114,7 @@ public final class DataFixerLease {
             DataFixers.class.getField("DATA_FIXER").set(null, null);
             DataFixers.class.getField("FILE_FIXER").set(null, null);
         } catch (ReflectiveOperationException e) {
-            log("Mojang's data fixer stays: " + e);
+            log(NmsHost.INFO, "Mojang's data fixer stays: " + e);
             return false;
         }
         built = false;
@@ -129,17 +131,19 @@ public final class DataFixerLease {
                     }
                 }
             } catch (ReflectiveOperationException | RuntimeException e) {
-                log("a cache of the data fixer stays (" + name + "): " + e);
+                log(NmsHost.INFO, "a cache of the data fixer stays (" + name + "): " + e);
             }
         }
-        log("released Mojang's data fixer (unused for " + TimeUnit.NANOSECONDS.toSeconds(keepNanos) + " s)");
+        log(
+                NmsHost.DEBUG,
+                "released Mojang's data fixer (unused for " + TimeUnit.NANOSECONDS.toSeconds(keepNanos) + " s)");
         return true;
     }
 
-    private static void log(String message) {
+    private static void log(int level, String message) {
         NmsHost host = Nms.host();
         if (host != null) {
-            host.log(NmsHost.INFO, "NMS mode: " + message);
+            host.log(level, "NMS mode: " + message);
         }
     }
 }

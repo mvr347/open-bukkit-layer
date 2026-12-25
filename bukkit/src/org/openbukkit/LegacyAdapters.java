@@ -3,7 +3,12 @@ package org.openbukkit;
 
 import com.destroystokyo.paper.event.entity.SlimePathfindEvent;
 import io.papermc.paper.datacomponent.item.BlocksAttacks;
+import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.DamageResistant;
+import io.papermc.paper.datacomponent.item.Equippable;
+import io.papermc.paper.datacomponent.item.KineticWeapon;
+import io.papermc.paper.datacomponent.item.PiercingWeapon;
+import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import io.papermc.paper.registry.tag.Tag;
@@ -15,6 +20,7 @@ import java.lang.annotation.Target;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.identity.Identified;
 import net.kyori.adventure.identity.Identity;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -22,6 +28,7 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.Slime;
 import org.bukkit.event.entity.SlimeSplitEvent;
+import org.openbukkit.registry.SoundHolders;
 
 /**
  * Members of the older API (Paper 1.21 with Adventure 4) whose descriptor changed in the current
@@ -173,5 +180,128 @@ public final class LegacyAdapters {
             "net/kyori/adventure/text/event/ClickEvent$Action.CUSTOM:Lnet/kyori/adventure/text/event/ClickEvent$Action;")
     public static ClickEvent.Action<?> custom() {
         return ClickEvent.Action.CUSTOM;
+    }
+    // ----- Sound events of item components became sounds (registered or inlined) instead of keys.
+
+    /** A sound's key as the older API gave it: its location. */
+    static Key soundKey(org.bukkit.Sound sound) {
+        return sound == null ? null : sound.location();
+    }
+
+    /** The sound of an older API key: the registered one, else an inlined sound of that location. */
+    static org.bukkit.Sound sound(Key key) {
+        return key == null ? null : SoundHolders.named(key.asString());
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/BlocksAttacks.blockSound()Lnet/kyori/adventure/key/Key;")
+    public static Key blocksAttacksBlockSound(BlocksAttacks component) {
+        return soundKey(component.blockSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/BlocksAttacks$Builder.blockSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/BlocksAttacks$Builder;")
+    public static BlocksAttacks.Builder blocksAttacksBlockSound(BlocksAttacks.Builder builder, Key key) {
+        return builder.blockSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/BlocksAttacks.disableSound()Lnet/kyori/adventure/key/Key;")
+    public static Key blocksAttacksDisableSound(BlocksAttacks component) {
+        return soundKey(component.disableSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/BlocksAttacks$Builder.disableSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/BlocksAttacks$Builder;")
+    public static BlocksAttacks.Builder blocksAttacksDisableSound(BlocksAttacks.Builder builder, Key key) {
+        return builder.disableSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/Consumable.sound()Lnet/kyori/adventure/key/Key;")
+    public static Key consumableSound(Consumable component) {
+        return soundKey(component.sound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/Consumable$Builder.sound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/Consumable$Builder;")
+    public static Consumable.Builder consumableSound(Consumable.Builder builder, Key key) {
+        return builder.sound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/Equippable.equipSound()Lnet/kyori/adventure/key/Key;")
+    public static Key equippableEquipSound(Equippable component) {
+        return soundKey(component.equipSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/Equippable$Builder.equipSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/Equippable$Builder;")
+    public static Equippable.Builder equippableEquipSound(Equippable.Builder builder, Key key) {
+        return builder.equipSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/Equippable.shearSound()Lnet/kyori/adventure/key/Key;")
+    public static Key equippableShearSound(Equippable component) {
+        return soundKey(component.shearSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/Equippable$Builder.shearSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/Equippable$Builder;")
+    public static Equippable.Builder equippableShearSound(Equippable.Builder builder, Key key) {
+        return builder.shearSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/KineticWeapon.hitSound()Lnet/kyori/adventure/key/Key;")
+    public static Key kineticWeaponHitSound(KineticWeapon component) {
+        return soundKey(component.hitSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/KineticWeapon$Builder.hitSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/KineticWeapon$Builder;")
+    public static KineticWeapon.Builder kineticWeaponHitSound(KineticWeapon.Builder builder, Key key) {
+        return builder.hitSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/KineticWeapon.sound()Lnet/kyori/adventure/key/Key;")
+    public static Key kineticWeaponSound(KineticWeapon component) {
+        return soundKey(component.sound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/KineticWeapon$Builder.sound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/KineticWeapon$Builder;")
+    public static KineticWeapon.Builder kineticWeaponSound(KineticWeapon.Builder builder, Key key) {
+        return builder.sound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/PiercingWeapon.hitSound()Lnet/kyori/adventure/key/Key;")
+    public static Key piercingWeaponHitSound(PiercingWeapon component) {
+        return soundKey(component.hitSound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/PiercingWeapon$Builder.hitSound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/PiercingWeapon$Builder;")
+    public static PiercingWeapon.Builder piercingWeaponHitSound(PiercingWeapon.Builder builder, Key key) {
+        return builder.hitSound(sound(key));
+    }
+
+    @Replaces("io/papermc/paper/datacomponent/item/PiercingWeapon.sound()Lnet/kyori/adventure/key/Key;")
+    public static Key piercingWeaponSound(PiercingWeapon component) {
+        return soundKey(component.sound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/PiercingWeapon$Builder.sound(Lnet/kyori/adventure/key/Key;)Lio/papermc/paper/datacomponent/item/PiercingWeapon$Builder;")
+    public static PiercingWeapon.Builder piercingWeaponSound(PiercingWeapon.Builder builder, Key key) {
+        return builder.sound(sound(key));
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/consumable/ConsumeEffect$PlaySound.sound()Lnet/kyori/adventure/key/Key;")
+    public static Key playSoundSound(ConsumeEffect.PlaySound effect) {
+        return soundKey(effect.sound());
+    }
+
+    @Replaces(
+            "io/papermc/paper/datacomponent/item/consumable/ConsumeEffect.playSoundConsumeEffect(Lnet/kyori/adventure/key/Key;)"
+                + "Lio/papermc/paper/datacomponent/item/consumable/ConsumeEffect$PlaySound;")
+    public static ConsumeEffect.PlaySound playSoundConsumeEffect(Key key) {
+        return ConsumeEffect.playSoundConsumeEffect(sound(key));
     }
 }

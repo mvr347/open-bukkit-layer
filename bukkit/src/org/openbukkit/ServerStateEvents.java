@@ -53,14 +53,14 @@ final class ServerStateEvents {
         if (!NATIVE) {
             return;
         }
-        m.put(ServerTickStartEvent.class, SoulEvents.event.TICK_START);
-        m.put(ServerTickEndEvent.class, SoulEvents.event.TICK_END);
-        m.put(ServerResourcesReloadedEvent.class, SoulEvents.event.RESOURCES_RELOADED);
-        m.put(EntitiesLoadEvent.class, SoulEvents.event.ENTITIES_LOAD);
-        m.put(EntitiesUnloadEvent.class, SoulEvents.event.ENTITIES_UNLOAD);
-        m.put(PlayerEditBookEvent.class, SoulEvents.event.PLAYER_EDIT_BOOK);
-        m.put(PlayerHarvestBlockEvent.class, SoulEvents.event.PLAYER_HARVEST_BLOCK);
-        m.put(PlayerItemFrameChangeEvent.class, SoulEvents.event.PLAYER_ITEM_FRAME_CHANGE);
+        m.put(ServerTickStartEvent.class, SoulEvents.EVENT_TICK_START);
+        m.put(ServerTickEndEvent.class, SoulEvents.EVENT_TICK_END);
+        m.put(ServerResourcesReloadedEvent.class, SoulEvents.EVENT_RESOURCES_RELOADED);
+        m.put(EntitiesLoadEvent.class, SoulEvents.EVENT_ENTITIES_LOAD);
+        m.put(EntitiesUnloadEvent.class, SoulEvents.EVENT_ENTITIES_UNLOAD);
+        m.put(PlayerEditBookEvent.class, SoulEvents.EVENT_PLAYER_EDIT_BOOK);
+        m.put(PlayerHarvestBlockEvent.class, SoulEvents.EVENT_PLAYER_HARVEST_BLOCK);
+        m.put(PlayerItemFrameChangeEvent.class, SoulEvents.EVENT_PLAYER_ITEM_FRAME_CHANGE);
     }
 
     static Events.State create(int kind, MemorySegment h) {
@@ -68,14 +68,14 @@ final class ServerStateEvents {
             return null;
         }
         return switch (kind) {
-            case SoulEvents.event.TICK_START, SoulEvents.event.TICK_END ->
-                tick(kind == SoulEvents.event.TICK_END, h.reinterpret(SoulEvents.TickEvent.SIZE));
-            case SoulEvents.event.RESOURCES_RELOADED -> reloaded(h.reinterpret(SoulEvents.ReloadEvent.SIZE));
-            case SoulEvents.event.ENTITIES_LOAD, SoulEvents.event.ENTITIES_UNLOAD ->
-                entities(kind == SoulEvents.event.ENTITIES_UNLOAD, h.reinterpret(SoulEvents.ChunkEntitiesEvent.SIZE));
-            case SoulEvents.event.PLAYER_EDIT_BOOK -> editBook(h.reinterpret(SoulEvents.EditBookEvent.SIZE));
-            case SoulEvents.event.PLAYER_HARVEST_BLOCK -> harvest(h.reinterpret(SoulEvents.HarvestBlockEvent.SIZE));
-            case SoulEvents.event.PLAYER_ITEM_FRAME_CHANGE ->
+            case SoulEvents.EVENT_TICK_START, SoulEvents.EVENT_TICK_END ->
+                tick(kind == SoulEvents.EVENT_TICK_END, h.reinterpret(SoulEvents.TickEvent.SIZE));
+            case SoulEvents.EVENT_RESOURCES_RELOADED -> reloaded(h.reinterpret(SoulEvents.ReloadEvent.SIZE));
+            case SoulEvents.EVENT_ENTITIES_LOAD, SoulEvents.EVENT_ENTITIES_UNLOAD ->
+                entities(kind == SoulEvents.EVENT_ENTITIES_UNLOAD, h.reinterpret(SoulEvents.ChunkEntitiesEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_EDIT_BOOK -> editBook(h.reinterpret(SoulEvents.EditBookEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_HARVEST_BLOCK -> harvest(h.reinterpret(SoulEvents.HarvestBlockEvent.SIZE));
+            case SoulEvents.EVENT_PLAYER_ITEM_FRAME_CHANGE ->
                 itemFrame(h.reinterpret(SoulEvents.ItemFrameChangeEvent.SIZE));
             default -> null;
         };
@@ -100,7 +100,7 @@ final class ServerStateEvents {
         if (!Events.listens(ServerResourcesReloadedEvent.class)) {
             return null;
         }
-        var cause = e.get(JAVA_INT, SoulEvents.ReloadEvent.cause) == SoulEvents.reload_cause.PLUGIN
+        var cause = e.get(JAVA_INT, SoulEvents.ReloadEvent.cause) == SoulEvents.RELOAD_CAUSE_PLUGIN
                 ? ServerResourcesReloadedEvent.Cause.PLUGIN
                 : ServerResourcesReloadedEvent.Cause.COMMAND;
         return EventStates.Fire.of(e, new ServerResourcesReloadedEvent(cause), null);
@@ -144,16 +144,21 @@ final class ServerStateEvents {
         int slot = e.get(JAVA_INT, SoulEvents.EditBookEvent.slot);
         var event = new PlayerEditBookEvent(player, slot == 40 ? -1 : slot, before, after, signing);
         BookMeta sent = after.clone();
+        boolean[] signs = {signing};
         return EventStates.Fire.of(e, event, () -> {
-            e.set(JAVA_INT, SoulEvents.EditBookEvent.signing, event.isSigning() ? 1 : 0);
-            if (event.getNewBookMeta().equals(sent) && event.isSigning() == signing) {
-                return;
-            }
-            // The book the server keeps: the plugin's pages and title, as written or writable book.
-            ItemStack out = new ItemStack(event.isSigning() ? Material.WRITTEN_BOOK : Material.WRITABLE_BOOK);
-            out.setItemMeta(event.getNewBookMeta());
-            WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.EditBookEvent.book_out), List.of(out));
-        });
+                    e.set(JAVA_INT, SoulEvents.EditBookEvent.signing, event.isSigning() ? 1 : 0);
+                    if (event.getNewBookMeta().equals(sent) && event.isSigning() == signs[0]) {
+                        return;
+                    }
+                    // The book the server keeps: the plugin's pages and title, as written or writable book.
+                    ItemStack out = new ItemStack(event.isSigning() ? Material.WRITTEN_BOOK : Material.WRITABLE_BOOK);
+                    out.setItemMeta(event.getNewBookMeta());
+                    WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.EditBookEvent.book_out), List.of(out));
+                })
+                .followsFlag(SoulEvents.EditBookEvent.signing, v -> {
+                    event.setSigning(v);
+                    signs[0] = v;
+                });
     }
 
     private static Events.State harvest(MemorySegment e) {
@@ -186,8 +191,8 @@ final class ServerStateEvents {
             return null;
         }
         var action = switch (e.get(JAVA_INT, SoulEvents.ItemFrameChangeEvent.action)) {
-            case SoulEvents.item_frame_action.PLACE -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.PLACE;
-            case SoulEvents.item_frame_action.REMOVE -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.REMOVE;
+            case SoulEvents.ITEM_FRAME_ACTION_PLACE -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.PLACE;
+            case SoulEvents.ITEM_FRAME_ACTION_REMOVE -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.REMOVE;
             default -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.ROTATE;
         };
         ItemStack item = WorldEvents.stack(e, SoulEvents.ItemFrameChangeEvent.item);

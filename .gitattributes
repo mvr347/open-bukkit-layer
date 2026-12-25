@@ -1,0 +1,2 @@
+# The build and check scripts read these files with bash: LF on every platform.
+* text=auto eol=lf

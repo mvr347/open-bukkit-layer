@@ -19,6 +19,14 @@ final class EntityHandles {
 
     /** The Mojang entity of a Bukkit entity object: its own handle, a player's or the entity's mirror. */
     static Object of(VEntity entity) {
+        Object shadow = entity.shadow;
+        if (shadow != null) {
+            return shadow;
+        }
+        var draft = VWorldGaps.Unspawned.state(entity);
+        if (draft != null) {
+            return NmsEntities.draft(entity, draft);
+        }
         if (entity instanceof DetachedHuman d) {
             return d.entity;
         }
@@ -67,8 +75,34 @@ final class EntityHandles {
         return e instanceof OpenEntity || e instanceof OpenLivingEntity || e instanceof OpenMob;
     }
 
+    /**
+     * An entity a plugin's Mojang entity spawned that the server queued (a player's interaction
+     * lends the world's entities only): it is added once the callback returns and its mirror
+     * takes the network id then; until then the host knows it by network id 0 at the asked
+     * position. Null when the entity is in the world already.
+     */
+    static NmsHost.Entity queuedSpawn(Entity e, String type, VWorld world, double x, double y, double z) {
+        int[] status = new int[1];
+        org.openbukkit.jvm.Native.scratch();
+        Api.prop(e.getUniqueId(), org.openbukkit.abi.SoulEntities.PROP_NETWORK_ID, status);
+        if (status[0] != org.openbukkit.abi.SoulCore.STATUS_NOT_FOUND) {
+            return null;
+        }
+        UUID uuid = e.getUniqueId();
+        Layer.server.scheduler.onWorld(world.id, () -> {
+            int[] found = new int[1];
+            org.openbukkit.jvm.Native.scratch();
+            double id = Api.prop(uuid, org.openbukkit.abi.SoulEntities.PROP_NETWORK_ID, found);
+            if (found[0] == org.openbukkit.abi.SoulCore.STATUS_OK && id > 0) {
+                Nms.numbered(uuid, (int) id);
+            }
+        });
+        return new NmsHost.Entity(uuid, type, 0, world.dimensionKey(), x, y, z, 0, 0);
+    }
+
     /** A plugin's Mojang entity became the mirror of a new entity of Soulshale's world ({@link NmsHost#adopted}). */
     static void adopted(net.minecraft.world.entity.Entity e) {
+        NmsEntities.adopted(e);
         if (e.getClass().getClassLoader() == net.minecraft.world.entity.Entity.class.getClassLoader()) {
             return; // Mojang's own class: the layer's object
         }

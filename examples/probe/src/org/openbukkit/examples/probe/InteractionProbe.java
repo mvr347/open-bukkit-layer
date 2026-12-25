@@ -3,6 +3,7 @@ package org.openbukkit.examples.probe;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -61,6 +62,8 @@ final class InteractionProbe implements Listener {
         actions.add("actions/" + stand.isValid() + "/"
                 + player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 500, 0)) + "/"
                 + player.performCommand("minecraft:tag @s add used") + "/" + player.discoverRecipe(bread));
+        // A UUID no world has, as a sit plugin's new seat before it adds it (GSit).
+        actions.add("lookup/" + (player.getWorld().getEntity(UUID.randomUUID()) == null));
         Bukkit.getScheduler()
                 .runTaskLater(
                         plugin,

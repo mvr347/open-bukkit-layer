@@ -16,6 +16,7 @@ import org.bukkit.Location;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import org.openbukkit.nms.Items;
 import org.openbukkit.nms.Nms;
 import org.openbukkit.nms.NmsHost;
@@ -24,7 +25,7 @@ import org.openbukkit.nms.NmsHost;
  * The layer's side of NMS mode: Soulshale's state and effects for the shadow server, through the
  * layer's API objects and the plugin ABI. Loaded only in NMS mode (links Mojang's, NMS module's).
  */
-final class NmsBridge implements NmsHost {
+final class NmsBridge extends NmsWorldHost {
     private NmsBridge() {}
 
     private static final NmsBridge INSTANCE = new NmsBridge();
@@ -33,11 +34,31 @@ final class NmsBridge implements NmsHost {
 
     static void bootstrap() {
         Nms.bootstrap(INSTANCE);
+        guardLocks();
         org.openbukkit.nms.DataFixerLease.keep(NmsMode.dataFixerKeep);
         try {
             NmsEntities.listSchedulers(Nms.allocate());
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Test runs: the NMS module's class locks, which generator threads (a plugin's biomes through
+     * the shadow level), network threads (a player's mirror) and callbacks all take, must not be
+     * held across a call that may wait for a world's owner ({@link WaitGuard}).
+     */
+    private static void guardLocks() {
+        if (!Native.CHECKS) {
+            return;
+        }
+        WaitGuard.lock(Nms.class);
+        for (String name : List.of("Mirrors", "EntityIds", "ShadowMenus")) {
+            try {
+                WaitGuard.lock(Class.forName("org.openbukkit.nms." + name, false, Nms.class.getClassLoader()));
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 
@@ -136,7 +157,10 @@ final class NmsBridge implements NmsHost {
         if (stack == null || stack.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        return org.openbukkit.nms.Values.item(stack == null ? "" : VItemStack.snbt(stack));
+        VItemStack v = VItemStack.view(stack);
+        return v instanceof CraftItemStack c && c.handle != null
+                ? c.handle.copy()
+                : org.openbukkit.nms.Values.item(v.toSnbt());
     }
 
     static org.bukkit.inventory.ItemStack toBukkit(Object stack, boolean mirror) {
@@ -207,14 +231,11 @@ final class NmsBridge implements NmsHost {
         if (v.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        if (v.plain()) {
-            org.bukkit.NamespacedKey key = v.getType().getKey();
-            return new ItemStack(
-                    net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
-                            Nms.id(key.getNamespace(), key.getKey())),
-                    v.getAmount());
+        java.util.Map<String, Object> nbt = v.rawNbt();
+        if (!nbt.containsKey("components")) {
+            return Items.plain(v.getType(), v.getAmount());
         }
-        return org.openbukkit.nms.Values.item(v.rawSnbt());
+        return org.openbukkit.nms.Values.item(nbt);
     }
 
     static void joined(UUID player) {
@@ -223,6 +244,10 @@ final class NmsBridge implements NmsHost {
 
     static void afterJoin(UUID player) {
         Nms.afterJoin(player);
+    }
+
+    static java.net.InetSocketAddress listLogin(UUID player, java.net.InetSocketAddress address) {
+        return Nms.listLogin(player, address);
     }
 
     static void quit(UUID player) {
@@ -234,14 +259,16 @@ final class NmsBridge implements NmsHost {
     public void log(int level, String message) {
         Native.log(
                 level == ERROR
-                        ? SoulCore.log_level.ERROR
-                        : level == WARN ? SoulCore.log_level.WARN : SoulCore.log_level.INFO,
+                        ? SoulCore.LOG_LEVEL_ERROR
+                        : level == WARN
+                                ? SoulCore.LOG_LEVEL_WARN
+                                : level == DEBUG ? SoulCore.LOG_LEVEL_DEBUG : SoulCore.LOG_LEVEL_INFO,
                 "[NMS] " + message);
     }
 
     @Override
     public boolean isServerThread() {
-        return Thread.currentThread() == serverThread || !Ctx.current().equals(MemorySegment.NULL);
+        return Thread.currentThread() == serverThread || Ctx.primary();
     }
 
     @Override
@@ -260,20 +287,8 @@ final class NmsBridge implements NmsHost {
     @Override
     public void sendPacket(UUID player, byte[] body, boolean skipListeners) {
         var s = Native.scratch();
-        SoulNetwork.send(
-                Native.plugin,
-                s.uuid(player),
-                bytes(s, body),
-                skipListeners ? SoulNetwork.packet_send.SKIP_LISTENERS : 0);
-    }
-
-    private static MemorySegment bytes(Native.Scratch s, byte[] body) {
-        MemorySegment data = s.alloc(Math.max(body.length, 1));
-        MemorySegment.copy(body, 0, data, JAVA_BYTE, 0, body.length);
-        MemorySegment bytes = s.alloc(SoulCore.Bytes.SIZE);
-        bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
-        bytes.set(JAVA_LONG, SoulCore.Bytes.len, body.length);
-        return bytes;
+        int flags = skipListeners ? SoulNetwork.PACKET_SEND_SKIP_LISTENERS : 0;
+        SoulNetwork.send(Native.plugin, s.uuid(player), ServerPackets.bytes(s, body), flags);
     }
 
     @Override
@@ -284,15 +299,17 @@ final class NmsBridge implements NmsHost {
     @Override
     public boolean sendConnection(long connection, byte[] body) {
         return connections()
-                && SoulNetwork.send_connection(Native.plugin, connection, bytes(Native.scratch(), body), 0)
-                        == SoulCore.status.OK;
+                && SoulNetwork.send_connection(
+                                Native.plugin, connection, ServerPackets.bytes(Native.scratch(), body), 0)
+                        == SoulCore.STATUS_OK;
     }
 
     @Override
     public boolean receiveConnection(long connection, byte[] body) {
         return connections()
-                && SoulNetwork.receive_connection(Native.plugin, connection, bytes(Native.scratch(), body), 0)
-                        == SoulCore.status.OK;
+                && SoulNetwork.receive_connection(
+                                Native.plugin, connection, ServerPackets.bytes(Native.scratch(), body), 0)
+                        == SoulCore.STATUS_OK;
     }
 
     @Override
@@ -300,12 +317,12 @@ final class NmsBridge implements NmsHost {
         var s = Native.scratch();
         return connections()
                 && SoulNetwork.set_login_profile(Native.plugin, connection, s.uuid(id), s.str(name), s.str(properties))
-                        == SoulCore.status.OK;
+                        == SoulCore.STATUS_OK;
     }
 
     @Override
     public boolean holdConfiguration(long connection) {
-        return connections() && SoulNetwork.hold_configuration(Native.plugin, connection) == SoulCore.status.OK;
+        return connections() && SoulNetwork.hold_configuration(Native.plugin, connection) == SoulCore.STATUS_OK;
     }
 
     @Override
@@ -316,10 +333,15 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
+    public io.papermc.paper.mods.ModList connectionMods(long connection) {
+        return VModList.ofConnection(connection);
+    }
+
+    @Override
     public boolean connectionOpen(long connection) {
         // Releasing a hold the layer does not have changes nothing; it tells a closed one.
         return !connections()
-                || SoulNetwork.release_configuration(Native.plugin, connection) != SoulCore.status.NOT_FOUND;
+                || SoulNetwork.release_configuration(Native.plugin, connection) != SoulCore.STATUS_NOT_FOUND;
     }
 
     @Override
@@ -332,7 +354,7 @@ final class NmsBridge implements NmsHost {
 
     @Override
     public void initialConfigure(Object connection) {
-        Layer.server.pluginManager.callEvent(
+        Layer.server.pluginManager.fire(
                 new io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent(
                         (io.papermc.paper.connection.PlayerConfigurationConnection) connection));
     }
@@ -349,7 +371,7 @@ final class NmsBridge implements NmsHost {
     public String validateConfiguration(Object connection) {
         var event = new io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent(
                 (io.papermc.paper.connection.PlayerConnection) connection, null);
-        Layer.server.pluginManager.callEvent(event);
+        Layer.server.pluginManager.fire(event);
         if (event.isAllowed()) {
             return null;
         }
@@ -369,15 +391,15 @@ final class NmsBridge implements NmsHost {
 
     /** The states and directions of the network tap: every packet a connection has. */
     private static final int[][] TAPPED = {
-        {SoulNetwork.packet_state.HANDSHAKE, SoulNetwork.packet_direction.SERVERBOUND},
-        {SoulNetwork.packet_state.STATUS, SoulNetwork.packet_direction.SERVERBOUND},
-        {SoulNetwork.packet_state.STATUS, SoulNetwork.packet_direction.CLIENTBOUND},
-        {SoulNetwork.packet_state.LOGIN, SoulNetwork.packet_direction.SERVERBOUND},
-        {SoulNetwork.packet_state.LOGIN, SoulNetwork.packet_direction.CLIENTBOUND},
-        {SoulNetwork.packet_state.CONFIGURATION, SoulNetwork.packet_direction.SERVERBOUND},
-        {SoulNetwork.packet_state.CONFIGURATION, SoulNetwork.packet_direction.CLIENTBOUND},
-        {SoulNetwork.packet_state.PLAY, SoulNetwork.packet_direction.SERVERBOUND},
-        {SoulNetwork.packet_state.PLAY, SoulNetwork.packet_direction.CLIENTBOUND},
+        {SoulNetwork.PACKET_STATE_HANDSHAKE, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
+        {SoulNetwork.PACKET_STATE_STATUS, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
+        {SoulNetwork.PACKET_STATE_STATUS, SoulNetwork.PACKET_DIRECTION_CLIENTBOUND},
+        {SoulNetwork.PACKET_STATE_LOGIN, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
+        {SoulNetwork.PACKET_STATE_LOGIN, SoulNetwork.PACKET_DIRECTION_CLIENTBOUND},
+        {SoulNetwork.PACKET_STATE_CONFIGURATION, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
+        {SoulNetwork.PACKET_STATE_CONFIGURATION, SoulNetwork.PACKET_DIRECTION_CLIENTBOUND},
+        {SoulNetwork.PACKET_STATE_PLAY, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
+        {SoulNetwork.PACKET_STATE_PLAY, SoulNetwork.PACKET_DIRECTION_CLIENTBOUND},
     };
     /**
      * {@code packet_listen::CONCURRENT}: the tap runs outside the layer's lock, on
@@ -385,13 +407,27 @@ final class NmsBridge implements NmsHost {
      * The tap is safe for that: each connection's pipeline has its own loop lock
      * ({@code InlineLoop}), it sets no {@link Ctx} and leaves {@link Native#epoch} alone.
      */
-    private static final int CONCURRENT = SoulNetwork.packet_listen.CONCURRENT;
+    private static final int CONCURRENT = SoulNetwork.PACKET_LISTEN_CONCURRENT;
 
     private static final long[] tapHandles = new long[TAPPED.length];
     /** Whether the tap listens: it fires {@code PlayerConnectionInitialConfigureEvent} with the real connection. */
     static volatile boolean tapping;
 
     private static MemorySegment tapUpcall;
+
+    /** The tapped connection a player logs in with: its address and whether it is still open. */
+    record TappedLogin(java.net.InetSocketAddress address, java.util.function.BooleanSupplier open) {}
+
+    /** The tapped connection that logs in with {@code name}, null when the tap does not have it. */
+    static TappedLogin tappedLogin(String name) {
+        if (!NmsMode.attached() || !tapping) {
+            return null;
+        }
+        io.netty.channel.Channel c = org.openbukkit.nms.Taps.login(name);
+        return c != null && c.remoteAddress() instanceof java.net.InetSocketAddress a
+                ? new TappedLogin(a, c::isActive)
+                : null;
+    }
 
     @Override
     public synchronized boolean packetTap(boolean on) {
@@ -416,14 +452,14 @@ final class NmsBridge implements NmsHost {
             spec.set(JAVA_INT, SoulNetwork.PacketSpec.size, (int) SoulNetwork.PacketSpec.SIZE);
             spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, TAPPED[i][0]);
             spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, TAPPED[i][1]);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, SoulNetwork.packet_id.ANY);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.priority.NORMAL);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, SoulNetwork.packet_listen.IGNORE_CANCELLED | CONCURRENT);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, SoulNetwork.PACKET_ID_ANY);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.PRIORITY_NORMAL);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, SoulNetwork.PACKET_LISTEN_IGNORE_CANCELLED | CONCURRENT);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.run, tapUpcall);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.drop, MemorySegment.NULL);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.user, MemorySegment.NULL);
             int status = SoulNetwork.subscribe(Native.plugin, spec, handle);
-            if (status != SoulCore.status.OK) {
+            if (status != SoulCore.STATUS_OK) {
                 log(ERROR, "The network tap cannot listen to the server's packets (status " + status + ")");
                 packetTap(false);
                 return false;
@@ -444,7 +480,7 @@ final class NmsBridge implements NmsHost {
         MemorySegment ev = event.reinterpret(SoulNetwork.PacketEvent.SIZE);
         try {
             if (ev.get(JAVA_INT, SoulNetwork.PacketEvent.size) < SoulNetwork.PacketEvent.SIZE) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             long len = ev.get(JAVA_LONG, SoulNetwork.PacketEvent.body + SoulCore.Bytes.len);
             byte[] body = ev.get(ADDRESS, SoulNetwork.PacketEvent.body + SoulCore.Bytes.ptr)
@@ -457,7 +493,7 @@ final class NmsBridge implements NmsHost {
             int direction = ev.get(JAVA_INT, SoulNetwork.PacketEvent.direction);
             int state = ev.get(JAVA_INT, SoulNetwork.PacketEvent.state);
             org.openbukkit.nms.Taps.Around around =
-                    direction == SoulNetwork.packet_direction.CLIENTBOUND && state == SoulNetwork.packet_state.PLAY
+                    direction == SoulNetwork.PACKET_DIRECTION_CLIENTBOUND && state == SoulNetwork.PACKET_STATE_PLAY
                             ? (after, b) -> ServerPackets.insert(ev, after, b)
                             : null;
             byte[] out = org.openbukkit.nms.Taps.packet(
@@ -482,10 +518,25 @@ final class NmsBridge implements NmsHost {
             }
             TAP_ERRORS.report(t);
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
-    private static final TapErrors TAP_ERRORS = new TapErrors();
+    static final TapErrors TAP_ERRORS = new TapErrors();
+
+    @Override
+    public boolean httpTap(boolean on) {
+        return HttpPort.tap(on);
+    }
+
+    @Override
+    public int httpWrite(long connection, byte[] data) {
+        return HttpPort.write(connection, data);
+    }
+
+    @Override
+    public void httpClose(long connection) {
+        HttpPort.close(connection);
+    }
 
     /**
      * The network tap's error log: the stack trace of an error once a minute, the count of the
@@ -517,7 +568,7 @@ final class NmsBridge implements NmsHost {
                 state[1] = 0;
             }
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "A Netty handler of a plugin failed, the packet is dropped"
                             + (suppressed > 0 ? " (" + suppressed + " more like it since the last report)" : "") + ": "
                             + Native.trace(t));
@@ -542,7 +593,7 @@ final class NmsBridge implements NmsHost {
     @Override
     public void kick(UUID player, String reasonJson) {
         var s = Native.scratch();
-        SoulPlayers.kick(Native.plugin, s.uuid(player), s.text(reasonJson, SoulCore.text_format.JSON));
+        SoulPlayers.kick(Native.plugin, s.uuid(player), s.text(reasonJson, SoulCore.TEXT_FORMAT_JSON));
     }
 
     @Override
@@ -557,42 +608,7 @@ final class NmsBridge implements NmsHost {
     @Override
     public NmsHost.Player player(UUID uuid) {
         VPlayer p = Layer.server.players.get(uuid);
-        if (p == null) {
-            return null;
-        }
-        Location at;
-        try {
-            at = p.getLocation();
-        } catch (RuntimeException e) {
-            at = new Location(p.getWorld(), 0, 0, 0);
-        }
-        int mode;
-        int ping;
-        int view;
-        try {
-            mode = p.getGameMode().getValue();
-            ping = p.getPing();
-            view = p.getClientViewDistance();
-        } catch (RuntimeException e) {
-            mode = 0;
-            ping = 0;
-            view = 2;
-        }
-        return new NmsHost.Player(
-                uuid,
-                p.getName(),
-                p.getEntityId(),
-                ((VWorld) at.getWorld()).dimensionKey(),
-                at.getX(),
-                at.getY(),
-                at.getZ(),
-                at.getYaw(),
-                at.getPitch(),
-                mode,
-                ping,
-                null,
-                null,
-                view);
+        return p == null ? null : NmsPlayers.of(p, uuid);
     }
 
     @Override
@@ -601,17 +617,13 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
-    public List<UUID> onlinePlayers() {
-        return List.copyOf(Layer.server.players.keySet());
+    public boolean online(UUID uuid) {
+        return Layer.server.players.containsKey(uuid);
     }
 
-    private static VWorld world(String dimension) {
-        for (org.bukkit.World w : Layer.server.getWorlds()) {
-            if (((VWorld) w).dimensionKey().equals(dimension)) {
-                return (VWorld) w;
-            }
-        }
-        throw new IllegalArgumentException("no world " + dimension);
+    @Override
+    public List<UUID> onlinePlayers() {
+        return List.copyOf(Layer.server.players.keySet());
     }
 
     @Override
@@ -626,16 +638,6 @@ final class NmsBridge implements NmsHost {
         }
         var entity = ((net.minecraft.commands.CommandSourceStack) stack).getEntity();
         return entity != null ? bukkitEntity(entity) : Layer.server.getConsoleSender();
-    }
-
-    @Override
-    public java.util.concurrent.CompletableFuture<byte[]> chunkNbt(String dimension, int x, int z) {
-        VWorld w = world(dimension);
-        var result = new java.util.concurrent.CompletableFuture<byte[]>();
-        Runnable capture = () -> ChunkLoads.read(w, x, z, java.util.function.Function.identity(), result);
-        if (Ctx.mine()) capture.run();
-        else Layer.server.scheduler.onWorld(w.id, capture);
-        return result;
     }
 
     @Override
@@ -715,35 +717,28 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
-    public <T> T readWorld(String dimension, java.util.function.Supplier<T> read) {
-        if (!isServerThread() && io.netty.util.internal.ThreadExecutorMap.currentExecutor() != null) {
-            throw new IllegalStateException("Cannot wait for a world on the network thread");
-        }
-        return Ctx.asyncTask() ? Layer.server.scheduler.onWorldAndWait(world(dimension).id, read) : read.get();
+    public boolean mayWaitForWorld() {
+        return isServerThread() || io.netty.util.internal.ThreadExecutorMap.currentExecutor() == null;
     }
 
     @Override
     public Object entity(String dimension, UUID uuid) {
-        org.bukkit.entity.Entity entity = world(dimension).getEntity(uuid);
+        org.bukkit.entity.Entity entity = world(dimension).known(uuid);
         return entity == null ? null : handle((VEntity) entity);
     }
 
     @Override
     public Object entity(String dimension, int id) {
-        for (org.bukkit.entity.Entity entity : world(dimension).getEntities()) {
-            if (entity.getEntityId() == id) {
-                return handle((VEntity) entity);
-            }
-        }
-        return null;
+        org.bukkit.entity.Entity entity = world(dimension).known(id);
+        return entity == null ? null : handle((VEntity) entity);
     }
 
     @Override
     public List<Object> entities(String dimension, double[] box) {
         VWorld w = world(dimension);
         java.util.Collection<org.bukkit.entity.Entity> all = box == null
-                ? w.getEntities()
-                : w.getNearbyEntities(new org.bukkit.util.BoundingBox(box[0], box[1], box[2], box[3], box[4], box[5]));
+                ? w.allEntities()
+                : w.entitiesIn(new org.bukkit.util.BoundingBox(box[0], box[1], box[2], box[3], box[4], box[5]), null);
         List<Object> out = new ArrayList<>(all.size());
         for (org.bukkit.entity.Entity e : all) {
             out.add(handle((VEntity) e));
@@ -752,55 +747,17 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
-    public boolean chunkLoaded(String dimension, int chunkX, int chunkZ) {
-        return readWorld(dimension, () -> world(dimension).isChunkLoaded(chunkX, chunkZ));
-    }
-
-    @Override
-    public void resendBlock(String dimension, int x, int y, int z) {
-        VWorld w = world(dimension);
-        org.bukkit.block.data.BlockData data = w.getBlockAt(x, y, z).getBlockData();
-        org.bukkit.Location at = new org.bukkit.Location(w, x, y, z);
-        for (org.bukkit.entity.Player p : w.getPlayers()) {
-            if (p.isChunkSent(org.bukkit.Chunk.getChunkKey(x >> 4, z >> 4))) {
-                p.sendBlockChange(at, data);
-            }
-        }
-    }
-
-    @Override
-    public ChunkBlocks chunkBlocks(String dimension, int chunkX, int chunkZ) {
-        VWorld w = world(dimension);
-        if (!w.isChunkLoaded(chunkX, chunkZ)) {
-            return null;
-        }
-        VChunkSnapshot.Sections s = VChunkSnapshot.sections(w, chunkX, chunkZ, false);
-        return new ChunkBlocks(s.palettes(), s.indices());
-    }
-
-    @Override
-    public int[] blockEntities(String dimension, int chunkX, int chunkZ) {
-        VWorld w = world(dimension);
-        if (!w.isChunkLoaded(chunkX, chunkZ)) {
-            return null;
-        }
-        org.bukkit.block.BlockState[] states = w.getChunkAt(chunkX, chunkZ).getTileEntities();
-        int[] out = new int[states.length * 3];
-        for (int i = 0; i < states.length; i++) {
-            out[i * 3] = states[i].getX();
-            out[i * 3 + 1] = states[i].getY();
-            out[i * 3 + 2] = states[i].getZ();
-        }
-        return out;
-    }
-
-    @Override
     public void registerAttribute(UUID entity, String attribute) {
         org.bukkit.attribute.Attribute a =
                 org.bukkit.Registry.ATTRIBUTE.get(org.bukkit.NamespacedKey.fromString(attribute));
-        if (a != null && Layer.server.getEntity(entity) instanceof org.bukkit.entity.LivingEntity living) {
+        if (a != null && Layer.server.known(entity) instanceof org.bukkit.entity.LivingEntity living) {
             living.registerAttribute(a);
         }
+    }
+
+    @Override
+    public void registerCommand(Object node) {
+        PaperCommands.registerUpstream(node);
     }
 
     @Override
@@ -913,12 +870,54 @@ final class NmsBridge implements NmsHost {
     public Object bukkitEntity(Object entity) {
         net.minecraft.world.entity.Entity e = (net.minecraft.world.entity.Entity) entity;
         UUID uuid = e.getUUID();
-        VPlayer p = Layer.server.players.get(uuid);
-        if (p != null) {
-            return p;
+        VPlayer p = FakeSpawn.player(uuid);
+        if (p != null) return p;
+        VWorld w = world(e.level().dimension().identifier().toString());
+        org.bukkit.entity.Entity found = w.known(uuid);
+        // An entity a plugin created in a shadow level only (not in Soulshale's world): a view of it, as on Paper.
+        return found != null ? found : NmsEntities.view(e, w);
+    }
+
+    @Override
+    public void setInvisible(Object entity, boolean invisible) {
+        // Mojang's flag only, not Bukkit's persistent invisibility (Entity.setInvisible)
+        if (bukkitEntity(entity) instanceof VEntityBase e) {
+            e.setProp(SoulEntities.PROP_INVISIBLE, invisible ? 1 : 0, "Entity.setInvisible");
         }
-        // An entity a plugin created in a shadow level only (not in Soulshale's world) has none.
-        return world(e.level().dimension().identifier().toString()).getEntity(uuid);
+    }
+
+    @Override
+    public void say(Object player, String message) {
+        ((VPlayer) player).say(message);
+    }
+
+    @Override
+    public void setGlowingTag(Object entity, boolean glowing) {
+        if (bukkitEntity(entity) instanceof org.bukkit.entity.Entity e) {
+            e.setGlowing(glowing);
+        }
+    }
+
+    @Override
+    public void setSpeed(UUID player, boolean flying, float speed) {
+        VPlayer p = Layer.server.players.get(player);
+        if (p != null) {
+            Npcs.set(
+                    p,
+                    flying ? SoulEntities.PROP_PLAYER_FLY_SPEED : SoulEntities.PROP_PLAYER_WALK_SPEED,
+                    Math.clamp(speed, -1f, 1f));
+        }
+    }
+
+    @Override
+    public boolean setGameMode(UUID player, int mode) {
+        VPlayer p = Layer.server.players.get(player);
+        if (p == null) {
+            return false;
+        }
+        org.bukkit.GameMode before = p.getGameMode();
+        p.setGameMode(PlayerEvents.gameMode(mode), org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.UNKNOWN);
+        return p.getGameMode() != before;
     }
 
     @Override
@@ -928,8 +927,10 @@ final class NmsBridge implements NmsHost {
             return null;
         }
         try {
+            NmsHost.Entity queued = EntityHandles.queuedSpawn(e, type, world(dimension), x, y, z);
+            if (queued != null) return queued;
             Location at = e.getLocation();
-            int networkId = (int) Npcs.get(e, SoulEntities.prop.NETWORK_ID);
+            int networkId = (int) Npcs.get(e, SoulEntities.PROP_NETWORK_ID);
             if (networkId <= 0) {
                 throw new IllegalStateException("Missing network id for " + e.getUniqueId());
             }
@@ -954,13 +955,29 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
-    public boolean mount(UUID rider, UUID vehicle) {
+    public boolean mount(UUID rider, NmsHost.Entity vehicle) {
+        VPlayer player = Layer.server.players.get(rider);
+        org.bukkit.entity.Entity passenger = player != null ? player : Layer.server.known(rider);
+        if (passenger != null) {
+            VWorld w = world(vehicle.dimension());
+            org.bukkit.entity.Entity seat = Layer.server.players.get(vehicle.uuid());
+            if (seat == null) seat = VEntity.create(w, vehicle.uuid(), VEntity.typeOf(vehicle.type()));
+            if (!ApiEvents.mount(passenger, seat)) {
+                return false;
+            }
+            EntityEvents.mounted(rider, vehicle.uuid());
+        }
         var s = Native.scratch();
-        return SoulEntities.mount(Ctx.current(), s.uuid(rider), s.uuid(vehicle)) == SoulCore.status.OK;
+        if (SoulEntities.mount(Ctx.current(), s.uuid(rider), s.uuid(vehicle.uuid())) == SoulCore.STATUS_OK) {
+            return true;
+        }
+        EntityEvents.notMounted(rider, vehicle.uuid());
+        return false;
     }
 
     @Override
     public void removeEntity(UUID entity) {
+        PaperRefusals.ENTITY_REMOVE.check();
         var s = Native.scratch();
         Ctx.check(SoulEntities.remove(Ctx.current(), s.uuid(entity)), "NMS entity removal " + entity);
         removed(entity);
@@ -973,11 +990,9 @@ final class NmsBridge implements NmsHost {
 
     @Override
     public void teleport(UUID player, String dimension, double x, double y, double z, float yaw, float pitch) {
-        VPlayer p = Layer.server.players.get(player);
+        VPlayer p = FakeSpawn.player(player);
         if (p != null) {
-            p.teleport(
-                    new Location(world(dimension), x, y, z, yaw, pitch),
-                    org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN);
+            p.teleportSeated(new Location(world(dimension), x, y, z, yaw, pitch));
         }
     }
 
@@ -1108,7 +1123,7 @@ final class NmsBridge implements NmsHost {
     public byte[] playerData(UUID player) {
         var s = Native.scratch();
         int status = SoulPlayers.saved_data(Native.plugin, s.uuid(player), Native.sink(s));
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "saved_data");
@@ -1124,7 +1139,7 @@ final class NmsBridge implements NmsHost {
         bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
         bytes.set(JAVA_LONG, SoulCore.Bytes.len, nbt.length);
         int status = SoulPlayers.save_data(Native.plugin, s.uuid(player), bytes);
-        if (status == SoulCore.status.WRONG_PHASE) {
+        if (status == SoulCore.STATUS_WRONG_PHASE) {
             return false;
         }
         Ctx.check(status, "save_data");
@@ -1136,27 +1151,38 @@ final class NmsBridge implements NmsHost {
     @Override
     public String item(UUID player, String slot) {
         VPlayer p = Layer.server.players.get(player);
-        if (p == null || Ctx.current().equals(MemorySegment.NULL)) {
+        if (p == null) {
             return null;
         }
         var s = Native.scratch();
         MemorySegment out = s.alloc(8);
-        if (SoulInventories.slot(Ctx.current(), s.uuid(player), s.str(slot), out) != SoulCore.status.OK) {
+        if (SoulInventories.slot(Ctx.current(), s.uuid(player), s.str(slot), out) != SoulCore.STATUS_OK) {
             return null;
         }
         return Api.take(out.get(JAVA_LONG, 0));
     }
 
     @Override
+    public long[] itemStamps(UUID player, int count) {
+        if (SoulInventories.hostMinor() < 9 || Layer.server.players.get(player) == null) {
+            return null;
+        }
+        var s = Native.scratch();
+        MemorySegment data = s.alloc(8L * count);
+        int status = SoulInventories.player_stamps(Ctx.current(), s.uuid(player), s.items(data, count));
+        return status == SoulCore.STATUS_OK ? data.toArray(JAVA_LONG) : null;
+    }
+
+    @Override
     public boolean setItem(UUID player, String slot, String snbt) {
         VPlayer p = Layer.server.players.get(player);
-        if (p == null || Ctx.current().equals(MemorySegment.NULL)) {
+        if (p == null) {
             return false;
         }
         var s = Native.scratch();
         long stack = Api.stack(snbt);
         try {
-            return SoulInventories.set_slot(Ctx.current(), s.uuid(player), s.str(slot), stack) == SoulCore.status.OK;
+            return SoulInventories.set_slot(Ctx.current(), s.uuid(player), s.str(slot), stack) == SoulCore.STATUS_OK;
         } finally {
             Api.release(stack);
         }
@@ -1197,25 +1223,25 @@ final class NmsBridge implements NmsHost {
         for (String name : MENU_PACKETS) {
             if (SoulNetwork.packet_id(
                             Native.plugin,
-                            SoulNetwork.packet_state.PLAY,
-                            SoulNetwork.packet_direction.SERVERBOUND,
+                            SoulNetwork.PACKET_STATE_PLAY,
+                            SoulNetwork.PACKET_DIRECTION_SERVERBOUND,
                             s.str(name),
                             id)
-                    != SoulCore.status.OK) {
+                    != SoulCore.STATUS_OK) {
                 log(WARN, "The server has no packet " + name + " for plugin menus");
                 continue;
             }
             spec.fill((byte) 0);
             spec.set(JAVA_INT, SoulNetwork.PacketSpec.size, (int) SoulNetwork.PacketSpec.SIZE);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, SoulNetwork.packet_state.PLAY);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, SoulNetwork.packet_direction.SERVERBOUND);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.state, SoulNetwork.PACKET_STATE_PLAY);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.direction, SoulNetwork.PACKET_DIRECTION_SERVERBOUND);
             spec.set(JAVA_INT, SoulNetwork.PacketSpec.id, id.get(JAVA_INT, 0));
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.priority.HIGH);
-            spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, SoulNetwork.packet_listen.IGNORE_CANCELLED);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.priority, SoulCore.PRIORITY_HIGH);
+            spec.set(JAVA_INT, SoulNetwork.PacketSpec.flags, SoulNetwork.PACKET_LISTEN_IGNORE_CANCELLED);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.run, upcall);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.drop, MemorySegment.NULL);
             spec.set(ADDRESS, SoulNetwork.PacketSpec.user, MemorySegment.NULL);
-            if (SoulNetwork.subscribe(Native.plugin, spec, handle) != SoulCore.status.OK) {
+            if (SoulNetwork.subscribe(Native.plugin, spec, handle) != SoulCore.STATUS_OK) {
                 return false;
             }
         }
@@ -1228,11 +1254,11 @@ final class NmsBridge implements NmsHost {
         try {
             MemorySegment ev = event.reinterpret(SoulNetwork.PacketEvent.SIZE);
             if (ev.get(JAVA_INT, SoulNetwork.PacketEvent.size) < SoulNetwork.PacketEvent.SIZE) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             UUID player = Native.uuid(ev.asSlice(SoulNetwork.PacketEvent.player, SoulCore.Uuid.SIZE));
             if (player.getMostSignificantBits() == 0 && player.getLeastSignificantBits() == 0) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             long len = ev.get(JAVA_LONG, SoulNetwork.PacketEvent.body + SoulCore.Bytes.len);
             byte[] body = ev.get(ADDRESS, SoulNetwork.PacketEvent.body + SoulCore.Bytes.ptr)
@@ -1242,15 +1268,15 @@ final class NmsBridge implements NmsHost {
                 ev.set(JAVA_INT, SoulNetwork.PacketEvent.cancelled, 1);
             }
         } catch (Throwable t) {
-            RepeatedErrors.log(SoulCore.log_level.ERROR, "A packet of a plugin menu failed", t);
+            RepeatedErrors.log(SoulCore.LOG_LEVEL_ERROR, "A packet of a plugin menu failed", t);
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     @Override
-    public void menuOpened(UUID player) {
+    public void menuOpened(UUID player, boolean shown) {
         VPlayer p = Layer.server.players.get(player);
-        if (p == null || Ctx.current().equals(MemorySegment.NULL)) {
+        if (p == null || !shown && p.openView == null && "{}".equals(item(player, "player.cursor"))) {
             return;
         }
         // The server's own menu closes (its close event cannot reach the plugins inside this call).
@@ -1259,30 +1285,57 @@ final class NmsBridge implements NmsHost {
     }
 
     @Override
-    public boolean menuClick(Object player, Object menu, int slot, int button, int input) {
+    public boolean menuClick(Object player, Object menu, int slot, int button, int input, boolean endsDrag) {
         org.bukkit.inventory.InventoryView view = view(menu);
         if (view == null) {
             return true;
         }
         var m = (net.minecraft.world.inventory.AbstractContainerMenu) menu;
-        org.bukkit.event.inventory.ClickType type = WorldEvents.clickType(input, button, slot);
-        org.bukkit.inventory.ItemStack cursor = toBukkit(m.getCarried(), false);
-        org.bukkit.inventory.ItemStack current =
-                slot >= 0 && slot < m.slots.size() ? toBukkit(m.getSlot(slot).getItem(), false) : null;
-        var action = WorldEvents.action(type, current, cursor, slot);
+        org.bukkit.event.inventory.ClickType type = MenuClicks.type(input, button, slot);
+        var action = endsDrag
+                ? org.bukkit.event.inventory.InventoryAction.NOTHING
+                : NmsClicks.action((net.minecraft.world.entity.player.Player) player, m, view, slot, button, input);
         var slotType = view.getSlotType(slot);
         var event = type == org.bukkit.event.inventory.ClickType.NUMBER_KEY
                 ? new org.bukkit.event.inventory.InventoryClickEvent(view, slotType, slot, type, action, button)
                 : new org.bukkit.event.inventory.InventoryClickEvent(view, slotType, slot, type, action);
-        Layer.server.pluginManager.callEvent(event);
+        Layer.server.pluginManager.fire(event);
         return event.getResult() != org.bukkit.event.Event.Result.DENY;
     }
 
     @Override
-    public void menuClose(Object player, Object menu) {
+    @SuppressWarnings("unchecked")
+    public <T> T menuDrag(Object player, Object menu, boolean single, java.util.Map<Integer, T> results, T rest) {
+        org.bukkit.inventory.InventoryView view = view(menu);
+        if (view == null || !Events.listens(org.bukkit.event.inventory.InventoryDragEvent.class)) {
+            return rest;
+        }
+        java.util.Map<Integer, org.bukkit.inventory.ItemStack> slots = new java.util.HashMap<>();
+        results.forEach((slot, stack) -> slots.put(slot, toBukkit(stack, false)));
+        org.bukkit.inventory.ItemStack left = toBukkit(rest, false);
+        var event = new org.bukkit.event.inventory.InventoryDragEvent(
+                view,
+                left.clone(),
+                toBukkit(((net.minecraft.world.inventory.AbstractContainerMenu) menu).getCarried(), false),
+                single,
+                slots);
+        Layer.server.pluginManager.fire(event);
+        if (event.getResult() == org.bukkit.event.Event.Result.DENY) {
+            return null;
+        }
+        org.bukkit.inventory.ItemStack now = event.getCursor();
+        if (now == null) {
+            return (T) ItemStack.EMPTY;
+        }
+        return now.equals(left) ? rest : (T) org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(now);
+    }
+
+    @Override
+    public void menuClose(Object player, Object menu, String reason) {
         org.bukkit.inventory.InventoryView view = view(menu);
         if (view != null) {
-            Layer.server.pluginManager.callEvent(new org.bukkit.event.inventory.InventoryCloseEvent(view));
+            Layer.server.pluginManager.fire(new org.bukkit.event.inventory.InventoryCloseEvent(
+                    view, org.bukkit.event.inventory.InventoryCloseEvent.Reason.valueOf(reason)));
         }
     }
 
@@ -1382,12 +1435,13 @@ final class NmsBridge implements NmsHost {
         return menu == null ? null : view(menu);
     }
 
-    static boolean closePluginMenu(UUID player) {
-        return Nms.closePluginMenu(player);
+    static boolean closePluginMenu(UUID player, org.bukkit.event.inventory.InventoryCloseEvent.Reason reason) {
+        return Nms.closePluginMenu(player, reason.name());
     }
 
-    static void dropPluginMenu(UUID player) {
-        Nms.dropPluginMenu(player);
+    static void dropPluginMenu(
+            UUID player, org.bukkit.event.inventory.InventoryCloseEvent.Reason reason, boolean quiet) {
+        Nms.dropPluginMenu(player, reason.name(), quiet);
     }
 
     static void retitle(org.bukkit.entity.HumanEntity player, String title) {

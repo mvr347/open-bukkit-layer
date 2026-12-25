@@ -100,7 +100,7 @@ public abstract class NpcMob extends VEntity implements NPCHolder {
 
     /** The height of its eyes above its feet: Vanilla's default of 85 % of its height. */
     public double getEyeHeight() {
-        return Bridge.property(this, org.openbukkit.abi.SoulEntities.prop.HEIGHT, 1.8) * 0.85;
+        return Bridge.property(this, org.openbukkit.abi.SoulEntities.PROP_HEIGHT, 1.8) * 0.85;
     }
 
     public double getEyeHeight(boolean ignorePose) {
@@ -110,7 +110,7 @@ public abstract class NpcMob extends VEntity implements NPCHolder {
     public Location getEyeLocation() {
         Location at = getLocation();
         at.setY(at.getY() + getEyeHeight());
-        at.setYaw((float) Bridge.property(this, org.openbukkit.abi.SoulEntities.prop.HEAD_YAW, at.getYaw()));
+        at.setYaw((float) Bridge.property(this, org.openbukkit.abi.SoulEntities.PROP_HEAD_YAW, at.getYaw()));
         return at;
     }
 

@@ -15,7 +15,7 @@ import net.minecraft.world.level.storage.TagValueOutput;
  * {@code ServerLevel.entityManager} of a shadow level, created without its constructor (its
  * entity getter is {@link ShadowEntities}): an entity
  * a plugin adds ({@code addFreshEntity}, or {@code entityManager.addNewEntity} directly like a sit
- * plugin's seat) is spawned in Soulshale's world with its data and riders, and the plugin's object
+ * plugin's seat) is spawned in Soulshale's world with its data, vehicle and riders, and the plugin's object
  * becomes the mirror of the new entity (and its Bukkit object, {@link NmsHost#adopted}, the new
  * entity's); removing it removes Soulshale's. Players are not added.
  */
@@ -44,7 +44,6 @@ final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
         TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
         entity.saveWithoutId(out);
         CompoundTag tag = out.buildResult();
-        tag.remove("UUID");
         tag.remove("Pos");
         tag.remove("Passengers");
         String type = EntityType.getKey(entity.getType()).toString();
@@ -53,14 +52,21 @@ final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
         if (info == null) {
             return false;
         }
+        // Seated on an entity of the world first (a sit plugin's seat on a player's head).
+        Entity vehicle = entity.getVehicle();
+        if (vehicle != null && Mirrors.isMirror(vehicle) && !Nms.host().mount(info.uuid(), Mirrors.info(vehicle))) {
+            Nms.host().removeEntity(info.uuid());
+            return false;
+        }
         for (Entity rider : entity.getPassengers()) {
-            if (!Nms.host().mount(rider.getUUID(), info.uuid())) {
+            // One that is not in the world yet mounts when it is added itself.
+            if (Mirrors.isMirror(rider) && !Nms.host().mount(rider.getUUID(), info)) {
                 Nms.host().removeEntity(info.uuid());
                 return false;
             }
         }
         Mirrors.adopt(entity, info);
-        entity.setLevelCallback(new Callback(entity, info.uuid()));
+        watch(entity);
         Nms.host().adopted(entity);
         return true;
     }
@@ -68,6 +74,11 @@ final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
     @Override
     public boolean isLoaded(UUID uuid) {
         return level.getEntity(uuid) != null;
+    }
+
+    /** Removing a mirror removes Soulshale's entity. */
+    static void watch(Entity mirror) {
+        mirror.setLevelCallback(new Callback(mirror, mirror.getUUID()));
     }
 
     /** The plugin removed the entity: Soulshale's goes too. */

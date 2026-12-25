@@ -1,0 +1,8 @@
+name: AttributeAnswers
+version: 1.0.0
+main: org.openbukkit.examples.attributes.AttributeAnswersPlugin
+api-version: '1.21'
+description: Test helper of scripts/attributes-test.sh. Gives players and mobs transient and permanent attribute modifiers and logs which of them are there.
+commands:
+  attributeanswers:
+    description: "attributeanswers <step> does a step of the test and logs the modifiers after it."

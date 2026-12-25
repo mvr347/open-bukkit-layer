@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -16,13 +17,10 @@ public final class SoulAdvancements {
     public static final int VERSION_MAJOR = 1;
     public static final int VERSION_MINOR = 2;
 
-    /** Constants advancement_frame. */
-    public static final class advancement_frame {
-        private advancement_frame() {}
-        public static final int TASK = 0;
-        public static final int CHALLENGE = 1;
-        public static final int GOAL = 2;
-    }
+    // Constants advancement_frame.
+    public static final int ADVANCEMENT_FRAME_TASK = 0;
+    public static final int ADVANCEMENT_FRAME_CHALLENGE = 1;
+    public static final int ADVANCEMENT_FRAME_GOAL = 2;
 
     /** Record ToastSpec: layout, size and field offsets. */
     public static final class ToastSpec {
@@ -178,12 +176,14 @@ public final class SoulAdvancements {
     }
     /** advancements.progress [read(player)] -> Each<CriterionProgress> (normal). */
     public static int progress(MemorySegment ctx, MemorySegment player, MemorySegment key, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("advancements.progress");
         Native.bump();
         try {
             return (int) H_progress.H.invokeExact(ctx, player, key, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

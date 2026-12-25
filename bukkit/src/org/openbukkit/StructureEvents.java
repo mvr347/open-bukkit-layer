@@ -42,7 +42,7 @@ final class StructureEvents {
     private StructureEvents() {}
 
     /** {@code event::STRUCTURE_GENERATE} (soulshale.events 1.24). */
-    static final int KIND = SoulEvents.event.STRUCTURE_GENERATE;
+    static final int KIND = SoulEvents.EVENT_STRUCTURE_GENERATE;
 
     /** Whether the server fires the structure events (soulshale.events 1.24 and soulshale.worldgen). */
     static final boolean SUPPORTED = NativeProps.hasEvents24() && SoulWorldgen.available();
@@ -65,12 +65,12 @@ final class StructureEvents {
             MemorySegment out = arena.allocate(JAVA_LONG);
             spec.set(JAVA_INT, SoulEvents.SubscribeSpec.size, (int) SoulEvents.SubscribeSpec.SIZE);
             spec.set(JAVA_INT, SoulEvents.SubscribeSpec.kind, KIND);
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.priority, SoulCore.priority.LOWEST);
-            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.subscribe_flag.CONCURRENT);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.priority, SoulCore.PRIORITY_LOWEST);
+            spec.set(JAVA_INT, SoulEvents.SubscribeSpec.flags, SoulEvents.SUBSCRIBE_FLAG_CONCURRENT);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.run, upcall);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.drop, MemorySegment.NULL);
             spec.set(ADDRESS, SoulEvents.SubscribeSpec.user, MemorySegment.NULL);
-            return SoulEvents.subscribe(Native.plugin, spec, out) == SoulCore.status.OK;
+            return SoulEvents.subscribe(Native.plugin, spec, out) == SoulCore.STATUS_OK;
         }
     }
 
@@ -81,7 +81,7 @@ final class StructureEvents {
             String key = Api.keyName(e.get(JAVA_INT, SoulEvents.StructureGenerateEvent.structure));
             Structure structure = key == null ? null : org.bukkit.Registry.STRUCTURE.get(NamespacedKey.fromString(key));
             if (world == null || structure == null) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             int cx = e.get(JAVA_INT, SoulEvents.StructureGenerateEvent.chunk_x);
             int cz = e.get(JAVA_INT, SoulEvents.StructureGenerateEvent.chunk_z);
@@ -96,10 +96,10 @@ final class StructureEvents {
                     e.get(JAVA_INT, max + SoulCore.BlockPos.z) + 1);
             if (Events.listens(AsyncStructureSpawnEvent.class)) {
                 AsyncStructureSpawnEvent spawn = new AsyncStructureSpawnEvent(world, structure, box.clone(), cx, cz);
-                Layer.server.pluginManager.callEvent(spawn);
+                Layer.server.pluginManager.fire(spawn);
                 if (spawn.isCancelled()) {
                     e.set(JAVA_INT, SoulCore.EventHeader.cancelled, 1);
-                    return SoulCore.status.OK;
+                    return SoulCore.STATUS_OK;
                 }
             }
             if (Events.listens(AsyncStructureGenerateEvent.class)) {
@@ -111,7 +111,7 @@ final class StructureEvents {
                         box.clone(),
                         cx,
                         cz);
-                Layer.server.pluginManager.callEvent(generate);
+                Layer.server.pluginManager.fire(generate);
                 List<BlockTransformer> blocks =
                         new ArrayList<>(generate.getBlockTransformers().values());
                 List<EntityTransformer> entities =
@@ -121,9 +121,9 @@ final class StructureEvents {
                 }
             }
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Structure event dispatch failed: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Structure event dispatch failed: " + Native.trace(t));
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /** Gives the server the transformers of the part whose event runs on this thread. */
@@ -143,7 +143,7 @@ final class StructureEvents {
                     SoulWorldgen.StructureTransformer.entity,
                     t.entities.isEmpty() ? MemorySegment.NULL : Stubs.ENTITY);
             spec.set(ADDRESS, SoulWorldgen.StructureTransformer.drop, Stubs.DROP);
-            if (SoulWorldgen.transform(Native.plugin, spec) != SoulCore.status.OK) {
+            if (SoulWorldgen.transform(Native.plugin, spec) != SoulCore.STATUS_OK) {
                 // Refused: the server keeps nothing and calls no drop.
                 LIVE.remove(id);
             }
@@ -175,9 +175,9 @@ final class StructureEvents {
                                         world));
             }
         } catch (Throwable ex) {
-            Native.log(SoulCore.log_level.ERROR, "A structure block transformer failed: " + Native.trace(ex));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "A structure block transformer failed: " + Native.trace(ex));
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     private static int entity(MemorySegment user, MemorySegment data, MemorySegment dataOut, MemorySegment keep) {
@@ -189,13 +189,13 @@ final class StructureEvents {
                 if (changed == null) {
                     keep.reinterpret(4).set(JAVA_INT, 0, 0);
                 } else if (!changed.equals(snbt)) {
-                    Events.setText(dataOut, changed, SoulCore.text_format.PLAIN);
+                    Events.setText(dataOut, changed, SoulCore.TEXT_FORMAT_PLAIN);
                 }
             }
         } catch (Throwable ex) {
-            Native.log(SoulCore.log_level.ERROR, "A structure entity transformer failed: " + Native.trace(ex));
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "A structure entity transformer failed: " + Native.trace(ex));
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     private static void drop(MemorySegment user) {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the layer. Output in build/dist/plugins/: bukkit/ (the Soulshale plugin package:
 # plugin.toml, the library (libopenbukkit_jvm.so/.dylib, openbukkit_jvm.dll), openbukkit-jvm.jar, openbukkit.jar, nms.jar) and the example
-# plugins HelloBukkit.jar and VBench.jar. Copy the contents into a server's plugins/ directory.
+# plugins HelloBukkit.jar, VBench.jar and WriteLoad.jar. Copy the contents into a server's plugins/ directory.
+# Beside it, build/dist/openbukkit-plugin-apis-<version>.jar is the library for plugin authors (plugin-apis/).
 # Sourced (scripts/check.sh), it only declares its steps (BUILD_STEPS: their names) and
 # package_dist, so the check's own steps can start as soon as the classes they need are built.
 # SPDX-License-Identifier: Apache-2.0
@@ -20,6 +21,10 @@ build_bukkit() {
     sed -n 's/^version = "\(.*\)"/\1/p' package/plugin.toml > "$BUILD/classes/bukkit/org/openbukkit/layer-version"
     # The Minecraft version NMS mode is built for (NmsMode: off on a server of another version).
     grep -v '^#' nms/minecraft.txt | cut -d' ' -f1 > "$BUILD/classes/bukkit/org/openbukkit/nms-minecraft"
+    # The compilations against the layer's classes are reused while only method bodies changed.
+    if [[ -n "${OPENBUKKIT_CLASS_CACHE:-}" ]]; then
+        api_key "$BUILD/classes/bukkit"
+    fi
 }
 # build_compat <name> <compile class path> <bundled jars>
 build_compat() {
@@ -35,6 +40,13 @@ build_compat() {
     if [[ -d "$compat/resources" ]]; then
         cp -r "$compat/resources/." "$BUILD/classes/compat/$name/"
     fi
+}
+# The library for plugin authors (plugin-apis/): for the Java release Paper plugins are commonly built
+# for, not the layer's own.
+build_plugin_apis() {
+    JAVA_RELEASE=21 compile_java "$BUILD/classes/plugin-apis" "$CLASSPATH_LIBS" plugin-apis/src
+    mkdir -p "$BUILD/classes/plugin-apis/META-INF/openbukkit-plugin-apis"
+    cp plugin-apis/LICENSE "$BUILD/classes/plugin-apis/META-INF/openbukkit-plugin-apis/"
 }
 # build_example <name>
 build_example() {
@@ -61,8 +73,10 @@ for compat in compat/*/; do
     step "compat-$name" "$needs" build_compat "$name" \
         "$BUILD/classes/jvm:$BUILD/classes/bukkit:$CLASSPATH_LIBS:$CLASSPATH_COMPAT:$CLASSPATH_MC$STUBS" "$BUNDLE_COMPAT"
 done
+step plugin-apis "" build_plugin_apis
 step hello "" build_example hello
 step bench "" build_example bench
+step writeload "" build_example writeload
 BUILD_STEPS="${ORDER[*]}"
 
 # Packs the built classes into build/dist/plugins (after every build step).
@@ -92,6 +106,12 @@ package_dist() {
     "$JAR" --create --file "$DIST/HelloBukkit.jar" -C "$BUILD/classes/hello" . &
     pids+=($!)
     "$JAR" --create --file "$DIST/VBench.jar" -C "$BUILD/classes/bench" . &
+    pids+=($!)
+    "$JAR" --create --file "$DIST/WriteLoad.jar" -C "$BUILD/classes/writeload" . &
+    pids+=($!)
+    # Not for a server: plugin authors put it into their plugins.
+    "$JAR" --create --file "$BUILD/dist/openbukkit-plugin-apis-$(sed -n 's/^version = "\(.*\)"/\1/p' package/plugin.toml).jar" \
+        -C "$BUILD/classes/plugin-apis" . &
     pids+=($!)
     for pid in "${pids[@]}"; do
         wait "$pid"

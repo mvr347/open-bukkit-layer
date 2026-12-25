@@ -90,13 +90,14 @@ public abstract class VServerExtra implements Server, VServerPaper {
 
     @Override
     public boolean isPaused() {
-        return serverFlag(SoulServer.tick_flag.PAUSED);
+        return serverFlag(SoulServer.TICK_FLAG_PAUSED);
     }
 
     // ----- Recipes (VRecipes): the server's recipe manager; the recipes plugins added come back as they added them.
 
     @Override
     public synchronized boolean addRecipe(Recipe recipe) {
+        PaperRefusals.RECIPE_ADD.check();
         if (!(recipe instanceof Keyed keyed) || recipes.containsKey(keyed.getKey())) {
             return false;
         }
@@ -104,7 +105,7 @@ public abstract class VServerExtra implements Server, VServerPaper {
         try {
             if (!VRecipes.add(recipe)) return false;
         } catch (VRecipes.Unsupported e) {
-            Native.log(SoulCore.log_level.WARN, "Recipe " + keyed.getKey() + " rejected: " + e.getMessage());
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Recipe " + keyed.getKey() + " rejected: " + e.getMessage());
             return false;
         }
         recipes.put(keyed.getKey(), recipe);
@@ -113,6 +114,7 @@ public abstract class VServerExtra implements Server, VServerPaper {
 
     @Override
     public synchronized boolean addRecipes(Iterable<Recipe> list) {
+        PaperRefusals.RECIPES_ADD.check();
         boolean all = true;
         for (Recipe r : list) {
             all &= addRecipe(r);
@@ -287,7 +289,7 @@ public abstract class VServerExtra implements Server, VServerPaper {
 
         @Override
         public boolean isFrozen() {
-            return (state() & SoulServer.tick_flag.FROZEN) != 0;
+            return (state() & SoulServer.TICK_FLAG_FROZEN) != 0;
         }
 
         /** The ticks {@code /tick step} still runs while frozen; 0 when not stepping. */
@@ -304,19 +306,19 @@ public abstract class VServerExtra implements Server, VServerPaper {
 
         @Override
         public boolean isSprinting() {
-            return (state() & SoulServer.tick_flag.SPRINTING) != 0;
+            return (state() & SoulServer.TICK_FLAG_SPRINTING) != 0;
         }
 
         @Override
         public boolean isStepping() {
-            return (state() & SoulServer.tick_flag.STEPPING) != 0;
+            return (state() & SoulServer.TICK_FLAG_STEPPING) != 0;
         }
 
         /** {@code TickRateManager.runsNormally}: not frozen, or stepping. */
         @Override
         public boolean isRunningNormally() {
             int st = state();
-            return (st & SoulServer.tick_flag.FROZEN) == 0 || (st & SoulServer.tick_flag.STEPPING) != 0;
+            return (st & SoulServer.TICK_FLAG_FROZEN) == 0 || (st & SoulServer.TICK_FLAG_STEPPING) != 0;
         }
 
         /** {@code isEntityFrozen}: while the game does not run normally, all but players and what they ride. */
@@ -379,7 +381,6 @@ public abstract class VServerExtra implements Server, VServerPaper {
     /** Saves every online player's data now. */
     @Override
     public void savePlayers() {
-        if (!Ctx.mine()) throw new IllegalStateException("Server.savePlayers requires an exclusive callback");
         if (SoulServer.hostMinor() < 9)
             throw new UnsupportedOperationException("Server.savePlayers requires server 1.9");
         Ctx.check(SoulServer.save_players_now(Ctx.current()), "Server.savePlayers");
@@ -450,7 +451,7 @@ public abstract class VServerExtra implements Server, VServerPaper {
                         target.getBlockX(),
                         target.getBlockZ(),
                         2,
-                        SoulMaps.map_flag.TRACKING_POSITION | SoulMaps.map_flag.UNLIMITED_TRACKING,
+                        SoulMaps.MAP_FLAG_TRACKING_POSITION | SoulMaps.MAP_FLAG_UNLIMITED_TRACKING,
                         out),
                 "Server.createExplorerMap");
         int id = out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0);
@@ -508,44 +509,22 @@ public abstract class VServerExtra implements Server, VServerPaper {
     // ----- Spawning defaults: the server's are the main world's as it started (Vanilla's caps
     // unless configured); what plugins set on a world stays that world's, as on Paper.
 
-    /** The main world's spawn limits and spawn intervals when the server started, by category. */
-    java.util.Map<org.bukkit.entity.SpawnCategory, int[]> spawnDefaults =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** Keeps the main world's spawn settings as the server's (once its worlds are there). */
-    public void keepSpawnDefaults() {
-        if (getWorlds().isEmpty()) {
-            return;
-        }
-        for (org.bukkit.entity.SpawnCategory c : org.bukkit.entity.SpawnCategory.values()) {
-            spawnDefault(c);
-        }
-    }
-
-    private int[] spawnDefault(org.bukkit.entity.SpawnCategory category) {
+    /** As Paper: the server's spawn limit is the main world's current one. */
+    @Override
+    public int getSpawnLimit(org.bukkit.entity.SpawnCategory category) {
         if (category == null) {
             throw new IllegalArgumentException("SpawnCategory cannot be null");
         }
-        return spawnDefaults.computeIfAbsent(category, c -> {
-            org.bukkit.World w = getWorlds().getFirst();
-            try {
-                return new int[] {w.getSpawnLimit(c), (int) w.getTicksPerSpawns(c)};
-            } catch (IllegalArgumentException e) {
-                return new int[] {-1, -1};
-            }
-        });
+        return getWorlds().getFirst().getSpawnLimit(category);
     }
 
-    @Override
-    public int getSpawnLimit(org.bukkit.entity.SpawnCategory category) {
-        int[] d = spawnDefault(category);
-        return d[0] >= 0 ? d[0] : getWorlds().getFirst().getSpawnLimit(category);
-    }
-
+    /** As Paper: the server's spawn interval is the main world's current one. */
     @Override
     public int getTicksPerSpawns(org.bukkit.entity.SpawnCategory category) {
-        int[] d = spawnDefault(category);
-        return d[1] >= 0 ? d[1] : (int) getWorlds().getFirst().getTicksPerSpawns(category);
+        if (category == null) {
+            throw new IllegalArgumentException("SpawnCategory cannot be null");
+        }
+        return (int) getWorlds().getFirst().getTicksPerSpawns(category);
     }
 
     @Override

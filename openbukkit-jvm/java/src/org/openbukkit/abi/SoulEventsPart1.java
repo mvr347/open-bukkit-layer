@@ -5,822 +5,788 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEvents} 1.34, reached through {@code SoulEvents}. */
+/** Part 1 of the constants and records of {@link SoulEvents} 1.73, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     SoulEventsPart1() {}
 
-    /** Constants event. */
-    public static final class event {
-        private event() {}
-        public static final int PLAYER_JOIN = 257;
-        public static final int PLAYER_LEAVE = 258;
-        public static final int PLAYER_LOGIN = 259;
-        public static final int PLAYER_CHAT = 260;
-        public static final int PLAYER_COMMAND = 261;
-        public static final int PLAYERS_MOVED = 262;
-        public static final int PLAYER_MOVE = 263;
-        public static final int PLAYER_TELEPORT = 264;
-        public static final int PLAYER_INTERACT = 265;
-        public static final int PLAYER_INTERACT_ENTITY = 266;
-        public static final int PLAYER_ATTACK_ENTITY = 267;
-        public static final int PLAYER_DROP_ITEM = 268;
-        public static final int PLAYER_TOGGLE_SNEAK = 269;
-        public static final int PLAYER_TOGGLE_SPRINT = 270;
-        public static final int PLAYER_TOGGLE_FLIGHT = 271;
-        public static final int PLAYER_ITEM_HELD = 272;
-        public static final int PLAYER_ITEM_CONSUME = 273;
-        public static final int PLAYER_KICK = 274;
-        public static final int PLAYER_STATISTIC = 275;
-        public static final int PLAYER_RESOURCE_PACK = 276;
-        public static final int PLAYER_SWAP_HANDS = 277;
-        public static final int PLAYER_EXP_CHANGE = 278;
-        public static final int PLAYER_LAUNCH_PROJECTILE = 279;
-        public static final int PLAYER_FISH = 280;
-        public static final int PLAYER_BED_ENTER = 281;
-        public static final int PLAYER_BED_LEAVE = 282;
-        public static final int PLAYER_SPAWN_CHANGE = 283;
-        public static final int PLAYER_DEATH = 284;
-        public static final int PLAYER_RESPAWN = 285;
-        public static final int PLAYER_CHANGE_WORLD = 286;
-        public static final int PLAYER_GAME_MODE_CHANGE = 287;
-        public static final int PLAYER_ADVANCEMENT_DONE = 288;
-        public static final int PLAYER_PLUGIN_MESSAGE = 289;
-        public static final int PLAYER_CUSTOM_CLICK = 290;
-        public static final int PLAYER_ADVANCEMENT_CRITERION_REVOKE = 321;
-        public static final int PLAYER_ADVANCEMENT_REVOKE = 322;
-        public static final int PLAYER_FOOD_LEVEL_CHANGE = 291;
-        public static final int PLAYER_BUCKET = 292;
-        public static final int PLAYER_LOCALE_CHANGE = 293;
-        public static final int PLAYER_PICKUP_ARROW = 294;
-        public static final int PLAYER_EGG_THROW = 295;
-        public static final int PLAYER_RECIPE_BOOK_CLICK = 296;
-        public static final int PLAYER_ADVANCEMENT_CRITERION = 297;
-        public static final int PLAYER_CLIENT_OPTIONS = 298;
-        public static final int PLAYER_CLIENT_LOADED = 299;
-        public static final int PLAYER_INPUT = 300;
-        public static final int PLAYER_ARM_SWING = 301;
-        public static final int PLAYER_USE_UNKNOWN_ENTITY = 302;
-        public static final int PLAYER_RECIPE_BOOK_SETTINGS = 303;
-        public static final int PLAYER_CONNECTION_CLOSE = 304;
-        public static final int PLAYER_SPAWN_LOCATION = 305;
-        public static final int SERVER_COMMAND = 306;
-        public static final int UNKNOWN_COMMAND = 307;
-        public static final int PLAYER_PRE_LOGIN = 308;
-        public static final int VOICE_CONNECTED = 309;
-        public static final int VOICE_DISCONNECTED = 310;
-        public static final int VOICE_SPEAK = 311;
-        public static final int ENTITY_DAMAGE = 513;
-        public static final int ENTITY_DEATH = 514;
-        public static final int ENTITY_SPAWN = 515;
-        public static final int ENTITY_DROPS = 516;
-        public static final int ENTITY_TARGET = 517;
-        public static final int ENTITY_EXPLODE = 518;
-        public static final int ENTITY_PICKUP_ITEM = 519;
-        public static final int ENTITY_TAME = 520;
-        public static final int ENTITY_BREED = 521;
-        public static final int ENTITY_PORTAL = 522;
-        public static final int ENTITY_TRANSFORM = 523;
-        public static final int ENTITY_RESURRECT = 524;
-        public static final int SHEEP_DYE_WOOL = 525;
-        public static final int ENTITY_DROP_ITEM = 526;
-        public static final int ENTITY_ATTRIBUTE_CHANGE = 527;
-        public static final int ENTITY_PORTAL_ENTER = 576;
-        public static final int ENTITY_PORTAL_READY = 577;
-        public static final int ENTITY_PORTAL_EXIT = 578;
-        public static final int EQUIPMENT_CHANGE = 579;
-        public static final int ENTITY_REGAIN_HEALTH = 528;
-        public static final int ENTITY_COMBUST = 529;
-        public static final int ENTITY_SHOOT_BOW = 530;
-        public static final int ENTITY_CHANGE_BLOCK = 531;
-        public static final int ENTITY_EXHAUSTION = 532;
-        public static final int ITEM_DAMAGE = 533;
-        public static final int ITEM_BREAK = 534;
-        public static final int PLAYER_ITEM_MEND = 535;
-        public static final int PLAYER_LEVEL_CHANGE = 536;
-        public static final int ENTITY_TOGGLE = 537;
-        public static final int ITEM_DESPAWN = 538;
-        public static final int ENTITY_MERGE = 539;
-        public static final int PRE_CREATURE_SPAWN = 540;
-        public static final int ENTITY_POTION_EFFECT = 541;
-        public static final int GAMEPLAY_ACTION = 542;
-        public static final int ENTITY_AIR_CHANGE = 543;
-        public static final int ENTITY_WORLD_CHANGE = 544;
-        public static final int CLIENT_TICK_END = 545;
-        public static final int ENTITY_MOVE = 546;
-        public static final int PLAYER_CHUNK_SEND = 547;
-        public static final int ENTITY_COLLIDE = 548;
-        public static final int ENTITY_EFFECT_TICK = 549;
-        public static final int ENTITY_JUMP = 550;
-        public static final int ENTITY_PATHFIND = 551;
-        public static final int ENDERMAN_ATTACK_PLAYER = 552;
-        public static final int ENTITY_INSIDE_BLOCK = 553;
-        public static final int SLIME_PATHFIND = 554;
-        public static final int PLAYER_NATURAL_SPAWN = 555;
-        public static final int PROJECTILE_LAUNCH = 769;
-        public static final int PROJECTILE_HIT = 770;
-        public static final int POTION_SPLASH = 771;
-        public static final int AREA_EFFECT_CLOUD_APPLY = 772;
-        public static final int VEHICLE_ENTER = 1025;
-        public static final int VEHICLE_EXIT = 1026;
-        public static final int VEHICLE_CREATE = 1027;
-        public static final int VEHICLE_DAMAGE = 1028;
-        public static final int VEHICLE_DESTROY = 1029;
-        public static final int VEHICLE_MOVE = 1030;
-        public static final int VEHICLE_UPDATE = 1031;
-        public static final int VEHICLE_BLOCK_COLLISION = 1032;
-        public static final int VEHICLE_ENTITY_COLLISION = 1033;
-        public static final int BLOCK_BREAK = 1281;
-        public static final int BLOCK_PLACE = 1282;
-        public static final int BLOCK_DROP = 1283;
-        public static final int BLOCK_GROW = 1284;
-        public static final int BLOCK_FORM = 1285;
-        public static final int BLOCK_SPREAD = 1286;
-        public static final int BLOCK_FADE = 1287;
-        public static final int LEAVES_DECAY = 1288;
-        public static final int BLOCK_FLUID_FLOW = 1289;
-        public static final int BLOCK_BURN = 1290;
-        public static final int BLOCK_IGNITE = 1291;
-        public static final int BLOCK_FERTILIZE = 1292;
-        public static final int STRUCTURE_GROW = 1293;
-        public static final int BLOCK_PISTON = 1294;
-        public static final int SIGN_CHANGE = 1295;
-        public static final int BLOCK_DISPENSE = 1296;
-        public static final int BLOCK_RECEIVE_GAME_EVENT = 1297;
-        public static final int NOTE_PLAY = 1298;
-        public static final int BELL_RING = 1299;
-        public static final int BELL_RESONATE = 1300;
-        public static final int TNT_PRIME = 1301;
-        public static final int SPONGE_ABSORB = 1302;
-        public static final int MOISTURE_CHANGE = 1303;
-        public static final int CAULDRON_LEVEL_CHANGE = 1304;
-        public static final int FLUID_LEVEL_CHANGE = 1305;
-        public static final int BLOCK_PHYSICS = 1306;
-        public static final int BLOCK_DAMAGE = 1307;
-        public static final int BLOCK_DAMAGE_ABORT = 1308;
-        public static final int BLOCK_CAN_BUILD = 1309;
-        public static final int BLOCK_DISPENSE_ARMOR = 1310;
-        public static final int BLOCK_SHEAR_ENTITY = 1311;
-        public static final int BLOCK_DISPENSE_LOOT = 1312;
-        public static final int BLOCK_REDSTONE = 1313;
-        public static final int ENTITY_BLOCK_FORM = 1314;
-        public static final int SCULK_BLOOM = 1315;
-        public static final int VAULT_DISPLAY_ITEM = 1316;
-        public static final int VAULT_CHANGE_STATE = 1317;
-        public static final int BEACON_ACTIVATE = 1318;
-        public static final int BEACON_DEACTIVATE = 1319;
-        public static final int BEACON_APPLY_EFFECT = 1320;
-        public static final int BLOCK_BREAK_BLOCK = 1321;
-        public static final int BLOCK_BREAK_PROGRESS = 1322;
-        public static final int BLOCK_FAILED_DISPENSE = 1323;
-        public static final int BLOCK_PRE_DISPENSE = 1324;
-        public static final int DRAGON_EGG_FORM = 1325;
-        public static final int PLAYER_SHEAR_BLOCK = 1326;
-        public static final int TARGET_HIT = 1327;
-        public static final int BLOCK_DESTROY = 1328;
-        public static final int COMPOST_ITEM = 1329;
-        public static final int BLOCK_PHYSICS_BATCH = 1330;
-        public static final int INVENTORY_OPEN = 1537;
-        public static final int INVENTORY_CLICK = 1538;
-        public static final int INVENTORY_DRAG = 1539;
-        public static final int INVENTORY_CLOSE = 1540;
-        public static final int CRAFT_PREPARE = 1541;
-        public static final int CRAFT_ITEM = 1542;
-        public static final int ANVIL_PREPARE = 1543;
-        public static final int FURNACE_SMELT = 1544;
-        public static final int FURNACE_BURN = 1545;
-        public static final int FURNACE_EXTRACT = 1546;
-        public static final int INVENTORY_MOVE_ITEM = 1547;
-        public static final int ENCHANT_ITEM = 1548;
-        public static final int BREW = 1549;
-        public static final int PREPARE_RESULT = 1550;
-        public static final int ENCHANT_PREPARE = 1551;
-        public static final int FURNACE_START_SMELT = 1552;
-        public static final int CAMPFIRE_START = 1553;
-        public static final int BREWING_START = 1554;
-        public static final int CAMPFIRE_COOK = 1555;
-        public static final int BREWING_FUEL = 1556;
-        public static final int INVENTORY_PICKUP_ITEM = 1557;
-        public static final int HOPPER_SEARCH = 1558;
-        public static final int CRAFTER_CRAFT = 1559;
-        public static final int INVENTORY_CREATIVE = 1560;
-        public static final int TRADE_SELECT = 1561;
-        public static final int PLAYER_TRADE = 1562;
-        public static final int VILLAGER_ACQUIRE_TRADE = 1563;
-        public static final int VILLAGER_REPLENISH_TRADE = 1564;
-        public static final int INVENTORY_SLOT_CHANGE = 1565;
-        public static final int ARMOR_CHANGE = 1566;
-        public static final int RECIPE_DISCOVER = 1568;
-        public static final int MENU_SELECT = 1569;
-        public static final int BEACON_EFFECT = 1570;
-        public static final int BUNDLE_SELECT = 1571;
-        public static final int ANVIL_DAMAGE = 1572;
-        public static final int LECTERN_TAKE = 1573;
-        public static final int LECTERN_INSERT = 1574;
-        public static final int LECTERN_PAGE = 1575;
-        public static final int CHUNK_LOAD = 1793;
-        public static final int CHUNK_UNLOAD = 1794;
-        public static final int WORLD_SAVE = 1795;
-        public static final int WEATHER_CHANGE = 1796;
-        public static final int TIME_SKIP = 1797;
-        public static final int PORTAL_CREATE = 1798;
-        public static final int WORLD_LOAD = 1799;
-        public static final int WORLD_UNLOAD = 1800;
-        public static final int WORLD_OVERLOAD = 1801;
-        public static final int GENERIC_GAME_EVENT = 1802;
-        public static final int LOOT_GENERATE = 1803;
-        public static final int SPAWN_CHANGE = 1804;
-        public static final int DIFFICULTY_CHANGE = 1805;
-        public static final int GAME_RULE_CHANGE = 1806;
-        public static final int BORDER_SIZE_CHANGE = 1807;
-        public static final int BORDER_SIZE_FINISH = 1808;
-        public static final int BORDER_CENTER_CHANGE = 1809;
-        public static final int LIGHTNING_STRIKE = 1810;
-        public static final int WORLD_PREGEN_START = 1811;
-        public static final int WORLD_PREGEN_FINISH = 1812;
-        public static final int CHUNKS_SAVED = 1813;
-        public static final int STRUCTURE_GENERATE = 1814;
-        public static final int STRUCTURES_LOCATE = 1815;
-        public static final int RAID_TRIGGER = 2049;
-        public static final int RAID_SPAWN_WAVE = 2050;
-        public static final int RAID_FINISH = 2051;
-        public static final int RAID_STOP = 2052;
-        public static final int BEDROCK_FORM_RESPONSE = 2305;
-        public static final int SERVER_MAINTENANCE = 2561;
-        public static final int SERVER_RESTART_SCHEDULE = 2562;
-        public static final int SERVER_RESTART_CANCEL = 2563;
-        public static final int SERVER_BACKUP_START = 2564;
-        public static final int SERVER_BACKUP_FINISH = 2565;
-        public static final int TAB_COMPLETE = 312;
-        public static final int PLAYER_EDIT_BOOK = 313;
-        public static final int PLAYER_HARVEST_BLOCK = 314;
-        public static final int PLAYER_ITEM_FRAME_CHANGE = 315;
-        public static final int COOKIE_RESPONSE = 316;
-        public static final int PERMISSIONS_CHANGED = 317;
-        public static final int PLAYER_PICK_BLOCK = 318;
-        public static final int PLAYER_PICK_ENTITY = 319;
-        public static final int ENTITIES_LOAD = 1816;
-        public static final int ENTITIES_UNLOAD = 1817;
-        public static final int SERVER_LIST_PING = 2566;
-        public static final int TICK_START = 2567;
-        public static final int TICK_END = 2568;
-        public static final int PLUGIN_ENABLE = 2569;
-        public static final int PLUGIN_DISABLE = 2570;
-        public static final int RESOURCES_RELOADED = 2571;
-        public static final int FIRST_CUSTOM = 65536;
-    }
+    // Constants event.
+    public static final int EVENT_PLAYER_JOIN = 257;
+    public static final int EVENT_PLAYER_LEAVE = 258;
+    public static final int EVENT_PLAYER_LOGIN = 259;
+    public static final int EVENT_PLAYER_CHAT = 260;
+    public static final int EVENT_PLAYER_COMMAND = 261;
+    public static final int EVENT_PLAYERS_MOVED = 262;
+    public static final int EVENT_PLAYER_MOVE = 263;
+    public static final int EVENT_PLAYER_TELEPORT = 264;
+    public static final int EVENT_PLAYER_INTERACT = 265;
+    public static final int EVENT_PLAYER_INTERACT_ENTITY = 266;
+    public static final int EVENT_PLAYER_ATTACK_ENTITY = 267;
+    public static final int EVENT_PLAYER_DROP_ITEM = 268;
+    public static final int EVENT_PLAYER_TOGGLE_SNEAK = 269;
+    public static final int EVENT_PLAYER_TOGGLE_SPRINT = 270;
+    public static final int EVENT_PLAYER_TOGGLE_FLIGHT = 271;
+    public static final int EVENT_PLAYER_ITEM_HELD = 272;
+    public static final int EVENT_PLAYER_ITEM_CONSUME = 273;
+    public static final int EVENT_PLAYER_KICK = 274;
+    public static final int EVENT_PLAYER_STATISTIC = 275;
+    public static final int EVENT_PLAYER_RESOURCE_PACK = 276;
+    public static final int EVENT_PLAYER_SWAP_HANDS = 277;
+    public static final int EVENT_PLAYER_EXP_CHANGE = 278;
+    public static final int EVENT_PLAYER_LAUNCH_PROJECTILE = 279;
+    public static final int EVENT_PLAYER_FISH = 280;
+    public static final int EVENT_PLAYER_BED_ENTER = 281;
+    public static final int EVENT_PLAYER_BED_LEAVE = 282;
+    public static final int EVENT_PLAYER_SPAWN_CHANGE = 283;
+    public static final int EVENT_PLAYER_DEATH = 284;
+    public static final int EVENT_PLAYER_RESPAWN = 285;
+    public static final int EVENT_PLAYER_CHANGE_WORLD = 286;
+    public static final int EVENT_PLAYER_GAME_MODE_CHANGE = 287;
+    public static final int EVENT_PLAYER_ADVANCEMENT_DONE = 288;
+    public static final int EVENT_PLAYER_PLUGIN_MESSAGE = 289;
+    public static final int EVENT_PLAYER_CUSTOM_CLICK = 290;
+    public static final int EVENT_PLAYER_CONFIGURE = 320;
+    public static final int EVENT_PLAYER_ADVANCEMENT_CRITERION_REVOKE = 321;
+    public static final int EVENT_PLAYER_ADVANCEMENT_REVOKE = 322;
+    public static final int EVENT_PLAYER_TRACK_ENTITY = 323;
+    public static final int EVENT_PLAYER_UNTRACK_ENTITY = 324;
+    public static final int EVENT_BLOCK_COMMAND = 325;
+    public static final int EVENT_PLAYER_RESPAWN_LOCATION = 326;
+    public static final int EVENT_COMMAND_MESSAGE = 327;
+    public static final int EVENT_PLAYER_FOOD_LEVEL_CHANGE = 291;
+    public static final int EVENT_PLAYER_BUCKET = 292;
+    public static final int EVENT_PLAYER_LOCALE_CHANGE = 293;
+    public static final int EVENT_PLAYER_PICKUP_ARROW = 294;
+    public static final int EVENT_PLAYER_EGG_THROW = 295;
+    public static final int EVENT_PLAYER_RECIPE_BOOK_CLICK = 296;
+    public static final int EVENT_PLAYER_ADVANCEMENT_CRITERION = 297;
+    public static final int EVENT_PLAYER_CLIENT_OPTIONS = 298;
+    public static final int EVENT_PLAYER_CLIENT_LOADED = 299;
+    public static final int EVENT_PLAYER_INPUT = 300;
+    public static final int EVENT_PLAYER_ARM_SWING = 301;
+    public static final int EVENT_PLAYER_USE_UNKNOWN_ENTITY = 302;
+    public static final int EVENT_PLAYER_RECIPE_BOOK_SETTINGS = 303;
+    public static final int EVENT_PLAYER_CONNECTION_CLOSE = 304;
+    public static final int EVENT_PLAYER_SPAWN_LOCATION = 305;
+    public static final int EVENT_SERVER_COMMAND = 306;
+    public static final int EVENT_UNKNOWN_COMMAND = 307;
+    public static final int EVENT_PLAYER_PRE_LOGIN = 308;
+    public static final int EVENT_VOICE_CONNECTED = 309;
+    public static final int EVENT_VOICE_DISCONNECTED = 310;
+    public static final int EVENT_VOICE_SPEAK = 311;
+    public static final int EVENT_ENTITY_DAMAGE = 513;
+    public static final int EVENT_ENTITY_DEATH = 514;
+    public static final int EVENT_ENTITY_SPAWN = 515;
+    public static final int EVENT_ENTITY_DROPS = 516;
+    public static final int EVENT_ENTITY_TARGET = 517;
+    public static final int EVENT_ENTITY_EXPLODE = 518;
+    public static final int EVENT_ENTITY_PICKUP_ITEM = 519;
+    public static final int EVENT_ENTITY_TAME = 520;
+    public static final int EVENT_ENTITY_BREED = 521;
+    public static final int EVENT_ENTITY_PORTAL = 522;
+    public static final int EVENT_ENTITY_TRANSFORM = 523;
+    public static final int EVENT_ENTITY_RESURRECT = 524;
+    public static final int EVENT_SHEEP_DYE_WOOL = 525;
+    public static final int EVENT_ENTITY_DROP_ITEM = 526;
+    public static final int EVENT_ENTITY_ATTRIBUTE_CHANGE = 527;
+    public static final int EVENT_ENTITY_PORTAL_ENTER = 576;
+    public static final int EVENT_ENTITY_PORTAL_READY = 577;
+    public static final int EVENT_ENTITY_PORTAL_EXIT = 578;
+    public static final int EVENT_EQUIPMENT_CHANGE = 579;
+    public static final int EVENT_ENTITY_REGAIN_HEALTH = 528;
+    public static final int EVENT_ENTITY_COMBUST = 529;
+    public static final int EVENT_ENTITY_SHOOT_BOW = 530;
+    public static final int EVENT_ENTITY_CHANGE_BLOCK = 531;
+    public static final int EVENT_ENTITY_EXHAUSTION = 532;
+    public static final int EVENT_ITEM_DAMAGE = 533;
+    public static final int EVENT_ITEM_BREAK = 534;
+    public static final int EVENT_PLAYER_ITEM_MEND = 535;
+    public static final int EVENT_PLAYER_LEVEL_CHANGE = 536;
+    public static final int EVENT_ENTITY_TOGGLE = 537;
+    public static final int EVENT_ITEM_DESPAWN = 538;
+    public static final int EVENT_ENTITY_MERGE = 539;
+    public static final int EVENT_PRE_CREATURE_SPAWN = 540;
+    public static final int EVENT_ENTITY_POTION_EFFECT = 541;
+    public static final int EVENT_GAMEPLAY_ACTION = 542;
+    public static final int EVENT_ENTITY_AIR_CHANGE = 543;
+    public static final int EVENT_ENTITY_WORLD_CHANGE = 544;
+    public static final int EVENT_CLIENT_TICK_END = 545;
+    public static final int EVENT_ENTITY_MOVE = 546;
+    public static final int EVENT_PLAYER_CHUNK_SEND = 547;
+    public static final int EVENT_ENTITY_COLLIDE = 548;
+    public static final int EVENT_ENTITY_EFFECT_TICK = 549;
+    public static final int EVENT_ENTITY_JUMP = 550;
+    public static final int EVENT_ENTITY_PATHFIND = 551;
+    public static final int EVENT_ENDERMAN_ATTACK_PLAYER = 552;
+    public static final int EVENT_ENTITY_INSIDE_BLOCK = 553;
+    public static final int EVENT_SLIME_PATHFIND = 554;
+    public static final int EVENT_PLAYER_NATURAL_SPAWN = 555;
+    public static final int EVENT_ENTITY_DYING = 556;
+    public static final int EVENT_ENTITY_LOAD_CROSSBOW = 557;
+    public static final int EVENT_EXPLOSION_BLOCKS = 558;
+    public static final int EVENT_PROJECTILE_LAUNCH = 769;
+    public static final int EVENT_PROJECTILE_HIT = 770;
+    public static final int EVENT_POTION_SPLASH = 771;
+    public static final int EVENT_AREA_EFFECT_CLOUD_APPLY = 772;
+    public static final int EVENT_POTION_WATER_SPLASH = 773;
+    public static final int EVENT_VEHICLE_ENTER = 1025;
+    public static final int EVENT_VEHICLE_EXIT = 1026;
+    public static final int EVENT_VEHICLE_CREATE = 1027;
+    public static final int EVENT_VEHICLE_DAMAGE = 1028;
+    public static final int EVENT_VEHICLE_DESTROY = 1029;
+    public static final int EVENT_VEHICLE_MOVE = 1030;
+    public static final int EVENT_VEHICLE_UPDATE = 1031;
+    public static final int EVENT_VEHICLE_BLOCK_COLLISION = 1032;
+    public static final int EVENT_VEHICLE_ENTITY_COLLISION = 1033;
+    public static final int EVENT_BLOCK_BREAK = 1281;
+    public static final int EVENT_BLOCK_PLACE = 1282;
+    public static final int EVENT_BLOCK_DROP = 1283;
+    public static final int EVENT_BLOCK_GROW = 1284;
+    public static final int EVENT_BLOCK_FORM = 1285;
+    public static final int EVENT_BLOCK_SPREAD = 1286;
+    public static final int EVENT_BLOCK_FADE = 1287;
+    public static final int EVENT_LEAVES_DECAY = 1288;
+    public static final int EVENT_BLOCK_FLUID_FLOW = 1289;
+    public static final int EVENT_BLOCK_BURN = 1290;
+    public static final int EVENT_BLOCK_IGNITE = 1291;
+    public static final int EVENT_BLOCK_FERTILIZE = 1292;
+    public static final int EVENT_STRUCTURE_GROW = 1293;
+    public static final int EVENT_BLOCK_PISTON = 1294;
+    public static final int EVENT_SIGN_CHANGE = 1295;
+    public static final int EVENT_BLOCK_DISPENSE = 1296;
+    public static final int EVENT_BLOCK_RECEIVE_GAME_EVENT = 1297;
+    public static final int EVENT_NOTE_PLAY = 1298;
+    public static final int EVENT_BELL_RING = 1299;
+    public static final int EVENT_BELL_RESONATE = 1300;
+    public static final int EVENT_TNT_PRIME = 1301;
+    public static final int EVENT_SPONGE_ABSORB = 1302;
+    public static final int EVENT_MOISTURE_CHANGE = 1303;
+    public static final int EVENT_CAULDRON_LEVEL_CHANGE = 1304;
+    public static final int EVENT_FLUID_LEVEL_CHANGE = 1305;
+    public static final int EVENT_BLOCK_PHYSICS = 1306;
+    public static final int EVENT_BLOCK_DAMAGE = 1307;
+    public static final int EVENT_BLOCK_DAMAGE_ABORT = 1308;
+    public static final int EVENT_BLOCK_CAN_BUILD = 1309;
+    public static final int EVENT_BLOCK_DISPENSE_ARMOR = 1310;
+    public static final int EVENT_BLOCK_SHEAR_ENTITY = 1311;
+    public static final int EVENT_BLOCK_DISPENSE_LOOT = 1312;
+    public static final int EVENT_BLOCK_REDSTONE = 1313;
+    public static final int EVENT_ENTITY_BLOCK_FORM = 1314;
+    public static final int EVENT_SCULK_BLOOM = 1315;
+    public static final int EVENT_VAULT_DISPLAY_ITEM = 1316;
+    public static final int EVENT_VAULT_CHANGE_STATE = 1317;
+    public static final int EVENT_BEACON_ACTIVATE = 1318;
+    public static final int EVENT_BEACON_DEACTIVATE = 1319;
+    public static final int EVENT_BEACON_APPLY_EFFECT = 1320;
+    public static final int EVENT_BLOCK_BREAK_BLOCK = 1321;
+    public static final int EVENT_BLOCK_BREAK_PROGRESS = 1322;
+    public static final int EVENT_BLOCK_FAILED_DISPENSE = 1323;
+    public static final int EVENT_BLOCK_PRE_DISPENSE = 1324;
+    public static final int EVENT_DRAGON_EGG_FORM = 1325;
+    public static final int EVENT_PLAYER_SHEAR_BLOCK = 1326;
+    public static final int EVENT_TARGET_HIT = 1327;
+    public static final int EVENT_BLOCK_DESTROY = 1328;
+    public static final int EVENT_COMPOST_ITEM = 1329;
+    public static final int EVENT_BLOCK_PHYSICS_BATCH = 1330;
+    public static final int EVENT_GROWTH_BLOCKS = 1331;
+    public static final int EVENT_INVENTORY_OPEN = 1537;
+    public static final int EVENT_INVENTORY_CLICK = 1538;
+    public static final int EVENT_INVENTORY_DRAG = 1539;
+    public static final int EVENT_INVENTORY_CLOSE = 1540;
+    public static final int EVENT_CRAFT_PREPARE = 1541;
+    public static final int EVENT_CRAFT_ITEM = 1542;
+    public static final int EVENT_ANVIL_PREPARE = 1543;
+    public static final int EVENT_FURNACE_SMELT = 1544;
+    public static final int EVENT_FURNACE_BURN = 1545;
+    public static final int EVENT_FURNACE_EXTRACT = 1546;
+    public static final int EVENT_INVENTORY_MOVE_ITEM = 1547;
+    public static final int EVENT_ENCHANT_ITEM = 1548;
+    public static final int EVENT_BREW = 1549;
+    public static final int EVENT_PREPARE_RESULT = 1550;
+    public static final int EVENT_ENCHANT_PREPARE = 1551;
+    public static final int EVENT_FURNACE_START_SMELT = 1552;
+    public static final int EVENT_CAMPFIRE_START = 1553;
+    public static final int EVENT_BREWING_START = 1554;
+    public static final int EVENT_CAMPFIRE_COOK = 1555;
+    public static final int EVENT_BREWING_FUEL = 1556;
+    public static final int EVENT_INVENTORY_PICKUP_ITEM = 1557;
+    public static final int EVENT_HOPPER_SEARCH = 1558;
+    public static final int EVENT_CRAFTER_CRAFT = 1559;
+    public static final int EVENT_INVENTORY_CREATIVE = 1560;
+    public static final int EVENT_TRADE_SELECT = 1561;
+    public static final int EVENT_PLAYER_TRADE = 1562;
+    public static final int EVENT_VILLAGER_ACQUIRE_TRADE = 1563;
+    public static final int EVENT_VILLAGER_REPLENISH_TRADE = 1564;
+    public static final int EVENT_INVENTORY_SLOT_CHANGE = 1565;
+    public static final int EVENT_ARMOR_CHANGE = 1566;
+    public static final int EVENT_RECIPE_DISCOVER = 1568;
+    public static final int EVENT_MENU_SELECT = 1569;
+    public static final int EVENT_BEACON_EFFECT = 1570;
+    public static final int EVENT_BUNDLE_SELECT = 1571;
+    public static final int EVENT_ANVIL_DAMAGE = 1572;
+    public static final int EVENT_LECTERN_TAKE = 1573;
+    public static final int EVENT_LECTERN_INSERT = 1574;
+    public static final int EVENT_LECTERN_PAGE = 1575;
+    public static final int EVENT_TRADE_RESULT_UPDATE = 1576;
+    public static final int EVENT_MENU_LOCK = 1577;
+    public static final int EVENT_ITEM_CRAFTED = 1578;
+    public static final int EVENT_BLOCK_EXP = 1579;
+    public static final int EVENT_CHUNK_LOAD = 1793;
+    public static final int EVENT_CHUNK_UNLOAD = 1794;
+    public static final int EVENT_WORLD_SAVE = 1795;
+    public static final int EVENT_WEATHER_CHANGE = 1796;
+    public static final int EVENT_TIME_SKIP = 1797;
+    public static final int EVENT_PORTAL_CREATE = 1798;
+    public static final int EVENT_WORLD_LOAD = 1799;
+    public static final int EVENT_WORLD_UNLOAD = 1800;
+    public static final int EVENT_WORLD_OVERLOAD = 1801;
+    public static final int EVENT_GENERIC_GAME_EVENT = 1802;
+    public static final int EVENT_LOOT_GENERATE = 1803;
+    public static final int EVENT_SPAWN_CHANGE = 1804;
+    public static final int EVENT_DIFFICULTY_CHANGE = 1805;
+    public static final int EVENT_GAME_RULE_CHANGE = 1806;
+    public static final int EVENT_BORDER_SIZE_CHANGE = 1807;
+    public static final int EVENT_BORDER_SIZE_FINISH = 1808;
+    public static final int EVENT_BORDER_CENTER_CHANGE = 1809;
+    public static final int EVENT_LIGHTNING_STRIKE = 1810;
+    public static final int EVENT_WORLD_PREGEN_START = 1811;
+    public static final int EVENT_WORLD_PREGEN_FINISH = 1812;
+    public static final int EVENT_CHUNKS_SAVED = 1813;
+    public static final int EVENT_STRUCTURE_GENERATE = 1814;
+    public static final int EVENT_STRUCTURES_LOCATE = 1815;
+    public static final int EVENT_WORLD_INIT = 1818;
+    public static final int EVENT_RAID_TRIGGER = 2049;
+    public static final int EVENT_RAID_SPAWN_WAVE = 2050;
+    public static final int EVENT_RAID_FINISH = 2051;
+    public static final int EVENT_RAID_STOP = 2052;
+    public static final int EVENT_BEDROCK_FORM_RESPONSE = 2305;
+    public static final int EVENT_SERVER_MAINTENANCE = 2561;
+    public static final int EVENT_SERVER_RESTART_SCHEDULE = 2562;
+    public static final int EVENT_SERVER_RESTART_CANCEL = 2563;
+    public static final int EVENT_SERVER_BACKUP_START = 2564;
+    public static final int EVENT_SERVER_BACKUP_FINISH = 2565;
+    public static final int EVENT_TAB_COMPLETE = 312;
+    public static final int EVENT_PLAYER_EDIT_BOOK = 313;
+    public static final int EVENT_PLAYER_HARVEST_BLOCK = 314;
+    public static final int EVENT_PLAYER_ITEM_FRAME_CHANGE = 315;
+    public static final int EVENT_COOKIE_RESPONSE = 316;
+    public static final int EVENT_PERMISSIONS_CHANGED = 317;
+    public static final int EVENT_PLAYER_PICK_BLOCK = 318;
+    public static final int EVENT_PLAYER_PICK_ENTITY = 319;
+    public static final int EVENT_PLAYER_PICKUP_ATTEMPT = 328;
+    public static final int EVENT_ENTITIES_LOAD = 1816;
+    public static final int EVENT_ENTITIES_UNLOAD = 1817;
+    public static final int EVENT_SERVER_LIST_PING = 2566;
+    public static final int EVENT_TICK_START = 2567;
+    public static final int EVENT_TICK_END = 2568;
+    public static final int EVENT_PLUGIN_ENABLE = 2569;
+    public static final int EVENT_PLUGIN_DISABLE = 2570;
+    public static final int EVENT_RESOURCES_RELOADED = 2571;
+    public static final int EVENT_PLUGIN_API_ADDED = 2572;
+    public static final int EVENT_PLUGIN_API_REMOVED = 2573;
+    public static final int EVENT_HANDLERS_CHANGED = 2574;
+    public static final int EVENT_FIRST_CUSTOM = 65536;
 
-    /** Constants subscribe_flag. */
-    public static final class subscribe_flag {
-        private subscribe_flag() {}
-        public static final int IGNORE_CANCELLED = 1;
-        public static final int NESTED = 2;
-        public static final int CONCURRENT = 4;
-        public static final int BATCH = 8;
-    }
+    // Constants subscribe_flag.
+    public static final int SUBSCRIBE_FLAG_IGNORE_CANCELLED = 1;
+    public static final int SUBSCRIBE_FLAG_NESTED = 2;
+    public static final int SUBSCRIBE_FLAG_CONCURRENT = 4;
+    public static final int SUBSCRIBE_FLAG_BATCH = 8;
+    public static final int SUBSCRIBE_FLAG_BATCH_ONCE = 16;
+    public static final int SUBSCRIBE_FLAG_SOLE = 32;
+    public static final int SUBSCRIBE_FLAG_NOT_SOLE = 64;
+    public static final int SUBSCRIBE_FLAG_BATCH_STOPS = 128;
+    public static final int SUBSCRIBE_FLAG_GENUINE = 256;
+    public static final int SUBSCRIBE_FLAG_RESTED = 512;
+    public static final int SUBSCRIBE_FLAG_BATCH_OWN = 1024;
 
-    /** Constants item_frame_action. */
-    public static final class item_frame_action {
-        private item_frame_action() {}
-        public static final int PLACE = 0;
-        public static final int REMOVE = 1;
-        public static final int ROTATE = 2;
-    }
+    // Constants item_frame_action.
+    public static final int ITEM_FRAME_ACTION_PLACE = 0;
+    public static final int ITEM_FRAME_ACTION_REMOVE = 1;
+    public static final int ITEM_FRAME_ACTION_ROTATE = 2;
 
-    /** Constants permission_change. */
-    public static final class permission_change {
-        private permission_change() {}
-        public static final int GRANTED = 0;
-        public static final int REVOKED = 1;
-        public static final int EXPIRED = 2;
-    }
+    // Constants permission_change.
+    public static final int PERMISSION_CHANGE_GRANTED = 0;
+    public static final int PERMISSION_CHANGE_REVOKED = 1;
+    public static final int PERMISSION_CHANGE_EXPIRED = 2;
+    public static final int PERMISSION_CHANGE_ANNOUNCED = 3;
 
-    /** Constants bucket_action. */
-    public static final class bucket_action {
-        private bucket_action() {}
-        public static final int EMPTY = 0;
-        public static final int FILL = 1;
-    }
+    // Constants bucket_action.
+    public static final int BUCKET_ACTION_EMPTY = 0;
+    public static final int BUCKET_ACTION_FILL = 1;
 
-    /** Constants login_reason. */
-    public static final class login_reason {
-        private login_reason() {}
-        public static final int ALLOWED = 0;
-        public static final int BANNED = 1;
-        public static final int NOT_WHITELISTED = 2;
-        public static final int FULL = 3;
-        public static final int PLUGIN = 4;
-        public static final int MAINTENANCE = 5;
-    }
+    // Constants login_reason.
+    public static final int LOGIN_REASON_ALLOWED = 0;
+    public static final int LOGIN_REASON_BANNED = 1;
+    public static final int LOGIN_REASON_NOT_WHITELISTED = 2;
+    public static final int LOGIN_REASON_FULL = 3;
+    public static final int LOGIN_REASON_PLUGIN = 4;
+    public static final int LOGIN_REASON_MAINTENANCE = 5;
 
-    /** Constants interact. */
-    public static final class interact {
-        private interact() {}
-        public static final int USE_ON_BLOCK = 0;
-        public static final int USE_ITEM = 1;
-        public static final int LEFT_CLICK_BLOCK = 2;
-        public static final int LEFT_CLICK_AIR = 3;
-        public static final int PHYSICAL = 4;
-    }
+    // Constants interact.
+    public static final int INTERACT_USE_ON_BLOCK = 0;
+    public static final int INTERACT_USE_ITEM = 1;
+    public static final int INTERACT_LEFT_CLICK_BLOCK = 2;
+    public static final int INTERACT_LEFT_CLICK_AIR = 3;
+    public static final int INTERACT_PHYSICAL = 4;
 
-    /** Constants teleport_cause. */
-    public static final class teleport_cause {
-        private teleport_cause() {}
-        public static final int UNKNOWN = 0;
-        public static final int COMMAND = 1;
-        public static final int PLUGIN = 2;
-        public static final int ENDER_PEARL = 3;
-        public static final int CONSUMABLE = 4;
-        public static final int SPECTATE = 5;
-        public static final int END_GATEWAY = 6;
-        public static final int DISMOUNT = 7;
-    }
+    // Constants click_part.
+    public static final int CLICK_PART_BLOCK = 1;
+    public static final int CLICK_PART_ITEM = 2;
+    public static final int CLICK_PART_PASS = 4;
 
-    /** Constants resource_pack_status. */
-    public static final class resource_pack_status {
-        private resource_pack_status() {}
-        public static final int SUCCESSFULLY_LOADED = 0;
-        public static final int DECLINED = 1;
-        public static final int FAILED_DOWNLOAD = 2;
-        public static final int ACCEPTED = 3;
-        public static final int DOWNLOADED = 4;
-        public static final int INVALID_URL = 5;
-        public static final int FAILED_RELOAD = 6;
-        public static final int DISCARDED = 7;
-    }
+    // Constants teleport_cause.
+    public static final int TELEPORT_CAUSE_UNKNOWN = 0;
+    public static final int TELEPORT_CAUSE_COMMAND = 1;
+    public static final int TELEPORT_CAUSE_PLUGIN = 2;
+    public static final int TELEPORT_CAUSE_ENDER_PEARL = 3;
+    public static final int TELEPORT_CAUSE_CONSUMABLE = 4;
+    public static final int TELEPORT_CAUSE_SPECTATE = 5;
+    public static final int TELEPORT_CAUSE_END_GATEWAY = 6;
+    public static final int TELEPORT_CAUSE_DISMOUNT = 7;
+    public static final int TELEPORT_CAUSE_NETHER_PORTAL = 8;
+    public static final int TELEPORT_CAUSE_END_PORTAL = 9;
 
-    /** Constants fish_state. */
-    public static final class fish_state {
-        private fish_state() {}
-        public static final int FISHING = 0;
-        public static final int CAUGHT_ENTITY = 1;
-        public static final int CAUGHT_FISH = 2;
-        public static final int IN_GROUND = 3;
-        public static final int REEL_IN = 4;
-    }
+    // Constants respawn_reason.
+    public static final int RESPAWN_REASON_DEATH = 0;
+    public static final int RESPAWN_REASON_END_PORTAL = 1;
+    public static final int RESPAWN_REASON_PLUGIN = 2;
 
-    /** Constants chat_format. */
-    public static final class chat_format {
-        private chat_format() {}
-        public static final int CHAT_LINE = 2;
-    }
+    // Constants resource_pack_status.
+    public static final int RESOURCE_PACK_STATUS_SUCCESSFULLY_LOADED = 0;
+    public static final int RESOURCE_PACK_STATUS_DECLINED = 1;
+    public static final int RESOURCE_PACK_STATUS_FAILED_DOWNLOAD = 2;
+    public static final int RESOURCE_PACK_STATUS_ACCEPTED = 3;
+    public static final int RESOURCE_PACK_STATUS_DOWNLOADED = 4;
+    public static final int RESOURCE_PACK_STATUS_INVALID_URL = 5;
+    public static final int RESOURCE_PACK_STATUS_FAILED_RELOAD = 6;
+    public static final int RESOURCE_PACK_STATUS_DISCARDED = 7;
 
-    /** Constants spawn_reason. */
-    public static final class spawn_reason {
-        private spawn_reason() {}
-        public static final int DEFAULT = 0;
-        public static final int NATURAL = 1;
-        public static final int CHUNK_GENERATION = 2;
-        public static final int SPAWNER = 3;
-        public static final int STRUCTURE = 4;
-        public static final int BREEDING = 5;
-        public static final int MOB_SUMMONED = 6;
-        public static final int JOCKEY = 7;
-        public static final int EVENT = 8;
-        public static final int CONVERSION = 9;
-        public static final int REINFORCEMENT = 10;
-        public static final int TRIGGERED = 11;
-        public static final int BUCKET = 12;
-        public static final int SPAWN_ITEM_USE = 13;
-        public static final int COMMAND = 14;
-        public static final int DISPENSER = 15;
-        public static final int PATROL = 16;
-        public static final int TRIAL_SPAWNER = 17;
-        public static final int DIMENSION_TRAVEL = 18;
-        public static final int PLUGIN = 19;
-    }
+    // Constants fish_state.
+    public static final int FISH_STATE_FISHING = 0;
+    public static final int FISH_STATE_CAUGHT_ENTITY = 1;
+    public static final int FISH_STATE_CAUGHT_FISH = 2;
+    public static final int FISH_STATE_IN_GROUND = 3;
+    public static final int FISH_STATE_REEL_IN = 4;
 
-    /** Constants target_reason. */
-    public static final class target_reason {
-        private target_reason() {}
-        public static final int UNKNOWN = 0;
-        public static final int CLOSEST_PLAYER = 1;
-        public static final int CLOSEST_ENTITY = 2;
-        public static final int RETALIATE = 3;
-        public static final int OWNER = 4;
-        public static final int DEFEND_VILLAGE = 5;
-        public static final int FORGET = 6;
-        public static final int ANGER = 7;
-        public static final int PLUGIN = 8;
-    }
+    // Constants chat_format.
+    public static final int CHAT_FORMAT_CHAT_LINE = 2;
 
-    /** Constants portal_kind. */
-    public static final class portal_kind {
-        private portal_kind() {}
-        public static final int NETHER = 0;
-        public static final int END = 1;
-        public static final int END_GATEWAY = 2;
-    }
+    // Constants level_fate.
+    public static final int LEVEL_FATE_WITH_INVENTORY = 0;
+    public static final int LEVEL_FATE_KEEP = 1;
+    public static final int LEVEL_FATE_RESET = 2;
 
-    /** Constants transform_reason. */
-    public static final class transform_reason {
-        private transform_reason() {}
-        public static final int UNKNOWN = 0;
-        public static final int CURED = 1;
-        public static final int INFECTION = 2;
-        public static final int DROWNED = 3;
-        public static final int FROZEN = 4;
-        public static final int LIGHTNING = 5;
-        public static final int PIGLIN_ZOMBIFIED = 6;
-        public static final int SHEARED = 7;
-        public static final int SPLIT = 8;
-        public static final int METAMORPHOSIS = 9;
-    }
+    // Constants pickup_animation.
+    public static final int PICKUP_ANIMATION_WITH_PICKUP = 0;
+    public static final int PICKUP_ANIMATION_ALWAYS = 1;
+    public static final int PICKUP_ANIMATION_NEVER = 2;
 
-    /** Constants attribute_change. */
-    public static final class attribute_change {
-        private attribute_change() {}
-        public static final int BASE = 0;
-        public static final int MODIFIER_ADD = 1;
-        public static final int MODIFIER_REMOVE = 2;
-    }
+    // Constants potion_water.
+    public static final int POTION_WATER_EXTINGUISH = 1;
+    public static final int POTION_WATER_REHYDRATE = 2;
 
-    /** Constants regain_reason. */
-    public static final class regain_reason {
-        private regain_reason() {}
-        public static final int REGEN = 0;
-        public static final int SATIATED = 1;
-        public static final int EATING = 2;
-        public static final int ENDER_CRYSTAL = 3;
-        public static final int MAGIC = 4;
-        public static final int MAGIC_REGEN = 5;
-        public static final int WITHER_SPAWN = 6;
-        public static final int WITHER = 7;
-        public static final int CUSTOM = 8;
-    }
+    // Constants spawn_reason.
+    public static final int SPAWN_REASON_DEFAULT = 0;
+    public static final int SPAWN_REASON_NATURAL = 1;
+    public static final int SPAWN_REASON_CHUNK_GENERATION = 2;
+    public static final int SPAWN_REASON_SPAWNER = 3;
+    public static final int SPAWN_REASON_STRUCTURE = 4;
+    public static final int SPAWN_REASON_BREEDING = 5;
+    public static final int SPAWN_REASON_MOB_SUMMONED = 6;
+    public static final int SPAWN_REASON_JOCKEY = 7;
+    public static final int SPAWN_REASON_EVENT = 8;
+    public static final int SPAWN_REASON_CONVERSION = 9;
+    public static final int SPAWN_REASON_REINFORCEMENT = 10;
+    public static final int SPAWN_REASON_TRIGGERED = 11;
+    public static final int SPAWN_REASON_BUCKET = 12;
+    public static final int SPAWN_REASON_SPAWN_ITEM_USE = 13;
+    public static final int SPAWN_REASON_COMMAND = 14;
+    public static final int SPAWN_REASON_DISPENSER = 15;
+    public static final int SPAWN_REASON_PATROL = 16;
+    public static final int SPAWN_REASON_TRIAL_SPAWNER = 17;
+    public static final int SPAWN_REASON_DIMENSION_TRAVEL = 18;
+    public static final int SPAWN_REASON_PLUGIN = 19;
 
-    /** Constants combust_cause. */
-    public static final class combust_cause {
-        private combust_cause() {}
-        public static final int OTHER = 0;
-        public static final int ENTITY = 1;
-        public static final int BLOCK = 2;
-    }
+    // Constants target_reason.
+    public static final int TARGET_REASON_UNKNOWN = 0;
+    public static final int TARGET_REASON_CLOSEST_PLAYER = 1;
+    public static final int TARGET_REASON_CLOSEST_ENTITY = 2;
+    public static final int TARGET_REASON_RETALIATE = 3;
+    public static final int TARGET_REASON_OWNER = 4;
+    public static final int TARGET_REASON_DEFEND_VILLAGE = 5;
+    public static final int TARGET_REASON_FORGET = 6;
+    public static final int TARGET_REASON_ANGER = 7;
+    public static final int TARGET_REASON_PLUGIN = 8;
 
-    /** Constants exhaustion_reason. */
-    public static final class exhaustion_reason {
-        private exhaustion_reason() {}
-        public static final int UNKNOWN = 0;
-        public static final int BLOCK_MINED = 1;
-        public static final int HUNGER_EFFECT = 2;
-        public static final int DAMAGED = 3;
-        public static final int ATTACK = 4;
-        public static final int JUMP_SPRINT = 5;
-        public static final int JUMP = 6;
-        public static final int SWIM = 7;
-        public static final int WALK_UNDERWATER = 8;
-        public static final int WALK_ON_WATER = 9;
-        public static final int CROUCH = 10;
-        public static final int WALK = 11;
-        public static final int REGEN = 12;
-        public static final int SPRINT = 13;
-    }
+    // Constants portal_kind.
+    public static final int PORTAL_KIND_NETHER = 0;
+    public static final int PORTAL_KIND_END = 1;
+    public static final int PORTAL_KIND_END_GATEWAY = 2;
 
-    /** Constants toggle_kind. */
-    public static final class toggle_kind {
-        private toggle_kind() {}
-        public static final int GLIDE = 0;
-        public static final int SWIM = 1;
-        public static final int SIT = 2;
-    }
+    // Constants transform_reason.
+    public static final int TRANSFORM_REASON_UNKNOWN = 0;
+    public static final int TRANSFORM_REASON_CURED = 1;
+    public static final int TRANSFORM_REASON_INFECTION = 2;
+    public static final int TRANSFORM_REASON_DROWNED = 3;
+    public static final int TRANSFORM_REASON_FROZEN = 4;
+    public static final int TRANSFORM_REASON_LIGHTNING = 5;
+    public static final int TRANSFORM_REASON_PIGLIN_ZOMBIFIED = 6;
+    public static final int TRANSFORM_REASON_SHEARED = 7;
+    public static final int TRANSFORM_REASON_SPLIT = 8;
+    public static final int TRANSFORM_REASON_METAMORPHOSIS = 9;
 
-    /** Constants effect_action. */
-    public static final class effect_action {
-        private effect_action() {}
-        public static final int ADDED = 0;
-        public static final int CHANGED = 1;
-        public static final int CLEARED = 2;
-        public static final int REMOVED = 3;
-    }
+    // Constants attribute_change.
+    public static final int ATTRIBUTE_CHANGE_BASE = 0;
+    public static final int ATTRIBUTE_CHANGE_MODIFIER_ADD = 1;
+    public static final int ATTRIBUTE_CHANGE_MODIFIER_REMOVE = 2;
 
-    /** Constants effect_cause. */
-    public static final class effect_cause {
-        private effect_cause() {}
-        public static final int UNKNOWN = 0;
-        public static final int AREA_EFFECT_CLOUD = 1;
-        public static final int ARROW = 2;
-        public static final int ATTACK = 3;
-        public static final int AXOLOTL = 4;
-        public static final int BEACON = 5;
-        public static final int COMMAND = 6;
-        public static final int CONDUIT = 7;
-        public static final int CONVERSION = 8;
-        public static final int DEATH = 9;
-        public static final int DOLPHIN = 10;
-        public static final int EXPIRATION = 11;
-        public static final int FOOD = 12;
-        public static final int ILLUSION = 13;
-        public static final int MILK = 14;
-        public static final int POTION_DRINK = 15;
-        public static final int POTION_SPLASH = 16;
-        public static final int SPIDER_SPAWN = 17;
-        public static final int TOTEM = 18;
-        public static final int TURTLE_HELMET = 19;
-        public static final int VILLAGER_TRADE = 20;
-        public static final int WARDEN = 21;
-        public static final int WITHER_ROSE = 22;
-        public static final int NAUTILUS = 23;
-        public static final int PATROL_CAPTAIN = 24;
-        public static final int PLUGIN = 25;
-    }
+    // Constants regain_reason.
+    public static final int REGAIN_REASON_REGEN = 0;
+    public static final int REGAIN_REASON_SATIATED = 1;
+    public static final int REGAIN_REASON_EATING = 2;
+    public static final int REGAIN_REASON_ENDER_CRYSTAL = 3;
+    public static final int REGAIN_REASON_MAGIC = 4;
+    public static final int REGAIN_REASON_MAGIC_REGEN = 5;
+    public static final int REGAIN_REASON_WITHER_SPAWN = 6;
+    public static final int REGAIN_REASON_WITHER = 7;
+    public static final int REGAIN_REASON_CUSTOM = 8;
 
-    /** Constants gameplay_action. */
-    public static final class gameplay_action {
-        private gameplay_action() {}
-        public static final int EXPLOSION_PRIME = 0;
-        public static final int ENTITY_TELEPORT = 1;
-        public static final int CREEPER_POWER = 2;
-        public static final int SLIME_SPLIT = 3;
-        public static final int ENTER_LOVE_MODE = 4;
-        public static final int SHEAR_ENTITY = 5;
-        public static final int LEASH_ENTITY = 6;
-        public static final int UNLEASH_ENTITY = 7;
-        public static final int EXP_BOTTLE = 8;
-        public static final int FIREWORK_EXPLODE = 9;
-        public static final int PICKUP_EXPERIENCE = 10;
-        public static final int ARMOR_CHANGE = 11;
-        public static final int ITEM_COOLDOWN = 12;
-        public static final int KNOCKBACK = 13;
-        public static final int AIR_CHANGE = 14;
-        public static final int ELYTRA_BOOST = 15;
-        public static final int RIPTIDE = 16;
-        public static final int BREAK_DOOR = 17;
-        public static final int SHEEP_REGROW_WOOL = 18;
-        public static final int BAT_TOGGLE_SLEEP = 19;
-        public static final int ADD_TO_WORLD = 20;
-        public static final int REMOVE_FROM_WORLD = 21;
-        public static final int DRAGON_PHASE = 22;
-        public static final int NAME_ENTITY = 23;
-        public static final int STOP_USING_ITEM = 24;
-        public static final int ENDERMAN_ESCAPE = 25;
-        public static final int CREEPER_IGNITE = 26;
-        public static final int EGG_HATCH = 27;
-        public static final int PLAYER_JUMP = 28;
-        public static final int HANGING_PLACE = 29;
-        public static final int HANGING_BREAK = 30;
-        public static final int ENTITY_PLACE = 31;
-        public static final int ARMOR_STAND_MANIPULATE = 32;
-        public static final int BUCKET_ENTITY = 33;
-        public static final int OPEN_SIGN = 34;
-        public static final int LINGERING_SPLASH = 35;
-        public static final int ATTACK_COOLDOWN_RESET = 36;
-        public static final int ENTITY_LAND = 37;
-        public static final int POSE_CHANGE = 38;
-        public static final int CLIENT_TICK_END = 39;
-        public static final int ENTITY_MOVE = 40;
-        public static final int PLAYER_CHUNK_LOAD = 41;
-        public static final int PLAYER_CHUNK_UNLOAD = 42;
-        public static final int ENTITY_COLLIDE = 43;
-        public static final int EFFECT_TICK = 44;
-        public static final int ENTITY_JUMP = 45;
-        public static final int ENTITY_PATHFIND = 46;
-        public static final int PLAYER_VELOCITY = 47;
-        public static final int FAIL_MOVE = 48;
-        public static final int ENDERMAN_ATTACK_PLAYER = 49;
-        public static final int SPIN_ATTACK = 50;
-        public static final int INSIDE_BLOCK = 51;
-        public static final int SLIME_SWIM = 52;
-        public static final int SLIME_TARGET = 53;
-        public static final int SLIME_WANDER = 54;
-        public static final int SLIME_CHANGE_DIRECTION = 55;
-        public static final int PLAYER_NATURAL_SPAWN = 56;
-        public static final int ENTITY_INTERACT = 57;
-    }
+    // Constants combust_cause.
+    public static final int COMBUST_CAUSE_OTHER = 0;
+    public static final int COMBUST_CAUSE_ENTITY = 1;
+    public static final int COMBUST_CAUSE_BLOCK = 2;
 
-    /** Constants hanging_cause. */
-    public static final class hanging_cause {
-        private hanging_cause() {}
-        public static final int DEFAULT = 0;
-        public static final int ENTITY = 1;
-        public static final int EXPLOSION = 2;
-        public static final int OBSTRUCTION = 3;
-        public static final int PHYSICS = 4;
-    }
+    // Constants explosion_effect.
+    public static final int EXPLOSION_EFFECT_DESTROY = 0;
+    public static final int EXPLOSION_EFFECT_DESTROY_WITH_DECAY = 1;
+    public static final int EXPLOSION_EFFECT_TRIGGER = 2;
 
-    /** Constants power_cause. */
-    public static final class power_cause {
-        private power_cause() {}
-        public static final int LIGHTNING = 0;
-        public static final int SET_ON = 1;
-        public static final int SET_OFF = 2;
-    }
+    // Constants exhaustion_reason.
+    public static final int EXHAUSTION_REASON_UNKNOWN = 0;
+    public static final int EXHAUSTION_REASON_BLOCK_MINED = 1;
+    public static final int EXHAUSTION_REASON_HUNGER_EFFECT = 2;
+    public static final int EXHAUSTION_REASON_DAMAGED = 3;
+    public static final int EXHAUSTION_REASON_ATTACK = 4;
+    public static final int EXHAUSTION_REASON_JUMP_SPRINT = 5;
+    public static final int EXHAUSTION_REASON_JUMP = 6;
+    public static final int EXHAUSTION_REASON_SWIM = 7;
+    public static final int EXHAUSTION_REASON_WALK_UNDERWATER = 8;
+    public static final int EXHAUSTION_REASON_WALK_ON_WATER = 9;
+    public static final int EXHAUSTION_REASON_CROUCH = 10;
+    public static final int EXHAUSTION_REASON_WALK = 11;
+    public static final int EXHAUSTION_REASON_REGEN = 12;
+    public static final int EXHAUSTION_REASON_SPRINT = 13;
 
-    /** Constants unleash_reason. */
-    public static final class unleash_reason {
-        private unleash_reason() {}
-        public static final int HOLDER_GONE = 0;
-        public static final int PLAYER_UNLEASH = 1;
-        public static final int DISTANCE = 2;
-        public static final int LEASHED_GONE = 3;
-        public static final int UNKNOWN = 4;
-    }
+    // Constants toggle_kind.
+    public static final int TOGGLE_KIND_GLIDE = 0;
+    public static final int TOGGLE_KIND_SWIM = 1;
+    public static final int TOGGLE_KIND_SIT = 2;
 
-    /** Constants knockback_cause. */
-    public static final class knockback_cause {
-        private knockback_cause() {}
-        public static final int DAMAGE = 0;
-        public static final int ENTITY_ATTACK = 1;
-        public static final int EXPLOSION = 2;
-        public static final int SHIELD_BLOCK = 3;
-        public static final int SWEEP_ATTACK = 4;
-        public static final int PUSH = 5;
-        public static final int UNKNOWN = 6;
-    }
+    // Constants effect_action.
+    public static final int EFFECT_ACTION_ADDED = 0;
+    public static final int EFFECT_ACTION_CHANGED = 1;
+    public static final int EFFECT_ACTION_CLEARED = 2;
+    public static final int EFFECT_ACTION_REMOVED = 3;
 
-    /** Constants remove_cause. */
-    public static final class remove_cause {
-        private remove_cause() {}
-        public static final int DEATH = 0;
-        public static final int DESPAWN = 1;
-        public static final int DROP = 2;
-        public static final int ENTER_BLOCK = 3;
-        public static final int EXPLODE = 4;
-        public static final int HIT = 5;
-        public static final int MERGE = 6;
-        public static final int OUT_OF_WORLD = 7;
-        public static final int PICKUP = 8;
-        public static final int PLAYER_QUIT = 9;
-        public static final int PLUGIN = 10;
-        public static final int TRANSFORMATION = 11;
-        public static final int UNLOAD = 12;
-        public static final int DISCARD = 13;
-    }
+    // Constants effect_cause.
+    public static final int EFFECT_CAUSE_UNKNOWN = 0;
+    public static final int EFFECT_CAUSE_AREA_EFFECT_CLOUD = 1;
+    public static final int EFFECT_CAUSE_ARROW = 2;
+    public static final int EFFECT_CAUSE_ATTACK = 3;
+    public static final int EFFECT_CAUSE_AXOLOTL = 4;
+    public static final int EFFECT_CAUSE_BEACON = 5;
+    public static final int EFFECT_CAUSE_COMMAND = 6;
+    public static final int EFFECT_CAUSE_CONDUIT = 7;
+    public static final int EFFECT_CAUSE_CONVERSION = 8;
+    public static final int EFFECT_CAUSE_DEATH = 9;
+    public static final int EFFECT_CAUSE_DOLPHIN = 10;
+    public static final int EFFECT_CAUSE_EXPIRATION = 11;
+    public static final int EFFECT_CAUSE_FOOD = 12;
+    public static final int EFFECT_CAUSE_ILLUSION = 13;
+    public static final int EFFECT_CAUSE_MILK = 14;
+    public static final int EFFECT_CAUSE_POTION_DRINK = 15;
+    public static final int EFFECT_CAUSE_POTION_SPLASH = 16;
+    public static final int EFFECT_CAUSE_SPIDER_SPAWN = 17;
+    public static final int EFFECT_CAUSE_TOTEM = 18;
+    public static final int EFFECT_CAUSE_TURTLE_HELMET = 19;
+    public static final int EFFECT_CAUSE_VILLAGER_TRADE = 20;
+    public static final int EFFECT_CAUSE_WARDEN = 21;
+    public static final int EFFECT_CAUSE_WITHER_ROSE = 22;
+    public static final int EFFECT_CAUSE_NAUTILUS = 23;
+    public static final int EFFECT_CAUSE_PATROL_CAPTAIN = 24;
+    public static final int EFFECT_CAUSE_PLUGIN = 25;
 
-    /** Constants escape_reason. */
-    public static final class escape_reason {
-        private escape_reason() {}
-        public static final int RUNAWAY = 0;
-        public static final int INDIRECT = 1;
-        public static final int CRITICAL_HIT = 2;
-        public static final int STARE = 3;
-        public static final int DROWN = 4;
-    }
+    // Constants gameplay_action.
+    public static final int GAMEPLAY_ACTION_EXPLOSION_PRIME = 0;
+    public static final int GAMEPLAY_ACTION_ENTITY_TELEPORT = 1;
+    public static final int GAMEPLAY_ACTION_CREEPER_POWER = 2;
+    public static final int GAMEPLAY_ACTION_SLIME_SPLIT = 3;
+    public static final int GAMEPLAY_ACTION_ENTER_LOVE_MODE = 4;
+    public static final int GAMEPLAY_ACTION_SHEAR_ENTITY = 5;
+    public static final int GAMEPLAY_ACTION_LEASH_ENTITY = 6;
+    public static final int GAMEPLAY_ACTION_UNLEASH_ENTITY = 7;
+    public static final int GAMEPLAY_ACTION_EXP_BOTTLE = 8;
+    public static final int GAMEPLAY_ACTION_FIREWORK_EXPLODE = 9;
+    public static final int GAMEPLAY_ACTION_PICKUP_EXPERIENCE = 10;
+    public static final int GAMEPLAY_ACTION_ARMOR_CHANGE = 11;
+    public static final int GAMEPLAY_ACTION_ITEM_COOLDOWN = 12;
+    public static final int GAMEPLAY_ACTION_KNOCKBACK = 13;
+    public static final int GAMEPLAY_ACTION_AIR_CHANGE = 14;
+    public static final int GAMEPLAY_ACTION_ELYTRA_BOOST = 15;
+    public static final int GAMEPLAY_ACTION_RIPTIDE = 16;
+    public static final int GAMEPLAY_ACTION_BREAK_DOOR = 17;
+    public static final int GAMEPLAY_ACTION_SHEEP_REGROW_WOOL = 18;
+    public static final int GAMEPLAY_ACTION_BAT_TOGGLE_SLEEP = 19;
+    public static final int GAMEPLAY_ACTION_ADD_TO_WORLD = 20;
+    public static final int GAMEPLAY_ACTION_REMOVE_FROM_WORLD = 21;
+    public static final int GAMEPLAY_ACTION_DRAGON_PHASE = 22;
+    public static final int GAMEPLAY_ACTION_NAME_ENTITY = 23;
+    public static final int GAMEPLAY_ACTION_STOP_USING_ITEM = 24;
+    public static final int GAMEPLAY_ACTION_ENDERMAN_ESCAPE = 25;
+    public static final int GAMEPLAY_ACTION_CREEPER_IGNITE = 26;
+    public static final int GAMEPLAY_ACTION_EGG_HATCH = 27;
+    public static final int GAMEPLAY_ACTION_PLAYER_JUMP = 28;
+    public static final int GAMEPLAY_ACTION_HANGING_PLACE = 29;
+    public static final int GAMEPLAY_ACTION_HANGING_BREAK = 30;
+    public static final int GAMEPLAY_ACTION_ENTITY_PLACE = 31;
+    public static final int GAMEPLAY_ACTION_ARMOR_STAND_MANIPULATE = 32;
+    public static final int GAMEPLAY_ACTION_BUCKET_ENTITY = 33;
+    public static final int GAMEPLAY_ACTION_OPEN_SIGN = 34;
+    public static final int GAMEPLAY_ACTION_LINGERING_SPLASH = 35;
+    public static final int GAMEPLAY_ACTION_ATTACK_COOLDOWN_RESET = 36;
+    public static final int GAMEPLAY_ACTION_ENTITY_LAND = 37;
+    public static final int GAMEPLAY_ACTION_POSE_CHANGE = 38;
+    public static final int GAMEPLAY_ACTION_CLIENT_TICK_END = 39;
+    public static final int GAMEPLAY_ACTION_ENTITY_MOVE = 40;
+    public static final int GAMEPLAY_ACTION_PLAYER_CHUNK_LOAD = 41;
+    public static final int GAMEPLAY_ACTION_PLAYER_CHUNK_UNLOAD = 42;
+    public static final int GAMEPLAY_ACTION_ENTITY_COLLIDE = 43;
+    public static final int GAMEPLAY_ACTION_EFFECT_TICK = 44;
+    public static final int GAMEPLAY_ACTION_ENTITY_JUMP = 45;
+    public static final int GAMEPLAY_ACTION_ENTITY_PATHFIND = 46;
+    public static final int GAMEPLAY_ACTION_PLAYER_VELOCITY = 47;
+    public static final int GAMEPLAY_ACTION_FAIL_MOVE = 48;
+    public static final int GAMEPLAY_ACTION_ENDERMAN_ATTACK_PLAYER = 49;
+    public static final int GAMEPLAY_ACTION_SPIN_ATTACK = 50;
+    public static final int GAMEPLAY_ACTION_INSIDE_BLOCK = 51;
+    public static final int GAMEPLAY_ACTION_SLIME_SWIM = 52;
+    public static final int GAMEPLAY_ACTION_SLIME_TARGET = 53;
+    public static final int GAMEPLAY_ACTION_SLIME_WANDER = 54;
+    public static final int GAMEPLAY_ACTION_SLIME_CHANGE_DIRECTION = 55;
+    public static final int GAMEPLAY_ACTION_PLAYER_NATURAL_SPAWN = 56;
+    public static final int GAMEPLAY_ACTION_ENTITY_INTERACT = 57;
+    public static final int GAMEPLAY_ACTION_ARROW_BODY_COUNT = 58;
 
-    /** Constants ignite_cause. */
-    public static final class ignite_cause {
-        private ignite_cause() {}
-        public static final int UNKNOWN = 0;
-        public static final int FLINT_AND_STEEL = 1;
-        public static final int LAVA = 2;
-        public static final int LIGHTNING = 3;
-        public static final int SPREAD = 4;
-        public static final int FIREBALL = 5;
-        public static final int EXPLOSION = 6;
-        public static final int ARROW = 7;
-    }
+    // Constants hanging_cause.
+    public static final int HANGING_CAUSE_DEFAULT = 0;
+    public static final int HANGING_CAUSE_ENTITY = 1;
+    public static final int HANGING_CAUSE_EXPLOSION = 2;
+    public static final int HANGING_CAUSE_OBSTRUCTION = 3;
+    public static final int HANGING_CAUSE_PHYSICS = 4;
 
-    /** Constants tnt_cause. */
-    public static final class tnt_cause {
-        private tnt_cause() {}
-        public static final int FIRE = 0;
-        public static final int REDSTONE = 1;
-        public static final int PLAYER = 2;
-        public static final int EXPLOSION = 3;
-        public static final int PROJECTILE = 4;
-        public static final int BLOCK_BREAK = 5;
-        public static final int DISPENSER = 6;
-    }
+    // Constants power_cause.
+    public static final int POWER_CAUSE_LIGHTNING = 0;
+    public static final int POWER_CAUSE_SET_ON = 1;
+    public static final int POWER_CAUSE_SET_OFF = 2;
 
-    /** Constants cauldron_reason. */
-    public static final class cauldron_reason {
-        private cauldron_reason() {}
-        public static final int UNKNOWN = 0;
-        public static final int BUCKET_FILL = 1;
-        public static final int BUCKET_EMPTY = 2;
-        public static final int BOTTLE_FILL = 3;
-        public static final int BOTTLE_EMPTY = 4;
-        public static final int BANNER_WASH = 5;
-        public static final int ARMOR_WASH = 6;
-        public static final int SHULKER_WASH = 7;
-        public static final int EXTINGUISH = 8;
-        public static final int EVAPORATE = 9;
-        public static final int NATURAL_FILL = 10;
-    }
+    // Constants unleash_reason.
+    public static final int UNLEASH_REASON_HOLDER_GONE = 0;
+    public static final int UNLEASH_REASON_PLAYER_UNLEASH = 1;
+    public static final int UNLEASH_REASON_DISTANCE = 2;
+    public static final int UNLEASH_REASON_LEASHED_GONE = 3;
+    public static final int UNLEASH_REASON_UNKNOWN = 4;
 
-    /** Constants click. */
-    public static final class click {
-        private click() {}
-        public static final int PICKUP = 0;
-        public static final int QUICK_MOVE = 1;
-        public static final int SWAP = 2;
-        public static final int CLONE = 3;
-        public static final int THROW = 4;
-        public static final int QUICK_CRAFT = 5;
-        public static final int PICKUP_ALL = 6;
-    }
+    // Constants fail_move_flag.
+    public static final int FAIL_MOVE_FLAG_ALLOWED = 1;
+    public static final int FAIL_MOVE_FLAG_WARN = 2;
+    public static final int FAIL_MOVE_FLAG_CLIPPED = 4;
+    public static final int FAIL_MOVE_FLAG_UNLOADED_CHUNK = 8;
 
-    /** Constants drag_type. */
-    public static final class drag_type {
-        private drag_type() {}
-        public static final int SPLIT = 0;
-        public static final int ONE_EACH = 1;
-        public static final int CLONE = 2;
-    }
+    // Constants knockback_cause.
+    public static final int KNOCKBACK_CAUSE_DAMAGE = 0;
+    public static final int KNOCKBACK_CAUSE_ENTITY_ATTACK = 1;
+    public static final int KNOCKBACK_CAUSE_EXPLOSION = 2;
+    public static final int KNOCKBACK_CAUSE_SHIELD_BLOCK = 3;
+    public static final int KNOCKBACK_CAUSE_SWEEP_ATTACK = 4;
+    public static final int KNOCKBACK_CAUSE_PUSH = 5;
+    public static final int KNOCKBACK_CAUSE_UNKNOWN = 6;
 
-    /** Constants menu_flag. */
-    public static final class menu_flag {
-        private menu_flag() {}
-        public static final int PLUGIN = 1;
-        public static final int CLIENT = 2;
-    }
+    // Constants remove_cause.
+    public static final int REMOVE_CAUSE_DEATH = 0;
+    public static final int REMOVE_CAUSE_DESPAWN = 1;
+    public static final int REMOVE_CAUSE_DROP = 2;
+    public static final int REMOVE_CAUSE_ENTER_BLOCK = 3;
+    public static final int REMOVE_CAUSE_EXPLODE = 4;
+    public static final int REMOVE_CAUSE_HIT = 5;
+    public static final int REMOVE_CAUSE_MERGE = 6;
+    public static final int REMOVE_CAUSE_OUT_OF_WORLD = 7;
+    public static final int REMOVE_CAUSE_PICKUP = 8;
+    public static final int REMOVE_CAUSE_PLAYER_QUIT = 9;
+    public static final int REMOVE_CAUSE_PLUGIN = 10;
+    public static final int REMOVE_CAUSE_TRANSFORMATION = 11;
+    public static final int REMOVE_CAUSE_UNLOAD = 12;
+    public static final int REMOVE_CAUSE_DISCARD = 13;
 
-    /** Constants recipe_book. */
-    public static final class recipe_book {
-        private recipe_book() {}
-        public static final int CRAFTING = 0;
-        public static final int FURNACE = 1;
-        public static final int BLAST_FURNACE = 2;
-        public static final int SMOKER = 3;
-    }
+    // Constants escape_reason.
+    public static final int ESCAPE_REASON_RUNAWAY = 0;
+    public static final int ESCAPE_REASON_INDIRECT = 1;
+    public static final int ESCAPE_REASON_CRITICAL_HIT = 2;
+    public static final int ESCAPE_REASON_STARE = 3;
+    public static final int ESCAPE_REASON_DROWN = 4;
 
-    /** Constants hopper_search. */
-    public static final class hopper_search {
-        private hopper_search() {}
-        public static final int DESTINATION = 1;
-        public static final int FOUND = 2;
-    }
+    // Constants ignite_cause.
+    public static final int IGNITE_CAUSE_UNKNOWN = 0;
+    public static final int IGNITE_CAUSE_FLINT_AND_STEEL = 1;
+    public static final int IGNITE_CAUSE_LAVA = 2;
+    public static final int IGNITE_CAUSE_LIGHTNING = 3;
+    public static final int IGNITE_CAUSE_SPREAD = 4;
+    public static final int IGNITE_CAUSE_FIREBALL = 5;
+    public static final int IGNITE_CAUSE_EXPLOSION = 6;
+    public static final int IGNITE_CAUSE_ARROW = 7;
+    public static final int IGNITE_CAUSE_ENDER_CRYSTAL = 8;
 
-    /** Constants slot. */
-    public static final class slot {
-        private slot() {}
-        public static final int OUTSIDE = -999;
-    }
+    // Constants grow_cause.
+    public static final int GROW_CAUSE_RANDOM_TICK = 0;
+    public static final int GROW_CAUSE_PLAYER = 1;
+    public static final int GROW_CAUSE_DISPENSER = 2;
+    public static final int GROW_CAUSE_PLUGIN = 3;
 
-    /** Constants vehicle_collision. */
-    public static final class vehicle_collision {
-        private vehicle_collision() {}
-        public static final int NO_PICKUP = 1;
-        public static final int NO_COLLISION = 2;
-    }
+    // Constants tnt_cause.
+    public static final int TNT_CAUSE_FIRE = 0;
+    public static final int TNT_CAUSE_REDSTONE = 1;
+    public static final int TNT_CAUSE_PLAYER = 2;
+    public static final int TNT_CAUSE_EXPLOSION = 3;
+    public static final int TNT_CAUSE_PROJECTILE = 4;
+    public static final int TNT_CAUSE_BLOCK_BREAK = 5;
+    public static final int TNT_CAUSE_DISPENSER = 6;
 
-    /** Constants lightning_cause. */
-    public static final class lightning_cause {
-        private lightning_cause() {}
-        public static final int UNKNOWN = 0;
-        public static final int WEATHER = 1;
-        public static final int TRIDENT = 2;
-        public static final int COMMAND = 3;
-        public static final int TRAP = 4;
-        public static final int CUSTOM = 5;
-    }
+    // Constants cauldron_reason.
+    public static final int CAULDRON_REASON_UNKNOWN = 0;
+    public static final int CAULDRON_REASON_BUCKET_FILL = 1;
+    public static final int CAULDRON_REASON_BUCKET_EMPTY = 2;
+    public static final int CAULDRON_REASON_BOTTLE_FILL = 3;
+    public static final int CAULDRON_REASON_BOTTLE_EMPTY = 4;
+    public static final int CAULDRON_REASON_BANNER_WASH = 5;
+    public static final int CAULDRON_REASON_ARMOR_WASH = 6;
+    public static final int CAULDRON_REASON_SHULKER_WASH = 7;
+    public static final int CAULDRON_REASON_EXTINGUISH = 8;
+    public static final int CAULDRON_REASON_EVAPORATE = 9;
+    public static final int CAULDRON_REASON_NATURAL_FILL = 10;
 
-    /** Constants weather_cause. */
-    public static final class weather_cause {
-        private weather_cause() {}
-        public static final int NATURAL = 0;
-        public static final int COMMAND = 1;
-    }
+    // Constants click.
+    public static final int CLICK_PICKUP = 0;
+    public static final int CLICK_QUICK_MOVE = 1;
+    public static final int CLICK_SWAP = 2;
+    public static final int CLICK_CLONE = 3;
+    public static final int CLICK_THROW = 4;
+    public static final int CLICK_QUICK_CRAFT = 5;
+    public static final int CLICK_PICKUP_ALL = 6;
 
-    /** Constants weather_thunder. */
-    public static final class weather_thunder {
-        private weather_thunder() {}
-        public static final int BEFORE = 1;
-        public static final int NOW = 2;
-    }
+    // Constants click_action.
+    public static final int CLICK_ACTION_UNKNOWN = 0;
+    public static final int CLICK_ACTION_NOTHING = 1;
+    public static final int CLICK_ACTION_PICKUP_ALL = 2;
+    public static final int CLICK_ACTION_PICKUP_SOME = 3;
+    public static final int CLICK_ACTION_PICKUP_HALF = 4;
+    public static final int CLICK_ACTION_PICKUP_ONE = 5;
+    public static final int CLICK_ACTION_PLACE_ALL = 6;
+    public static final int CLICK_ACTION_PLACE_SOME = 7;
+    public static final int CLICK_ACTION_PLACE_ONE = 8;
+    public static final int CLICK_ACTION_SWAP_WITH_CURSOR = 9;
+    public static final int CLICK_ACTION_DROP_ALL_CURSOR = 10;
+    public static final int CLICK_ACTION_DROP_ONE_CURSOR = 11;
+    public static final int CLICK_ACTION_DROP_ALL_SLOT = 12;
+    public static final int CLICK_ACTION_DROP_ONE_SLOT = 13;
+    public static final int CLICK_ACTION_MOVE_TO_OTHER_INVENTORY = 14;
+    public static final int CLICK_ACTION_HOTBAR_SWAP = 15;
+    public static final int CLICK_ACTION_CLONE_STACK = 16;
+    public static final int CLICK_ACTION_COLLECT_TO_CURSOR = 17;
+    public static final int CLICK_ACTION_PICKUP_FROM_BUNDLE = 18;
+    public static final int CLICK_ACTION_PICKUP_ALL_INTO_BUNDLE = 19;
+    public static final int CLICK_ACTION_PICKUP_SOME_INTO_BUNDLE = 20;
+    public static final int CLICK_ACTION_PLACE_FROM_BUNDLE = 21;
+    public static final int CLICK_ACTION_PLACE_ALL_INTO_BUNDLE = 22;
+    public static final int CLICK_ACTION_PLACE_SOME_INTO_BUNDLE = 23;
 
-    /** Constants raid_stop_reason. */
-    public static final class raid_stop_reason {
-        private raid_stop_reason() {}
-        public static final int PEACE = 0;
-        public static final int TIMEOUT = 1;
-        public static final int FINISHED = 2;
-        public static final int UNSPAWNABLE = 3;
-        public static final int NOT_IN_VILLAGE = 4;
-    }
+    // Constants drag_type.
+    public static final int DRAG_TYPE_SPLIT = 0;
+    public static final int DRAG_TYPE_ONE_EACH = 1;
+    public static final int DRAG_TYPE_CLONE = 2;
 
-    /** Constants time_skip_reason. */
-    public static final class time_skip_reason {
-        private time_skip_reason() {}
-        public static final int NIGHT_SKIP = 0;
-        public static final int COMMAND = 1;
-        public static final int CUSTOM = 2;
-    }
+    // Constants menu_flag.
+    public static final int MENU_FLAG_PLUGIN = 1;
+    public static final int MENU_FLAG_CLIENT = 2;
+    public static final int MENU_FLAG_REPLACED = 4;
+    public static final int MENU_FLAG_WORLD_LEFT = 8;
+    public static final int MENU_FLAG_PLAYER_LEFT = 16;
+    public static final int MENU_FLAG_UNUSABLE = 32;
 
-    /** Constants input_key. */
-    public static final class input_key {
-        private input_key() {}
-        public static final int FORWARD = 1;
-        public static final int BACKWARD = 2;
-        public static final int LEFT = 4;
-        public static final int RIGHT = 8;
-        public static final int JUMP = 16;
-        public static final int SNEAK = 32;
-        public static final int SPRINT = 64;
-    }
+    // Constants recipe_book.
+    public static final int RECIPE_BOOK_CRAFTING = 0;
+    public static final int RECIPE_BOOK_FURNACE = 1;
+    public static final int RECIPE_BOOK_BLAST_FURNACE = 2;
+    public static final int RECIPE_BOOK_SMOKER = 3;
 
-    /** Constants command_sender. */
-    public static final class command_sender {
-        private command_sender() {}
-        public static final int CONSOLE = 0;
-        public static final int RCON = 1;
-    }
+    // Constants craft_prepare.
+    public static final int CRAFT_PREPARE_CRAFTER = 1;
+    public static final int CRAFT_PREPARE_OPENING = 2;
 
-    /** Constants reload_cause. */
-    public static final class reload_cause {
-        private reload_cause() {}
-        public static final int COMMAND = 0;
-        public static final int PLUGIN = 1;
-    }
+    // Constants hopper_search.
+    public static final int HOPPER_SEARCH_DESTINATION = 1;
+    public static final int HOPPER_SEARCH_FOUND = 2;
+
+    // Constants slot.
+    public static final int SLOT_OUTSIDE = -999;
+
+    // Constants vehicle_collision.
+    public static final int VEHICLE_COLLISION_NO_PICKUP = 1;
+    public static final int VEHICLE_COLLISION_NO_COLLISION = 2;
+
+    // Constants lightning_cause.
+    public static final int LIGHTNING_CAUSE_UNKNOWN = 0;
+    public static final int LIGHTNING_CAUSE_WEATHER = 1;
+    public static final int LIGHTNING_CAUSE_TRIDENT = 2;
+    public static final int LIGHTNING_CAUSE_COMMAND = 3;
+    public static final int LIGHTNING_CAUSE_TRAP = 4;
+    public static final int LIGHTNING_CAUSE_CUSTOM = 5;
+
+    // Constants weather_cause.
+    public static final int WEATHER_CAUSE_NATURAL = 0;
+    public static final int WEATHER_CAUSE_COMMAND = 1;
+
+    // Constants weather_thunder.
+    public static final int WEATHER_THUNDER_BEFORE = 1;
+    public static final int WEATHER_THUNDER_NOW = 2;
+
+    // Constants raid_stop_reason.
+    public static final int RAID_STOP_REASON_PEACE = 0;
+    public static final int RAID_STOP_REASON_TIMEOUT = 1;
+    public static final int RAID_STOP_REASON_FINISHED = 2;
+    public static final int RAID_STOP_REASON_UNSPAWNABLE = 3;
+    public static final int RAID_STOP_REASON_NOT_IN_VILLAGE = 4;
+
+    // Constants time_skip_reason.
+    public static final int TIME_SKIP_REASON_NIGHT_SKIP = 0;
+    public static final int TIME_SKIP_REASON_COMMAND = 1;
+    public static final int TIME_SKIP_REASON_CUSTOM = 2;
+
+    // Constants input_key.
+    public static final int INPUT_KEY_FORWARD = 1;
+    public static final int INPUT_KEY_BACKWARD = 2;
+    public static final int INPUT_KEY_LEFT = 4;
+    public static final int INPUT_KEY_RIGHT = 8;
+    public static final int INPUT_KEY_JUMP = 16;
+    public static final int INPUT_KEY_SNEAK = 32;
+    public static final int INPUT_KEY_SPRINT = 64;
+
+    // Constants command_sender.
+    public static final int COMMAND_SENDER_CONSOLE = 0;
+    public static final int COMMAND_SENDER_RCON = 1;
+
+    // Constants reload_cause.
+    public static final int RELOAD_CAUSE_COMMAND = 0;
+    public static final int RELOAD_CAUSE_PLUGIN = 1;
 
     /** Record SubscribeSpec: layout, size and field offsets. */
     public static final class SubscribeSpec {
@@ -882,7 +848,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     /** Record LoginEvent: layout, size and field offsets. */
     public static final class LoginEvent {
         private LoginEvent() {}
-        public static final long SIZE = 112;
+        public static final long SIZE = 152;
         public static final long header = 0;
         public static final long player = 16;
         public static final long name = 32;
@@ -891,6 +857,9 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
         public static final long message = 72;
         public static final long message_out = 88;
         public static final long hostname = 96;
+        public static final long properties = 112;
+        public static final long profile_out = 128;
+        public static final long handshake_host = 136;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             MemoryLayout.paddingLayout(4),
@@ -901,25 +870,109 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             MemoryLayout.paddingLayout(4),
             SoulCore.Str.LAYOUT.withName("message"),
             ADDRESS.withName("message_out"),
-            SoulCore.Str.LAYOUT.withName("hostname")).withName("LoginEvent");
+            SoulCore.Str.LAYOUT.withName("hostname"),
+            SoulCore.Str.LAYOUT.withName("properties"),
+            ADDRESS.withName("profile_out"),
+            SoulCore.Str.LAYOUT.withName("handshake_host")).withName("LoginEvent");
+    }
+
+    /** Record PlayerConfigureEvent: layout, size and field offsets. */
+    public static final class PlayerConfigureEvent {
+        private PlayerConfigureEvent() {}
+        public static final long SIZE = 120;
+        public static final long header = 0;
+        public static final long player = 16;
+        public static final long name = 32;
+        public static final long address = 48;
+        public static final long hostname = 64;
+        public static final long locale = 80;
+        public static final long protocol = 96;
+        public static final long connection = 104;
+        public static final long packs_out = 112;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("player"),
+            SoulCore.Str.LAYOUT.withName("name"),
+            SoulCore.Str.LAYOUT.withName("address"),
+            SoulCore.Str.LAYOUT.withName("hostname"),
+            SoulCore.Str.LAYOUT.withName("locale"),
+            JAVA_INT.withName("protocol"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("connection"),
+            ADDRESS.withName("packs_out")).withName("PlayerConfigureEvent");
+    }
+
+    /** Record ResourcePacksOut: layout, size and field offsets. */
+    public static final class ResourcePacksOut {
+        private ResourcePacksOut() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long state = 8;
+        public static final long add = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("state"),
+            ADDRESS.withName("add")).withName("ResourcePacksOut");
     }
 
     /** Record PlayerTextEvent: layout, size and field offsets. */
     public static final class PlayerTextEvent {
         private PlayerTextEvent() {}
-        public static final long SIZE = 72;
+        public static final long SIZE = 112;
         public static final long header = 0;
         public static final long player = 16;
         public static final long name = 32;
         public static final long text = 48;
         public static final long text_out = 64;
+        public static final long recipients = 72;
+        public static final long receives = 88;
+        public static final long renderer_out = 104;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             MemoryLayout.paddingLayout(4),
             SoulCore.Uuid.LAYOUT.withName("player"),
             SoulCore.Str.LAYOUT.withName("name"),
             SoulCore.Str.LAYOUT.withName("text"),
-            ADDRESS.withName("text_out")).withName("PlayerTextEvent");
+            ADDRESS.withName("text_out"),
+            SoulCore.Items.LAYOUT.withName("recipients"),
+            SoulCore.Items.LAYOUT.withName("receives"),
+            ADDRESS.withName("renderer_out")).withName("PlayerTextEvent");
+    }
+
+    /** Record ChatRendererOut: layout, size and field offsets. */
+    public static final class ChatRendererOut {
+        private ChatRendererOut() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long state = 8;
+        public static final long set = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("state"),
+            ADDRESS.withName("set")).withName("ChatRendererOut");
+    }
+
+    /** Record ChatRenderRequest: layout, size and field offsets. */
+    public static final class ChatRenderRequest {
+        private ChatRenderRequest() {}
+        public static final long SIZE = 88;
+        public static final long size = 0;
+        public static final long viewer = 8;
+        public static final long player = 24;
+        public static final long name = 40;
+        public static final long display_name = 56;
+        public static final long message = 72;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("viewer"),
+            SoulCore.Uuid.LAYOUT.withName("player"),
+            SoulCore.Str.LAYOUT.withName("name"),
+            SoulCore.Str.LAYOUT.withName("display_name"),
+            SoulCore.Str.LAYOUT.withName("message")).withName("ChatRenderRequest");
     }
 
     /** Record PlayerMove: layout, size and field offsets. */
@@ -990,7 +1043,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     /** Record InteractEvent: layout, size and field offsets. */
     public static final class InteractEvent {
         private InteractEvent() {}
-        public static final long SIZE = 112;
+        public static final long SIZE = 120;
         public static final long header = 0;
         public static final long world = 12;
         public static final long player = 24;
@@ -1002,6 +1055,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
         public static final long state = 72;
         public static final long cursor = 80;
         public static final long has_cursor = 104;
+        public static final long refused = 112;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
@@ -1016,7 +1070,8 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             MemoryLayout.paddingLayout(4),
             SoulCore.Vec3.LAYOUT.withName("cursor"),
             JAVA_INT.withName("has_cursor"),
-            MemoryLayout.paddingLayout(4)).withName("InteractEvent");
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("refused")).withName("InteractEvent");
     }
 
     /** Record InteractEntityEvent: layout, size and field offsets. */
@@ -1245,7 +1300,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     /** Record PlayerDeathEvent: layout, size and field offsets. */
     public static final class PlayerDeathEvent {
         private PlayerDeathEvent() {}
-        public static final long SIZE = 96;
+        public static final long SIZE = 192;
         public static final long header = 0;
         public static final long world = 12;
         public static final long player = 24;
@@ -1254,6 +1309,21 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
         public static final long message = 64;
         public static final long message_out = 80;
         public static final long keep_inventory = 88;
+        public static final long level_fate = 92;
+        public static final long drops = 96;
+        public static final long drops_out = 112;
+        public static final long experience = 120;
+        public static final long new_level = 124;
+        public static final long new_total_experience = 128;
+        public static final long new_experience = 132;
+        public static final long sound = 136;
+        public static final long sound_source = 140;
+        public static final long sound_volume = 144;
+        public static final long sound_pitch = 148;
+        public static final long play_sound = 152;
+        public static final long revive_health = 160;
+        public static final long full_message = 168;
+        public static final long screen_message_out = 184;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
@@ -1265,7 +1335,22 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             SoulCore.Str.LAYOUT.withName("message"),
             ADDRESS.withName("message_out"),
             JAVA_INT.withName("keep_inventory"),
-            MemoryLayout.paddingLayout(4)).withName("PlayerDeathEvent");
+            JAVA_INT.withName("level_fate"),
+            SoulCore.Items.LAYOUT.withName("drops"),
+            ADDRESS.withName("drops_out"),
+            JAVA_INT.withName("experience"),
+            JAVA_INT.withName("new_level"),
+            JAVA_INT.withName("new_total_experience"),
+            JAVA_INT.withName("new_experience"),
+            JAVA_INT.withName("sound"),
+            JAVA_INT.withName("sound_source"),
+            JAVA_FLOAT.withName("sound_volume"),
+            JAVA_FLOAT.withName("sound_pitch"),
+            JAVA_INT.withName("play_sound"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_DOUBLE.withName("revive_health"),
+            SoulCore.Str.LAYOUT.withName("full_message"),
+            ADDRESS.withName("screen_message_out")).withName("PlayerDeathEvent");
     }
 
     /** Record PlayerWorldEvent: layout, size and field offsets. */
@@ -1284,116 +1369,26 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             SoulCore.Location.LAYOUT.withName("to")).withName("PlayerWorldEvent");
     }
 
-    /** Record GameModeEvent: layout, size and field offsets. */
-    public static final class GameModeEvent {
-        private GameModeEvent() {}
-        public static final long SIZE = 40;
+    /** Record RespawnLocationEvent: layout, size and field offsets. */
+    public static final class RespawnLocationEvent {
+        private RespawnLocationEvent() {}
+        public static final long SIZE = 88;
         public static final long header = 0;
         public static final long player = 16;
-        public static final long from = 32;
-        public static final long to = 36;
+        public static final long reason = 32;
+        public static final long bed = 36;
+        public static final long anchor = 40;
+        public static final long missing = 44;
+        public static final long location = 48;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             MemoryLayout.paddingLayout(4),
             SoulCore.Uuid.LAYOUT.withName("player"),
-            JAVA_INT.withName("from"),
-            JAVA_INT.withName("to")).withName("GameModeEvent");
-    }
-
-    /** Record AdvancementEvent: layout, size and field offsets. */
-    public static final class AdvancementEvent {
-        private AdvancementEvent() {}
-        public static final long SIZE = 72;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long advancement = 32;
-        public static final long message = 48;
-        public static final long message_out = 64;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            SoulCore.Str.LAYOUT.withName("advancement"),
-            SoulCore.Str.LAYOUT.withName("message"),
-            ADDRESS.withName("message_out")).withName("AdvancementEvent");
-    }
-
-    /** Record PluginMessageEvent: layout, size and field offsets. */
-    public static final class PluginMessageEvent {
-        private PluginMessageEvent() {}
-        public static final long SIZE = 64;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long channel = 32;
-        public static final long data = 48;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            SoulCore.Str.LAYOUT.withName("channel"),
-            SoulCore.Bytes.LAYOUT.withName("data")).withName("PluginMessageEvent");
-    }
-
-    /** Record CustomClickEvent: layout, size and field offsets. */
-    public static final class CustomClickEvent {
-        private CustomClickEvent() {}
-        public static final long SIZE = 64;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long id = 32;
-        public static final long payload = 48;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            SoulCore.Str.LAYOUT.withName("id"),
-            SoulCore.Str.LAYOUT.withName("payload")).withName("CustomClickEvent");
-    }
-
-    /** Record FoodLevelEvent: layout, size and field offsets. */
-    public static final class FoodLevelEvent {
-        private FoodLevelEvent() {}
-        public static final long SIZE = 48;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long food_level = 32;
-        public static final long item = 40;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            JAVA_INT.withName("food_level"),
-            MemoryLayout.paddingLayout(4),
-            JAVA_LONG.withName("item")).withName("FoodLevelEvent");
-    }
-
-    /** Record BucketEvent: layout, size and field offsets. */
-    public static final class BucketEvent {
-        private BucketEvent() {}
-        public static final long SIZE = 96;
-        public static final long header = 0;
-        public static final long world = 12;
-        public static final long player = 24;
-        public static final long action = 40;
-        public static final long hand = 44;
-        public static final long pos = 48;
-        public static final long clicked = 60;
-        public static final long face = 72;
-        public static final long bucket = 80;
-        public static final long result = 88;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            SoulCore.WorldHandle.LAYOUT.withName("world"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            JAVA_INT.withName("action"),
-            JAVA_INT.withName("hand"),
-            SoulCore.BlockPos.LAYOUT.withName("pos"),
-            SoulCore.BlockPos.LAYOUT.withName("clicked"),
-            JAVA_INT.withName("face"),
-            MemoryLayout.paddingLayout(4),
-            JAVA_LONG.withName("bucket"),
-            JAVA_LONG.withName("result")).withName("BucketEvent");
+            JAVA_INT.withName("reason"),
+            JAVA_INT.withName("bed"),
+            JAVA_INT.withName("anchor"),
+            JAVA_INT.withName("missing"),
+            SoulCore.Location.LAYOUT.withName("location")).withName("RespawnLocationEvent");
     }
 
 }

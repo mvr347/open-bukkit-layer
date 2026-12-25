@@ -1,0 +1,8 @@
+name: ApisClient
+version: 1.0.0
+main: org.openbukkit.examples.pluginapis.ClientPlugin
+api-version: '1.21'
+description: Test helper of scripts/plugin-apis-test.sh. Calls the functions of ApisShop, of native plugins and of a WebAssembly plugin and logs what came.
+commands:
+  apis:
+    description: "apis run checks calls and events, apis gone|back|nonative checks them after a plugin went or came."

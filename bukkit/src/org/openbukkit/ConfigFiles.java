@@ -60,7 +60,7 @@ public final class ConfigFiles {
             String path = file.getPath();
             Long modified = file.lastModified();
             if (!modified.equals(REPORTED.put(path, modified))) {
-                Native.log(SoulCore.log_level.ERROR, message(path, e));
+                Native.log(SoulCore.LOG_LEVEL_ERROR, message(path, e));
             }
             return new YamlConfiguration();
         }
@@ -84,10 +84,17 @@ public final class ConfigFiles {
     private static String problem(Exception e) {
         if (e.getCause() instanceof MarkedYAMLException m && m.getProblemMark() != null) {
             return "line " + (m.getProblemMark().getLine() + 1) + ", column "
-                    + (m.getProblemMark().getColumn() + 1) + ": " + m.getProblem();
+                    + (m.getProblemMark().getColumn() + 1) + ": " + reason(m.getProblem());
         }
         String message = String.valueOf(e.getMessage());
         int newline = message.indexOf('\n');
         return newline < 0 ? message : message.substring(0, newline);
+    }
+
+    /** SnakeYAML's reason without the alias it names: an unquoted value like {@code *secret} is one. */
+    private static String reason(String problem) {
+        return problem != null && problem.startsWith("found undefined alias")
+                ? "found undefined alias (put a value that starts with * in quotes)"
+                : problem;
     }
 }

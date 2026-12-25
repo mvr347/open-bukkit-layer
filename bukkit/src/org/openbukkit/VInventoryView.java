@@ -21,18 +21,108 @@ public abstract class VInventoryView implements InventoryView {
     private ItemStack cursor;
     /** The container id of the menu the layer opened for this view (0: not opened by the layer). */
     int containerId;
+    /** The container id of the menu that shows it, also of one the server opened. */
+    int window;
 
     long session;
+    /** The session {@link VMenuTarget#prepare} asked the block's lock for, 0 for none. */
+    long prepared;
+    /** A plugin let the player open the locked block ({@link MenuLocks}). */
+    boolean unlocked;
+
     boolean checkReachable;
     boolean directTrade;
     boolean remote;
     boolean scheduled;
+    /** A plugin made it of a menu type: its empty slots give air also where the inventory gives null. */
+    boolean ofMenuType;
+    /** Its player was dead already when a plugin opened it. */
+    boolean openedDead;
+
+    /** The player whose inventory is the top left the world or the server, which closes this view. */
+    boolean ownerLeft;
+
     VMenuTarget target;
     VCustomInventory backing;
     VCustomInventory[] fallback;
+    /** Paper's view validator ({@code InventoryViewBuilder.validator}), null for none. */
+    java.util.function.Predicate<? super org.bukkit.entity.HumanEntity> validator;
 
+    /** Tests the validator every tick while the view is open; false closes it ({@code CANT_USE}). */
+    void watchValidator() {
+        // Paper's lectern menu closes once its book is gone.
+        boolean lectern = this instanceof VMenuViews.Lectern && backing != null;
+        if (validator == null && !lectern) {
+            return;
+        }
+        java.util.function.Predicate<VPlayer> test = p -> {
+            if (lectern) {
+                ItemStack book = top.getItem(0);
+                if (book == null
+                        || !book.hasData(io.papermc.paper.datacomponent.DataComponentTypes.WRITABLE_BOOK_CONTENT)
+                                && !book.hasData(
+                                        io.papermc.paper.datacomponent.DataComponentTypes.WRITTEN_BOOK_CONTENT))
+                    return false;
+            }
+            return validator == null || validator.test(p);
+        };
+        VScheduler.Task[] task = new VScheduler.Task[1];
+        task[0] = Layer.server.scheduler.sync(
+                null,
+                () -> {
+                    if (player.openView != this) {
+                        task[0].cancel();
+                    } else if (!test.test(player)) {
+                        task[0].cancel();
+                        player.closeInventory(org.bukkit.event.inventory.InventoryCloseEvent.Reason.CANT_USE);
+                    }
+                },
+                1,
+                1,
+                VScheduler.GLOBAL);
+    }
+
+    /** A crafter's grid slots, and its result's slot in the menu: behind the player's slots. */
+    static final int CRAFTER_GRID = 9;
+
+    static final int CRAFTER_RESULT = 45;
+
+    /** The menu's slots ahead of the player's. */
     int topSlots() {
-        return top instanceof VPlayerInventory ? 36 : top.getSize();
+        return top instanceof VPlayerInventory ? VPlayerInventory.STORAGE : viewTopSlots();
+    }
+
+    /**
+     * The slots the view's numbers give the top: as on Paper, all of its size. A player's inventory as the top has
+     * more than its menu shows, so the menu's slots from 36 on are the player's below but armour and shifted ones
+     * in the view.
+     */
+    private int viewTopSlots() {
+        return crafter() ? CRAFTER_GRID : top.getSize();
+    }
+
+    /**
+     * Whether Paper's view reads and writes the inventories, not the menu's slots: that of an inventory a plugin
+     * opened that no block or entity shows a menu of.
+     */
+    private boolean ofInventories() {
+        return top instanceof VCustomInventory custom && !custom.likeBlock() && !ofMenuType
+                || top instanceof VEnderChest
+                || top instanceof VPlayerInventory;
+    }
+
+    /** Whether the view shows a crafter's menu with its result. */
+    private boolean crafter() {
+        return top.getType() == InventoryType.CRAFTER && top.getSize() > CRAFTER_GRID;
+    }
+
+    boolean crafterResult(int rawSlot) {
+        return rawSlot == CRAFTER_RESULT && crafter();
+    }
+
+    /** The slots of the menu itself, which the view's numbers of the armour and off hand exceed. */
+    private int menuSlots() {
+        return own() ? 46 : crafter() ? CRAFTER_RESULT + 1 : topSlots() + 36;
     }
 
     protected VInventoryView(VPlayer player, VInventory top, Component title) {
@@ -42,12 +132,16 @@ public abstract class VInventoryView implements InventoryView {
     }
 
     static VInventoryView create(VPlayer player, VInventory top, Component title) {
+        if (top instanceof VBlockInventory block) top = block.shownTo(player);
+        else if (top instanceof VCustomInventory custom) top = custom.shownTo(player);
         try {
             @SuppressWarnings("unchecked")
             Class<VInventoryView> typed = top instanceof VMenuInventory m
                     ? (Class<VInventoryView>) VMenuViews.viewClass(m.menuType)
                     : top instanceof VCustomInventory custom
-                            ? (Class<VInventoryView>) VMenuViews.viewClass(custom.menuType())
+                            ? custom.onlyScreen()
+                                    ? null
+                                    : (Class<VInventoryView>) VMenuViews.viewClass(custom.menuType())
                             : top instanceof VBlockInventory block && block.menuType() != null
                                     ? (Class<VInventoryView>) VMenuViews.viewClass(block.menuType())
                                     : null;
@@ -61,7 +155,7 @@ public abstract class VInventoryView implements InventoryView {
         }
     }
 
-    private boolean own() {
+    boolean own() {
         return top.getType() == InventoryType.CRAFTING;
     }
 
@@ -123,12 +217,12 @@ public abstract class VInventoryView implements InventoryView {
             // as Paper: a slot the view does not have
             throw new IllegalArgumentException("Slot " + rawSlot + " is not in the view (" + countSlots() + " slots)");
         }
-        return rawSlot < topSlots() ? top : getBottomInventory();
+        return rawSlot < viewTopSlots() || crafterResult(rawSlot) ? top : getBottomInventory();
     }
 
     @Override
     public int convertSlot(int rawSlot) {
-        int n = topSlots();
+        int n = viewTopSlots();
         if (rawSlot < n) {
             return rawSlot;
         }
@@ -145,63 +239,105 @@ public abstract class VInventoryView implements InventoryView {
         return r < 27 ? r + 9 : r - 27;
     }
 
+    /** As Paper types the raw slots, by the view's type and the top's size. */
     @Override
     public InventoryType.SlotType getSlotType(int slot) {
         if (slot < 0) {
             return InventoryType.SlotType.OUTSIDE;
         }
-        if (slot >= countSlots()) {
-            // as Paper: past the last slot is the hot bar's end
-            return InventoryType.SlotType.QUICKBAR;
-        }
-        int n = topSlots();
-        if (slot < n) {
-            if (getType() == InventoryType.CREATIVE) {
-                // Paper types a creative player's own view CREATIVE: its slots are no crafting grid
-                return InventoryType.SlotType.CONTAINER;
+        InventoryType type = getType();
+        if (slot < top.getSize()) {
+            if (slot == VMenuViews.resultSlot(type)) {
+                return InventoryType.SlotType.RESULT;
             }
-            if (top.getType() == InventoryType.CRAFTING || top.getType() == InventoryType.WORKBENCH) {
-                return slot == 0 ? InventoryType.SlotType.RESULT : InventoryType.SlotType.CRAFTING;
+            if (slot == VMenuViews.fuelSlot(type)) {
+                return InventoryType.SlotType.FUEL;
             }
-            return slot == VMenuViews.resultSlot(top.getType())
-                    ? InventoryType.SlotType.RESULT
-                    : InventoryType.SlotType.CONTAINER;
+            return VMenuViews.craftingSlots(type) ? InventoryType.SlotType.CRAFTING : InventoryType.SlotType.CONTAINER;
         }
-        int index = convertSlot(slot);
-        if (index < 9) {
-            return InventoryType.SlotType.QUICKBAR;
+        boolean quickbar;
+        switch (type) {
+            case CRAFTING -> {
+                if (slot < 9) {
+                    return InventoryType.SlotType.ARMOR;
+                }
+                quickbar = slot > 35;
+            }
+            case CRAFTER -> {
+                if (slot == CRAFTER_RESULT) {
+                    return InventoryType.SlotType.RESULT;
+                }
+                quickbar = slot > 35;
+            }
+            // under any other menu the hot bar starts two slots late
+            default -> quickbar = slot >= top.getSize() + getBottomInventory().getSize() - 14;
         }
-        return index >= 36 && index < 40 ? InventoryType.SlotType.ARMOR : InventoryType.SlotType.CONTAINER;
+        return quickbar ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
     }
 
     @Override
     public ItemStack getItem(int slot) {
-        if (slot >= countSlots()) {
+        boolean ofInventories = ofInventories();
+        if (!ofInventories && slot >= menuSlots()) {
             // as Paper: the menu has no such slot
-            throw new IndexOutOfBoundsException("Index " + slot + " out of bounds for length " + countSlots());
+            throw new IndexOutOfBoundsException("Index " + slot + " out of bounds for length " + menuSlots());
         }
         Inventory inv = getInventory(slot);
         if (inv == null) {
             return null;
         }
-        // the menu slot's stack as Paper mirrors it: an empty one is air, not null; the view of a
-        // plugin's own inventory hands out the inventories' stacks (null for an empty slot)
+        // the menu slot's stack as Paper mirrors it: an empty one is air, not null; the inventories'
+        // own stacks are null for an empty slot
         ItemStack item = inv.getItem(convertSlot(slot));
-        return item == null && !(top instanceof VCustomInventory) ? VItemStack.empty() : item;
+        return item == null && !ofInventories ? VItemStack.empty() : item;
     }
 
     @Override
     public void setItem(int slot, ItemStack item) {
-        if (slot >= countSlots()) {
-            // as Paper: the menu has no such slot
-            throw new IndexOutOfBoundsException("Index " + slot + " out of bounds for length " + countSlots());
+        if (ofInventories()) {
+            Inventory inv = getInventory(slot);
+            if (inv != null) {
+                inv.setItem(convertSlot(slot), item);
+            } else if (item != null && !item.isEmpty()) {
+                scatter(item);
+            }
+            return;
         }
-        Inventory inv = getInventory(slot);
-        if (inv != null) {
-            inv.setItem(convertSlot(slot), item);
+        if (slot >= menuSlots()) {
+            // as Paper: the menu has no such slot
+            throw new IndexOutOfBoundsException("Index " + slot + " out of bounds for length " + menuSlots());
+        }
+        if (slot >= 0) {
+            getInventory(slot).setItem(convertSlot(slot), item);
         } else if (item != null && !item.isEmpty()) {
+            // as Paper: any negative slot is outside, the player drops the stack
             dropOutside(item);
         }
+    }
+
+    /**
+     * Outside a view of inventories: as on Paper the stack falls at the player's feet like a broken container's
+     * ({@code Containers.dropItemStack}), which no {@code PlayerDropItemEvent} announces.
+     */
+    private void scatter(ItemStack item) {
+        var random = java.util.concurrent.ThreadLocalRandom.current();
+        Location at = player.getLocation().toBlockLocation();
+        at.add(0.125 + random.nextDouble() * 0.75, random.nextDouble() * 0.75, 0.125 + random.nextDouble() * 0.75);
+        ItemStack left = item.clone();
+        while (left.getAmount() > 0) {
+            ItemStack part = left.asQuantity(Math.min(left.getAmount(), random.nextInt(21) + 10));
+            left.setAmount(left.getAmount() - part.getAmount());
+            player.getWorld().dropItem(at, part, e -> {
+                e.setPickupDelay(0);
+                e.setVelocity(new org.bukkit.util.Vector(spread(random), 0.2 + spread(random), spread(random)));
+            });
+        }
+    }
+
+    /** {@code RandomSource.triangle} around 0 as the drops of containers fly. */
+    private static double spread(java.util.random.RandomGenerator random) {
+        double up = random.nextDouble();
+        return 0.11485000171139836 * (up - random.nextDouble());
     }
 
     /**
@@ -259,7 +395,6 @@ public abstract class VInventoryView implements InventoryView {
 
     @Override
     public int countSlots() {
-        if (top instanceof VPlayerInventory) return 72;
         return top.getSize() + getBottomInventory().getSize();
     }
 

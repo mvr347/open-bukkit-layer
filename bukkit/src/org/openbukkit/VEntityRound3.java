@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -139,16 +138,9 @@ final class VEntityRound3 {
 
     // ----- Reading, setting and acting
 
-    private static <T> T onWorld(Entity e, Supplier<T> body) {
-        if (e instanceof VEntity v && Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(v.worldId(), body);
-        }
-        return body.get();
-    }
-
     static double number(Entity e, int prop, String what) {
         need(what);
-        return onWorld(e, () -> Api.number(VEntityGameActs.value(e, prop, what)));
+        return Api.number(VEntityGameActs.value(e, prop, what));
     }
 
     static boolean flag(Entity e, int prop, String what) {
@@ -172,7 +164,7 @@ final class VEntityRound3 {
     /** Runs an action of entities 1.13; the {@code Value} it wrote. */
     static MemorySegment act(Entity e, int action, long arg, UUID target, String data, String what) {
         need(what);
-        return onWorld(e, () -> NativeProps.act(e, action, arg, target, data, what));
+        return NativeProps.act(e, action, arg, target, data, what);
     }
 
     static boolean actFlag(Entity e, int action, long arg, UUID target, String data, String what) {
@@ -181,12 +173,12 @@ final class VEntityRound3 {
 
     static String actText(Entity e, int action, long arg, String what) {
         need(what);
-        return onWorld(e, () -> NativeProps.actText(e, action, arg, what));
+        return NativeProps.actText(e, action, arg, what);
     }
 
     /** A block position the action wrote as a location in the entity's world, null for none. */
     static Location position(Entity e, MemorySegment v) {
-        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.value_tag.VEC3) {
+        if (v.get(JAVA_INT, SoulCore.Value.tag) != SoulCore.VALUE_TAG_VEC3) {
             return null;
         }
         return new Location(
@@ -405,23 +397,20 @@ final class VEntityRound3 {
                 return;
             }
             need(what);
-            onWorld(this, () -> {
-                var s = Native.scratch();
-                MemorySegment spec = s.alloc(SoulEntities.ActionSpec.SIZE);
-                spec.fill((byte) 0);
-                spec.set(JAVA_INT, SoulEntities.ActionSpec.size, (int) SoulEntities.ActionSpec.SIZE);
-                spec.set(JAVA_INT, SoulEntities.ActionSpec.action, SNIFFER_EXPLORE);
-                spec.set(JAVA_LONG, SoulEntities.ActionSpec.arg, add ? 1 : 0);
-                MemorySegment.copy(
-                        s.pos(location.getBlockX(), location.getBlockY(), location.getBlockZ()),
-                        0,
-                        spec,
-                        SoulEntities.ActionSpec.pos,
-                        SoulCore.BlockPos.SIZE);
-                MemorySegment out = s.alloc(SoulCore.Value.SIZE);
-                Ctx.check(SoulEntities.act(Ctx.current(), s.uuid(getUniqueId()), spec, out), what);
-                return null;
-            });
+            var s = Native.scratch();
+            MemorySegment spec = s.alloc(SoulEntities.ActionSpec.SIZE);
+            spec.fill((byte) 0);
+            spec.set(JAVA_INT, SoulEntities.ActionSpec.size, (int) SoulEntities.ActionSpec.SIZE);
+            spec.set(JAVA_INT, SoulEntities.ActionSpec.action, SNIFFER_EXPLORE);
+            spec.set(JAVA_LONG, SoulEntities.ActionSpec.arg, add ? 1 : 0);
+            MemorySegment.copy(
+                    s.pos(location.getBlockX(), location.getBlockY(), location.getBlockZ()),
+                    0,
+                    spec,
+                    SoulEntities.ActionSpec.pos,
+                    SoulCore.BlockPos.SIZE);
+            MemorySegment out = s.alloc(SoulCore.Value.SIZE);
+            Ctx.check(SoulEntities.act(Ctx.current(), s.uuid(getUniqueId()), spec, out), what);
         }
 
         @Override
@@ -445,7 +434,16 @@ final class VEntityRound3 {
         }
     }
 
-    public interface KSulfurCube extends SulfurCube {
+    /** A sulfur cube: an {@code AgeableMob} with its own age lock that Paper's breeding members leave alone. */
+    public interface KSulfurCube extends SulfurCube, VEntityMobs.KAgeableMob {
+        @Override
+        default boolean canBreed() {
+            return false;
+        }
+
+        @Override
+        default void setBreed(boolean breed) {}
+
         @Override
         default int getFuseTicks() {
             return (int) number(this, SULFUR_CUBE_FUSE, "SulfurCube.getFuseTicks");
@@ -660,54 +658,70 @@ final class VEntityRound3 {
         }
     }
 
-    /** Boats move by Vanilla's own rules now; these tunings are not supported any more, as on Paper. */
+    /**
+     * Boats move by Vanilla's own rules now; Paper still keeps these tunings as fields (unsaved,
+     * without effect, Vanilla's defaults): read back as set.
+     */
     public interface KBoatLegacy extends Boat {
-        @Override
-        @SuppressWarnings("deprecation")
-        default double getMaxSpeed() {
-            throw new UnsupportedOperationException("Not supported anymore");
-        }
+        /** Kept values that are no server property: Paper's work-on-land flag and its tunings. */
+        int KEPT_WORK_ON_LAND = -8;
+
+        int KEPT_MAX_SPEED = -9;
+        int KEPT_OCCUPIED_DECELERATION = -10;
+        int KEPT_UNOCCUPIED_DECELERATION = -11;
 
         @Override
         @SuppressWarnings("deprecation")
+        default double getMaxSpeed() {
+            return ((VEntity) this).kept(KEPT_MAX_SPEED, 0.4);
+        }
+
+        /** As Paper: a negative speed is ignored. */
+        @Override
+        @SuppressWarnings("deprecation")
         default void setMaxSpeed(double speed) {
-            throw new UnsupportedOperationException("Not supported anymore");
+            if (speed >= 0) {
+                ((VEntity) this).keep(KEPT_MAX_SPEED, speed);
+            }
         }
 
         @Override
         @SuppressWarnings("deprecation")
         default double getOccupiedDeceleration() {
-            throw new UnsupportedOperationException("Not supported anymore");
+            return ((VEntity) this).kept(KEPT_OCCUPIED_DECELERATION, 0.2);
         }
 
+        /** As Paper: a negative rate is ignored. */
         @Override
         @SuppressWarnings("deprecation")
         default void setOccupiedDeceleration(double rate) {
-            throw new UnsupportedOperationException("Not supported anymore");
+            if (rate >= 0) {
+                ((VEntity) this).keep(KEPT_OCCUPIED_DECELERATION, rate);
+            }
         }
 
         @Override
         @SuppressWarnings("deprecation")
         default double getUnoccupiedDeceleration() {
-            throw new UnsupportedOperationException("Not supported anymore");
+            return ((VEntity) this).kept(KEPT_UNOCCUPIED_DECELERATION, -1.0);
         }
 
         @Override
         @SuppressWarnings("deprecation")
         default void setUnoccupiedDeceleration(double rate) {
-            throw new UnsupportedOperationException("Not supported anymore");
+            ((VEntity) this).keep(KEPT_UNOCCUPIED_DECELERATION, rate);
         }
 
         @Override
         @SuppressWarnings("deprecation")
         default boolean getWorkOnLand() {
-            throw new UnsupportedOperationException("Not supported anymore");
+            return ((VEntity) this).kept(KEPT_WORK_ON_LAND, 0) != 0;
         }
 
         @Override
         @SuppressWarnings("deprecation")
         default void setWorkOnLand(boolean workOnLand) {
-            throw new UnsupportedOperationException("Not supported anymore");
+            ((VEntity) this).keep(KEPT_WORK_ON_LAND, workOnLand ? 1 : 0);
         }
     }
 

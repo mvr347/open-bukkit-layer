@@ -375,7 +375,10 @@ public final class PaperMembers {
         world.setThunderDuration(weather);
     }
 
-    /** Paper's {@code GameRules.set(rule, value, level)}: the rule of that world. */
+    /**
+     * Paper's {@code GameRules.set(rule, value, level)}: the rule of the rules' world (the level,
+     * which may be null, is only told of the change there).
+     */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void setGameRule(
             net.minecraft.world.level.gamerules.GameRules rules,
@@ -387,7 +390,12 @@ public final class PaperMembers {
         if (bukkit == null) {
             throw new IllegalArgumentException("unknown game rule " + rule);
         }
-        world(level).setGameRule(bukkit, value);
+        org.bukkit.World world = rules instanceof ShadowGameRules own
+                ? (org.bukkit.World) Nms.host().bukkitWorld(own.dimensionName())
+                : level == null ? null : world(level);
+        if (world != null) {
+            world.setGameRule(bukkit, value);
+        }
     }
 
     /** Paper's {@code DamageSource.knownCause(cause)}: a copy of the source that carries a Bukkit damage cause. */
@@ -567,8 +575,6 @@ public final class PaperMembers {
             net.minecraft.world.level.levelgen.WorldGenSettings settings,
             ResourceKey<Level> dimension,
             net.minecraft.world.level.dimension.LevelStem stem,
-            boolean debug,
-            long biomeZoomSeed,
             List<?> spawners,
             boolean tickTime,
             ResourceKey<net.minecraft.world.level.dimension.LevelStem> stemKey,
@@ -669,7 +675,7 @@ public final class PaperMembers {
             com.mojang.serialization.DataResult<T> readExistingSavedData(
                     net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess storage,
                     ResourceKey<Level> dimension,
-                    net.minecraft.core.HolderLookup.Provider registries,
+                    net.minecraft.core.HolderGetter.Provider registries,
                     net.minecraft.world.level.saveddata.SavedDataType<T> type) {
         if (storage == null) {
             return com.mojang.serialization.DataResult.error(() -> "no world storage");

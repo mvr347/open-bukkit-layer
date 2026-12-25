@@ -126,10 +126,14 @@ final class VEntityState {
         }
     }
 
-    /** Pigs and striders: the saddle is the item in their {@code saddle} equipment slot. */
+    /**
+     * Pigs and striders: the saddle is the item in their {@code saddle} equipment slot, counted
+     * only while they are alive (Vanilla's {@code canUseSlot}): a removed one has none.
+     */
     public interface KSteerable extends Steerable {
         @Override
         default boolean hasSaddle() {
+            if (this instanceof VEntity v && v.removedNow()) return false;
             ItemStack saddle = getEquipment().getItem(EquipmentSlot.SADDLE);
             return saddle != null && !saddle.isEmpty();
         }

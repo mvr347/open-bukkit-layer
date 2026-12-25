@@ -2,10 +2,16 @@
 package org.openbukkit.examples.clientviews;
 
 import java.net.URI;
+import java.text.MessageFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.translation.GlobalTranslator;
+import net.kyori.adventure.translation.TranslationStore;
 import org.bukkit.Bukkit;
 import org.bukkit.EntityEffect;
 import org.bukkit.Location;
@@ -26,6 +32,9 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapRenderer;
@@ -44,10 +53,18 @@ import org.bukkit.scoreboard.Team;
  * (pt00001) sees a boss bar, a scoreboard of the plugin and a world border of its own, changes of
  * them, and one-shot effects; the scenario test compares what the bots got on both servers.
  */
-public final class ClientViewsPlugin extends JavaPlugin {
+public final class ClientViewsPlugin extends JavaPlugin implements Listener {
+    /** A skin for the {@code textures} property (Base64 JSON). */
+    private static final String SKIN =
+            "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3Rl"
+                + "eHR1cmUvMzFmNDc3ZWIxYTdiZWVlNjMxYzJjYTY0ZDA2ZjhmNjhmYTkzYTMzODZkMDQ0NTJhYjI3ZjQzYWNkZjFiNjBjYiJ9fX0=";
+
     private BossBar bar;
     private Scoreboard board;
     private WorldBorder border;
+    private TranslationStore.StringBased<MessageFormat> translations;
+    /** What {@link #onJoin} does with the players that join. */
+    private String onJoin = "";
 
     private static Player player(String name) {
         Player p = Bukkit.getPlayerExact(name);
@@ -58,9 +75,57 @@ public final class ClientViewsPlugin extends JavaPlugin {
     }
 
     @Override
+    public void onEnable() {
+        getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    /** What plugins do in their join listener, as {@code cv join:<what>} chose, to the scenario's guests. */
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        Player p = event.getPlayer();
+        if (p.getName().startsWith("pt")) {
+            return;
+        }
+        Location at = new Location(Bukkit.getWorlds().get(0), 0.5, 200, 2.5);
+        switch (onJoin) {
+            case "command" ->
+                Bukkit.dispatchCommand(
+                        Bukkit.getConsoleSender(),
+                        "execute in minecraft:overworld run tp " + p.getName() + " 0.5 200 2.5");
+            case "give" -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "give " + p.getName() + " stone 1");
+            case "teleport" -> p.teleport(at);
+            case "nether" -> p.teleport(new Location(Bukkit.getWorlds().get(1), 0.5, 200, 2.5));
+            case "hide" -> {
+                player("pt00000").hidePlayer(this, p);
+                p.hidePlayer(this, player("pt00001"));
+            }
+            case "hideshow" -> {
+                player("pt00000").hidePlayer(this, p);
+                player("pt00000").showPlayer(this, p);
+            }
+            case "name" -> {
+                p.playerListName(Component.text("[J] " + p.getName()));
+                p.setPlayerListOrder(5);
+            }
+            case "skin" -> {
+                com.destroystokyo.paper.profile.PlayerProfile profile = p.getPlayerProfile();
+                profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", SKIN));
+                p.setPlayerProfile(profile);
+            }
+            case "menu" -> p.openInventory(Bukkit.createInventory(null, 9, Component.text("Join menu")));
+            case "kick" -> p.kick(Component.text("Not today"));
+            default -> {}
+        }
+    }
+
+    @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length != 1) {
             return false;
+        }
+        if (args[0].startsWith("join:")) {
+            onJoin = args[0].substring(5);
+            return true;
         }
         if (args[0].equals("players")) {
             Player b = Bukkit.getPlayerExact("pt00001");
@@ -137,11 +202,90 @@ public final class ClientViewsPlugin extends JavaPlugin {
                                 + names(List.copyOf(b.getTrackedBy())));
             case "shots" -> shots(a, b);
             case "swing" -> a.swingMainHand();
+            case "translated" -> translated(b);
+            case "translatedkick" -> b.kick(Component.translatable("cv.kick"));
+            case "translatedchest" -> translatedChest(b);
             default -> {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Texts with keys of a translation the plugin registers with Adventure's global translator, in
+     * every place Paper renders them for b's locale (and the console's).
+     */
+    private void translated(Player b) {
+        if (translations == null) {
+            translations = TranslationStore.messageFormat(Key.key("openbukkitclientviews", "texts"));
+            for (String key : List.of(
+                    "bar",
+                    "side",
+                    "prefix",
+                    "menu",
+                    "header",
+                    "broadcast",
+                    "item",
+                    "log",
+                    "console",
+                    "kick",
+                    "mob",
+                    "frame")) {
+                translations.register("cv." + key, Locale.US, new MessageFormat("Translated " + key));
+            }
+            GlobalTranslator.translator().addSource(translations);
+        }
+        b.showBossBar(net.kyori.adventure.bossbar.BossBar.bossBar(
+                Component.translatable("cv.bar"),
+                0.5f,
+                net.kyori.adventure.bossbar.BossBar.Color.GREEN,
+                net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS));
+        Scoreboard tb = Bukkit.getScoreboardManager().getNewScoreboard();
+        tb.registerNewObjective("tside", Criteria.DUMMY, Component.translatable("cv.side"))
+                .setDisplaySlot(DisplaySlot.SIDEBAR);
+        Team team = tb.registerNewTeam("tteam");
+        team.prefix(Component.translatable("cv.prefix"));
+        team.addEntry("pt00001");
+        b.setScoreboard(tb);
+        b.sendPlayerListHeader(Component.translatable("cv.header"));
+        Bukkit.broadcast(Component.translatable("cv.broadcast"));
+        ItemStack stack = new ItemStack(Material.STONE);
+        stack.editMeta(m -> m.displayName(Component.translatable("cv.item")));
+        org.bukkit.inventory.Inventory menu = Bukkit.createInventory(null, 9, Component.translatable("cv.menu"));
+        menu.setItem(0, stack);
+        b.openInventory(menu);
+        // A named mob and an item frame with a named item (entity data) in b's sight.
+        World world = b.getWorld();
+        Location at = b.getLocation().getBlock().getLocation();
+        world.spawn(at.clone().add(3, 0, 0), org.bukkit.entity.Pig.class, pig -> {
+            pig.setAI(false);
+            pig.customName(Component.translatable("cv.mob"));
+            pig.setCustomNameVisible(true);
+        });
+        world.getBlockAt(at.clone().add(-3, 0, 0)).setType(Material.STONE);
+        ItemStack framed = new ItemStack(Material.STONE);
+        framed.editMeta(m -> m.displayName(Component.translatable("cv.frame")));
+        world.spawn(at.clone().add(-2, 0, 0), org.bukkit.entity.ItemFrame.class, frame -> {
+            frame.setFacingDirection(org.bukkit.block.BlockFace.EAST, true);
+            frame.setItem(framed);
+        });
+        getComponentLogger().info(Component.translatable("cv.log"));
+        Bukkit.getConsoleSender().sendMessage(Component.translatable("cv.console"));
+        getLogger()
+                .info("plain: "
+                        + PlainTextComponentSerializer.plainText().serialize(Component.translatable("cv.item")));
+    }
+
+    /** A chest with an item named by a translation key, opened for b. */
+    private void translatedChest(Player b) {
+        Block block = b.getLocation().getBlock().getRelative(0, 0, 3);
+        block.setType(Material.CHEST);
+        ItemStack named = new ItemStack(Material.STONE);
+        named.editMeta(m -> m.displayName(Component.translatable("cv.chest")));
+        org.bukkit.block.Chest chest = (org.bukkit.block.Chest) block.getState();
+        chest.getBlockInventory().setItem(0, named);
+        b.openInventory(chest.getInventory());
     }
 
     private static String names(List<Player> players) {

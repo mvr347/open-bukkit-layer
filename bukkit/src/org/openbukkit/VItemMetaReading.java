@@ -147,14 +147,37 @@ final class VItemMetaReading {
                 return components;
             }
         }
-        Map<String, Integer> positions = order;
-        List<Map.Entry<String, Object>> entries = new ArrayList<>(components.entrySet());
-        entries.sort(java.util.Comparator.comparingInt(e -> positions.getOrDefault(
-                e.getKey().startsWith("!") ? e.getKey().substring(1) : e.getKey(), Integer.MAX_VALUE)));
-        Map<String, Object> out = new LinkedHashMap<>();
-        entries.forEach(e -> out.put(e.getKey(), e.getValue()));
+        int n = components.size();
+        String[] keys = components.keySet().toArray(new String[n]);
+        int[] at = new int[n];
+        boolean sorted = true;
+        for (int i = 0; i < n; i++) {
+            String k = keys[i];
+            at[i] = order.getOrDefault(k.startsWith("!") ? k.substring(1) : k, Integer.MAX_VALUE);
+            sorted &= i == 0 || at[i - 1] <= at[i];
+        }
+        if (sorted) {
+            return components;
+        }
+        // a handful of entries: an insertion sort, stable for unknown components
+        for (int i = 1; i < n; i++) {
+            String k = keys[i];
+            int position = at[i];
+            int j = i;
+            for (; j > 0 && at[j - 1] > position; j--) {
+                keys[j] = keys[j - 1];
+                at[j] = at[j - 1];
+            }
+            keys[j] = k;
+            at[j] = position;
+        }
+        Map<String, Object> out = new LinkedHashMap<>(components.size() * 2);
+        for (String k : keys) {
+            out.put(k, components.get(k));
+        }
         return out;
     }
+
     /** A text of a configuration map: JSON as CraftBukkit writes it, else legacy text. */
     static Component configText(Object v) {
         String s = String.valueOf(v);
@@ -204,6 +227,45 @@ final class VItemMetaReading {
             default -> Material.STONE;
         };
         return m;
+    }
+
+    /** The {@code meta-type} of a {@link VItemMeta#serialize()} map: the kind of meta, as Paper names it. */
+    static String metaType(ItemMeta m, Material type) {
+        if (m instanceof org.bukkit.inventory.meta.BookMeta) {
+            return type == Material.WRITTEN_BOOK ? "BOOK_SIGNED" : "BOOK";
+        }
+        if (m instanceof org.bukkit.inventory.meta.ColorableArmorMeta) {
+            return "COLORABLE_ARMOR";
+        }
+        if (m instanceof org.bukkit.inventory.meta.LeatherArmorMeta) {
+            return "LEATHER_ARMOR";
+        }
+        if (m instanceof org.bukkit.inventory.meta.ArmorMeta) {
+            return "ARMOR";
+        }
+        return switch (m) {
+            case org.bukkit.inventory.meta.ShieldMeta x -> "SHIELD";
+            case org.bukkit.inventory.meta.BannerMeta x -> "BANNER";
+            case org.bukkit.inventory.meta.FireworkMeta x -> "FIREWORK";
+            case org.bukkit.inventory.meta.FireworkEffectMeta x -> "FIREWORK_EFFECT";
+            case org.bukkit.inventory.meta.PotionMeta x -> "POTION";
+            case org.bukkit.inventory.meta.SkullMeta x -> "SKULL";
+            case org.bukkit.inventory.meta.EnchantmentStorageMeta x -> "ENCHANTED";
+            case org.bukkit.inventory.meta.BlockStateMeta x -> "TILE_ENTITY";
+            case org.bukkit.inventory.meta.MapMeta x -> "MAP";
+            case org.bukkit.inventory.meta.CompassMeta x -> "COMPASS";
+            case org.bukkit.inventory.meta.CrossbowMeta x -> "CROSSBOW";
+            case org.bukkit.inventory.meta.BundleMeta x -> "BUNDLE";
+            case org.bukkit.inventory.meta.SuspiciousStewMeta x -> "SUSPICIOUS_STEW";
+            case org.bukkit.inventory.meta.KnowledgeBookMeta x -> "KNOWLEDGE_BOOK";
+            case org.bukkit.inventory.meta.SpawnEggMeta x -> "SPAWN_EGG";
+            case org.bukkit.inventory.meta.MusicInstrumentMeta x -> "MUSIC_INSTRUMENT";
+            case org.bukkit.inventory.meta.OminousBottleMeta x -> "OMINOUS_BOTTLE";
+            case org.bukkit.inventory.meta.AxolotlBucketMeta x -> "AXOLOTL_BUCKET";
+            case org.bukkit.inventory.meta.TropicalFishBucketMeta x -> "TROPICAL_FISH_BUCKET";
+            case com.destroystokyo.paper.inventory.meta.ArmorStandMeta x -> "ARMOR_STAND";
+            default -> "UNSPECIFIC";
+        };
     }
 
     static Integer rgb(Object v) {

@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.IntSupplier;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.DyeColor;
@@ -111,7 +110,7 @@ public interface VPlayerFakes extends Player {
         MemorySegment.copy(s.items(lines, 0), 0, spec, SoulPlayers.SignSpec.back, SoulCore.Items.SIZE);
         MemorySegment.copy(
                 s.str(color.name().toLowerCase(Locale.ROOT)), 0, spec, SoulPlayers.SignSpec.color, SoulCore.Str.SIZE);
-        spec.set(JAVA_INT, SoulPlayers.SignSpec.flags, glowing ? SoulPlayers.sign_flag.GLOWING : 0);
+        spec.set(JAVA_INT, SoulPlayers.SignSpec.flags, glowing ? SoulPlayers.SIGN_FLAG_GLOWING : 0);
         SoulPlayers.send_sign(
                 Native.plugin, s.uuid(getUniqueId()), s.pos(loc.getBlockX(), loc.getBlockY(), loc.getBlockZ()), spec);
     }
@@ -139,20 +138,20 @@ public interface VPlayerFakes extends Player {
 
     private static int slot(EquipmentSlot slot) {
         return switch (Objects.requireNonNull(slot, "slot")) {
-            case HAND -> SoulPlayers.equipment_slot.MAINHAND;
-            case OFF_HAND -> SoulPlayers.equipment_slot.OFFHAND;
-            case FEET -> SoulPlayers.equipment_slot.FEET;
-            case LEGS -> SoulPlayers.equipment_slot.LEGS;
-            case CHEST -> SoulPlayers.equipment_slot.CHEST;
-            case HEAD -> SoulPlayers.equipment_slot.HEAD;
-            case BODY -> SoulPlayers.equipment_slot.BODY;
-            case SADDLE -> SoulPlayers.equipment_slot.SADDLE;
+            case HAND -> SoulPlayers.EQUIPMENT_SLOT_MAINHAND;
+            case OFF_HAND -> SoulPlayers.EQUIPMENT_SLOT_OFFHAND;
+            case FEET -> SoulPlayers.EQUIPMENT_SLOT_FEET;
+            case LEGS -> SoulPlayers.EQUIPMENT_SLOT_LEGS;
+            case CHEST -> SoulPlayers.EQUIPMENT_SLOT_CHEST;
+            case HEAD -> SoulPlayers.EQUIPMENT_SLOT_HEAD;
+            case BODY -> SoulPlayers.EQUIPMENT_SLOT_BODY;
+            case SADDLE -> SoulPlayers.EQUIPMENT_SLOT_SADDLE;
         };
     }
 
     /** A new stack handle of a Bukkit stack (the empty stack for null or air). */
     private static long handle(ItemStack item) {
-        return item == null || item.isEmpty() ? SoulCore.item_stack.EMPTY : Api.stack(VItemStack.snbt(item));
+        return item == null || item.isEmpty() ? SoulCore.ITEM_STACK_EMPTY : Api.stack(VItemStack.snbt(item));
     }
 
     @Override
@@ -162,8 +161,8 @@ public interface VPlayerFakes extends Player {
 
     @Override
     default void sendEquipmentChange(LivingEntity entity, Map<EquipmentSlot, ItemStack> items) {
-        Objects.requireNonNull(entity, "Entity cannot be null");
-        Objects.requireNonNull(items, "items cannot be null");
+        if (entity == null) throw new IllegalArgumentException("Entity cannot be null");
+        if (items == null) throw new IllegalArgumentException("items cannot be null");
         if (items.isEmpty()) {
             throw new IllegalArgumentException("items cannot be empty");
         }
@@ -190,9 +189,21 @@ public interface VPlayerFakes extends Player {
 
     // ----- Saved data
 
+    /**
+     * As Paper: the saved position replaces the live one without a teleport, and the player is
+     * back at its place with the client's next packet. A move event's {@code from} stays where
+     * the last one left the player.
+     */
     @Override
     default void loadData() {
+        VPlayer player = (VPlayer) this;
+        player.requireSession();
+        org.bukkit.Location live = player.getLocation();
+        org.bukkit.Location from =
+                player.moveEventAt != null && live.equals(player.movePacketTo) ? player.moveEventAt : live;
         playerData(false);
+        player.moveEventAt = from;
+        player.movePacketTo = player.getLocation();
     }
 
     @Override
@@ -204,28 +215,8 @@ public interface VPlayerFakes extends Player {
         VPlayer player = (VPlayer) this;
         player.requireSession();
         String what = save ? "Player.saveData" : "Player.loadData";
-        if (Ctx.asyncTask()) {
-            Layer.server.scheduler.onWorldAndWait(player.worldId(), () -> {
-                playerData(save);
-                return null;
-            });
-            return;
-        }
-        if (!Ctx.mine()) {
-            throw new IllegalStateException(what + ": no owner context");
-        }
         var uuid = Native.scratch().uuid(getUniqueId());
         Ctx.check(save ? SoulPlayers.save_live(Ctx.current(), uuid) : SoulPlayers.load_data(Ctx.current(), uuid), what);
-    }
-
-    // ----- Calls on the player's world
-
-    /**
-     * Runs a call that needs the player's world: at once when this thread owns it, else as a
-     * task on the world (the call builds its arguments again there).
-     */
-    private void onWorld(IntSupplier call, String what) {
-        ((VPlayer) this).request(call, what);
     }
 
     // ----- Item cooldowns
@@ -253,6 +244,7 @@ public interface VPlayerFakes extends Player {
         if (ticks < 0) {
             throw new IllegalArgumentException("Cannot have negative cooldown");
         }
+        PaperRefusals.syncEvent(material != null ? "PlayerItemCooldownEvent" : "PlayerItemGroupCooldownEvent");
         VPlayer player = (VPlayer) this;
         player.change(() -> {
             int set = ApiEvents.cooldown(this, material, group, ticks);
@@ -318,6 +310,18 @@ public interface VPlayerFakes extends Player {
     // ----- Books and sign editors
 
     @Override
+    default void openBook(net.kyori.adventure.inventory.Book book) {
+        Objects.requireNonNull(book, "book");
+        ItemStack item = new ItemStack(Material.WRITTEN_BOOK);
+        org.bukkit.inventory.meta.BookMeta meta = (org.bukkit.inventory.meta.BookMeta) item.getItemMeta();
+        meta.title(book.title());
+        meta.author(book.author());
+        meta.pages(book.pages());
+        item.setItemMeta(meta);
+        openBook(item);
+    }
+
+    @Override
     default void openBook(ItemStack book) {
         Objects.requireNonNull(book, "book");
         if (book.getType() != Material.WRITTEN_BOOK && book.getType() != Material.WRITABLE_BOOK) {
@@ -325,40 +329,30 @@ public interface VPlayerFakes extends Player {
         }
         UUID uuid = getUniqueId();
         String snbt = VItemStack.snbt(book);
-        onWorld(
-                () -> {
-                    long stack = Api.stack(snbt);
-                    try {
-                        return SoulPlayers.open_book(
-                                Ctx.current(), Native.scratchKept().uuid(uuid), stack);
-                    } finally {
-                        Api.release(stack);
-                    }
-                },
-                "Player.openBook");
-    }
-
-    @Override
-    default void openBook(net.kyori.adventure.inventory.Book book) {
-        Objects.requireNonNull(book, "book");
-        ItemStack stack = ItemStack.of(Material.WRITTEN_BOOK);
-        org.bukkit.inventory.meta.BookMeta meta = (org.bukkit.inventory.meta.BookMeta) stack.getItemMeta();
-        meta.title(book.title());
-        meta.author(book.author());
-        meta.pages(book.pages());
-        stack.setItemMeta(meta);
-        openBook(stack);
+        ((VPlayer) this)
+                .request(
+                        () -> {
+                            long stack = Api.stack(snbt);
+                            try {
+                                return SoulPlayers.open_book(
+                                        Ctx.current(), Native.scratchKept().uuid(uuid), stack);
+                            } finally {
+                                Api.release(stack);
+                            }
+                        },
+                        "Player.openBook");
     }
 
     private void openSign(int x, int y, int z, Side side) {
         UUID uuid = getUniqueId();
         boolean front = Objects.requireNonNull(side, "side") == Side.FRONT;
-        onWorld(
-                () -> {
-                    var s = Native.scratch();
-                    return SoulPlayers.open_sign(Ctx.current(), s.uuid(uuid), s.pos(x, y, z), front ? 1 : 0);
-                },
-                "Player.openSign");
+        ((VPlayer) this)
+                .request(
+                        () -> {
+                            var s = Native.scratch();
+                            return SoulPlayers.open_sign(Ctx.current(), s.uuid(uuid), s.pos(x, y, z), front ? 1 : 0);
+                        },
+                        "Player.openSign");
     }
 
     @Override

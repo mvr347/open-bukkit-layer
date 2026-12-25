@@ -71,7 +71,7 @@ final class Navigators {
                 }
                 return false;
             }
-            double nav = Npcs.get(entity, SoulEntities.prop.NAVIGATING);
+            double nav = Npcs.get(entity, SoulEntities.PROP_NAVIGATING);
             return nav == 0;
         }
     }
@@ -131,7 +131,7 @@ final class Navigators {
 
         @Override
         public void update() {
-            if (++ticks >= REPATH_TICKS || Npcs.get(entity, SoulEntities.prop.NAVIGATING) == 0) {
+            if (++ticks >= REPATH_TICKS || Npcs.get(entity, SoulEntities.PROP_NAVIGATING) == 0) {
                 setPath();
             }
         }

@@ -100,7 +100,7 @@ final class VDatapacks implements DatapackManager {
                         try {
                             out.add(of("file/" + name, PluginPacks.title(p, name), meta, source));
                         } catch (IllegalArgumentException | IllegalStateException e) {
-                            Native.log(SoulCore.log_level.WARN, "Invalid data pack metadata at " + p + ": " + e);
+                            Native.log(SoulCore.LOG_LEVEL_WARN, "Invalid data pack metadata at " + p + ": " + e);
                         }
                     }
                 }
@@ -149,7 +149,7 @@ final class VDatapacks implements DatapackManager {
                 }
             }
         } catch (java.util.zip.ZipException | RuntimeException e) {
-            Native.log(SoulCore.log_level.WARN, "Invalid data pack metadata at " + pack + ": " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Invalid data pack metadata at " + pack + ": " + e);
             return null;
         } catch (IOException e) {
             throw new IllegalStateException("Cannot read data pack " + pack, e);

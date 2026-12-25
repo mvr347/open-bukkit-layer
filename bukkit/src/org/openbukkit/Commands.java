@@ -92,12 +92,12 @@ final class Commands {
                 if (shape == null) {
                     shape = List.of(
                             new CommandTrees.Node(
-                                    -1, SoulCommands.node.LITERAL, tree.getKey(), 0, null, null, true, 0, permission),
+                                    -1, SoulCommands.NODE_LITERAL, tree.getKey(), 0, null, null, true, 0, permission),
                             new CommandTrees.Node(
                                     0,
-                                    SoulCommands.node.ARGUMENT,
+                                    SoulCommands.NODE_ARGUMENT,
                                     "args",
-                                    SoulCommands.arg.GREEDY_STRING,
+                                    SoulCommands.ARG_GREEDY_STRING,
                                     null,
                                     null,
                                     true,
@@ -117,14 +117,14 @@ final class Commands {
                 spec.set(ADDRESS, SoulCommands.CommandSpec.suggest, suggest);
                 spec.set(ADDRESS, SoulCommands.CommandSpec.user, MemorySegment.NULL);
                 int status = SoulCommands.add(Native.plugin, spec);
-                if (status == SoulCore.status.WRONG_PHASE) {
+                if (status == SoulCore.STATUS_WRONG_PHASE) {
                     late = false;
                     Native.log(
-                            SoulCore.log_level.WARN,
+                            SoulCore.LOG_LEVEL_WARN,
                             "The server takes no commands after the start: "
                                     + "commands registered in onEnable work but are not in the players' command list");
                     break;
-                } else if (status == SoulCore.status.OK) {
+                } else if (status == SoulCore.STATUS_OK) {
                     added++;
                 }
             }
@@ -150,7 +150,7 @@ final class Commands {
         n.set(
                 JAVA_INT,
                 SoulCommands.CommandNode.arg_type,
-                node.kind() == SoulCommands.node.ARGUMENT ? node.argType() : 0);
+                node.kind() == SoulCommands.NODE_ARGUMENT ? node.argType() : 0);
         if (node.min() != null) {
             n.set(JAVA_INT, SoulCommands.CommandNode.has_min, 1);
             n.set(JAVA_DOUBLE, SoulCommands.CommandNode.min, node.min());
@@ -175,38 +175,39 @@ final class Commands {
      * layer does not know (e.g. during a reload), or for a missing or too short record: such a
      * command is refused, it never runs as the console.
      */
-    static final boolean LEGACY_COMMANDS = SoulCommands.hostMinor() < 3;
-
     static CommandSender sender(MemorySegment pointer) {
         if (pointer.equals(MemorySegment.NULL)) {
             return null;
         }
-        return senderRecord(pointer.reinterpret(SoulCommands.Sender.SIZE));
-    }
-
-    private static CommandSender senderRecord(MemorySegment rec) {
-        if (!LEGACY_COMMANDS
-                && Integer.toUnsignedLong(rec.get(JAVA_INT, SoulCommands.Sender.size)) < SoulCommands.Sender.SIZE) {
+        MemorySegment rec = pointer.reinterpret(SoulCommands.Sender.SIZE);
+        long size = Integer.toUnsignedLong(rec.get(JAVA_INT, SoulCommands.Sender.size));
+        // Before commands 1.9 the record ends before the answer.
+        if (size < SoulCommands.Sender.answer) {
             return null;
         }
-        int kind = rec.get(JAVA_INT, LEGACY_COMMANDS ? 0L : SoulCommands.Sender.kind);
-        if (kind == SoulCommands.sender.CONSOLE) {
-            return Layer.server.console;
+        int kind = rec.get(JAVA_INT, SoulCommands.Sender.kind);
+        long answer = size < SoulCommands.Sender.SIZE ? 0 : rec.get(JAVA_LONG, SoulCommands.Sender.answer);
+        CommandSender console = answer == 0 ? Layer.server.console : VRemoteConsole.of(null, answer);
+        if (kind == SoulCommands.SENDER_CONSOLE) {
+            return console;
         }
-        if (kind == SoulCommands.sender.PLAYER) {
+        if (kind == SoulCommands.SENDER_PLAYER) {
             VPlayer p =
                     Layer.server.players.get(Native.uuid(rec.asSlice(SoulCommands.Sender.entity, SoulCore.Uuid.SIZE)));
             if (p != null) {
                 return p;
             }
-        } else if (kind == SoulCommands.sender.ENTITY) {
+        } else if (kind == SoulCommands.SENDER_ENTITY) {
+            if (console instanceof VRemoteConsole) {
+                return console; // as on Paper: the sender stays who sent the command
+            }
             // `/execute as` a non-player entity: the original sender is not known here.
             org.bukkit.entity.Entity e =
                     Layer.server.getEntity(Native.uuid(rec.asSlice(SoulCommands.Sender.entity, SoulCore.Uuid.SIZE)));
             if (e != null) {
-                return VSenders.proxied(Layer.server.console, e);
+                return VSenders.proxied(console, e);
             }
-        } else if (kind == SoulCommands.sender.COMMAND_BLOCK) {
+        } else if (kind == SoulCommands.SENDER_COMMAND_BLOCK) {
             VWorld world =
                     Layer.server.world(rec.get(JAVA_INT, SoulCommands.Sender.world + SoulCore.WorldHandle.index));
             if (world != null) {
@@ -219,20 +220,39 @@ final class Commands {
         return null;
     }
 
+    private static synchronized String label(int number) {
+        return LABELS.get(number - 1);
+    }
+
+    /** The part of a whole line that is the command {@code label}: after {@code /execute ... run} it is not the start. */
+    static String ownPart(String line, String label) {
+        int at = 0;
+        while (!startsWithWord(line, at, label)) {
+            int run = line.indexOf(" run ", at);
+            if (run < 0) {
+                return line;
+            }
+            at = run + " run ".length();
+        }
+        return line.substring(at);
+    }
+
+    private static boolean startsWithWord(String line, int at, String word) {
+        int end = at + word.length();
+        return line.startsWith(word, at) && (end == line.length() || line.charAt(end) == ' ');
+    }
+
     private static int execute(MemorySegment user, MemorySegment ctx, MemorySegment invocation, MemorySegment result) {
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
         try {
-            MemorySegment inv = invocation.reinterpret(LEGACY_COMMANDS ? 96L : SoulCommands.CommandInvocation.SIZE);
-            int number = inv.get(JAVA_INT, LEGACY_COMMANDS ? 4L : SoulCommands.CommandInvocation.command);
-            String line = Events.str(inv, LEGACY_COMMANDS ? 64L : SoulCommands.CommandInvocation.line).strip();
-            CommandSender who = LEGACY_COMMANDS
-                    ? senderRecord(inv.asSlice(8L, 56L))
-                    : sender(inv.get(ADDRESS, SoulCommands.CommandInvocation.sender));
+            MemorySegment inv = invocation.reinterpret(SoulCommands.CommandInvocation.SIZE);
+            int number = inv.get(JAVA_INT, SoulCommands.CommandInvocation.command);
+            String line = Events.str(inv, SoulCommands.CommandInvocation.line).strip();
+            CommandSender who = sender(inv.get(ADDRESS, SoulCommands.CommandInvocation.sender));
             boolean ok;
             if (who == null) {
-                Native.log(SoulCore.log_level.WARN, "The command /" + line + " was refused: its sender is unknown");
+                Native.log(SoulCore.LOG_LEVEL_WARN, "The command /" + line + " was refused: its sender is unknown");
                 ok = false;
             } else if (number == DIAG) {
                 String[] words = line.split(" +");
@@ -240,51 +260,79 @@ final class Commands {
             } else {
                 // On the main thread, which may use every world, as Bukkit commands expect: the
                 // server runs plugin commands (the console's too) without world access.
-                String label = line.split(" ", 2)[0];
+                String label = label(number);
                 ok = Layer.server.commandMap.getCommand(label) != null;
-                Layer.server.scheduler.onMain(() -> dispatch(who, line));
+                String own = ownPart(line, label);
+                String blocked = VanillaDispatch.blockedLabel(label);
+                if (blocked == null || blocked.equals(label)) {
+                    dispatchOnMain(who, own);
+                } else {
+                    // Another label of a blocked command: the server decides who may run it.
+                    onMain(who, () -> VanillaDispatch.run(who, "/" + VanillaDispatch.relabel(own, blocked), false));
+                }
             }
             result.reinterpret(4).set(JAVA_INT, 0, ok ? 1 : 0);
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.ERROR, "Command failed: " + Native.trace(t));
-            return SoulCore.status.ERROR;
+            Native.log(SoulCore.LOG_LEVEL_ERROR, "Command failed: " + Native.trace(t));
+            return SoulCore.STATUS_ERROR;
         } finally {
             Ctx.set(previous);
-            Native.epoch++;
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
+    }
+
+    /** Runs a command line of the console or a remote console on the main thread; a remote client's answer waits for it. */
+    static void dispatchOnMain(CommandSender who, String line) {
+        onMain(who, () -> dispatch(who, line));
+    }
+
+    private static void onMain(CommandSender who, Runnable run) {
+        Runnable done = VRemoteConsole.hold(who);
+        try {
+            Layer.server.scheduler.onMain(() -> {
+                try {
+                    run.run();
+                } finally {
+                    done.run();
+                }
+            });
+        } catch (RuntimeException | Error e) {
+            done.run();
+            throw e;
+        }
     }
 
     /** Runs a command line of the command map; false when it has no such command. */
     static boolean dispatch(CommandSender who, String line) {
-        long start = System.nanoTime();
         try {
-            return Layer.server.commandMap.dispatch(who, line);
+            return CommandOrder.run(() -> Layer.server.commandMap.dispatch(who, line));
         } catch (org.bukkit.command.CommandException e) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     e.getMessage() + ": " + Native.trace(e.getCause() != null ? e.getCause() : e));
             // Paper's answer to a command that threw (Brigadier's generic failure).
-            who.sendMessage(net.kyori.adventure.text.Component.translatable(
-                    "command.failed", net.kyori.adventure.text.format.NamedTextColor.RED));
-            return false;
-        } finally {
-            long took = (System.nanoTime() - start) / 1_000_000;
-            if (took >= VScheduler.SlowTasks.SLOW_MS) {
-                Native.log(
-                        SoulCore.log_level.WARN,
-                        "Slow command /" + line + " by " + who.getName() + " took " + took + " ms");
+            var failed = net.kyori.adventure.text.Component.translatable(
+                    "command.failed", net.kyori.adventure.text.format.NamedTextColor.RED);
+            if (who instanceof VRemoteConsole remote) {
+                remote.fail(failed);
+            } else {
+                who.sendMessage(failed);
             }
+            return false;
         }
     }
 
     private static final org.apache.logging.log4j.Logger COMMAND_LOG =
             org.apache.logging.log4j.LogManager.getLogger("Minecraft");
 
+    /** Through the logging back end, as on Paper: console filters (e.g. AuthMe's for passwords) apply. */
+    static void logged(VPlayer player, String line) {
+        COMMAND_LOG.info(player.getName() + " issued server command: " + line);
+    }
+
     /** A player's Bukkit command: runs on the main thread at the start of the next tick. */
     static void runAsPlayer(VPlayer player, String line) {
-        // Through the logging back end, as on Paper: console filters (e.g. AuthMe's for passwords) apply.
-        COMMAND_LOG.info(player.getName() + " issued server command: /" + line);
+        logged(player, "/" + line);
         Layer.server.scheduler.onMain(() -> {
             if (player.isOnline()) {
                 dispatch(player, line);
@@ -334,36 +382,22 @@ final class Commands {
     }
 
     private static int suggest(MemorySegment user, MemorySegment ctx, MemorySegment request, MemorySegment sink) {
-        MemorySegment previous = Ctx.current();
+        MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
-        Native.epoch++;
         try {
-            MemorySegment req;
-            int number;
-            String remaining;
-            CommandSender who;
-            Location at;
-            if (LEGACY_COMMANDS) {
-                req = request.reinterpret(96L);
-                number = req.get(JAVA_INT, 4L);
-                remaining = Events.str(req, 64L);
-                who = senderRecord(req.asSlice(8L, 56L));
-                at = null;
-            } else {
-                long size = Integer.toUnsignedLong(
-                        request.reinterpret(JAVA_INT.byteSize()).get(JAVA_INT, 0));
-                if (size < SoulCommands.SuggestRequest.has_rotation) {
-                    return SoulCore.status.INVALID_ARGUMENT;
-                }
-                req = request.reinterpret(Math.min(size, SoulCommands.SuggestRequest.SIZE));
-                number = req.get(JAVA_INT, SoulCommands.SuggestRequest.provider);
-                remaining = Events.str(req, SoulCommands.SuggestRequest.remaining);
-                who = sender(req.get(ADDRESS, SoulCommands.SuggestRequest.sender));
-                at = suggestionLocation(req);
+            long size = Integer.toUnsignedLong(
+                    request.reinterpret(JAVA_INT.byteSize()).get(JAVA_INT, 0));
+            if (size < SoulCommands.SuggestRequest.has_rotation) {
+                return SoulCore.STATUS_INVALID_ARGUMENT;
             }
+            MemorySegment req = request.reinterpret(Math.min(size, SoulCommands.SuggestRequest.SIZE));
+            int number = req.get(JAVA_INT, SoulCommands.SuggestRequest.provider);
+            String remaining = Events.str(req, SoulCommands.SuggestRequest.remaining);
+            CommandSender who = sender(req.get(ADDRESS, SoulCommands.SuggestRequest.sender));
             if (who == null) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
+            Location at = suggestionLocation(req);
             List<String> found;
             String prefix = "";
             if (number > PROVIDERS) {
@@ -372,11 +406,21 @@ final class Commands {
                 found = complete(who, LABELS.get(number - 1) + " " + remaining, at);
                 int lastSpace = remaining.lastIndexOf(' ');
                 prefix = lastSpace < 0 ? "" : remaining.substring(0, lastSpace + 1);
+                // As on Paper, the completions replace only the last word: from 1.7 the host
+                // takes where they begin, older hosts get the earlier words in front.
+                if (!prefix.isEmpty() && req.byteSize() >= SoulCommands.SuggestRequest.SIZE) {
+                    MemorySegment start = req.get(ADDRESS, SoulCommands.SuggestRequest.start);
+                    if (!start.equals(MemorySegment.NULL)) {
+                        start.reinterpret(JAVA_INT.byteSize())
+                                .set(JAVA_INT, 0, prefix.getBytes(StandardCharsets.UTF_8).length);
+                        prefix = "";
+                    }
+                }
             } else {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             if (found == null || found.isEmpty()) {
-                return SoulCore.status.OK;
+                return SoulCore.STATUS_OK;
             }
             MemorySegment s = sink.reinterpret(SoulCore.ListSink.SIZE);
             long fn = s.get(ADDRESS, SoulCore.ListSink.push).address();
@@ -393,17 +437,16 @@ final class Commands {
                 }
             }
         } catch (Throwable t) {
-            Native.log(SoulCore.log_level.WARN, "Tab completion failed: " + Native.trace(t));
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Tab completion failed: " + Native.trace(t));
         } finally {
             Ctx.set(previous);
-            Native.epoch++;
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     /** The command source in this request, after sender validation. Providers have no world access. */
     static Location suggestionLocation(MemorySegment req) {
-        if (req.byteSize() < SoulCommands.SuggestRequest.SIZE
+        if (req.byteSize() < SoulCommands.SuggestRequest.pitch + JAVA_FLOAT.byteSize()
                 || req.get(JAVA_INT, SoulCommands.SuggestRequest.has_rotation) == 0) {
             return null;
         }
@@ -432,7 +475,7 @@ final class Commands {
 
     private static List<String> completeLine(CommandSender who, String line, Location at) {
         var async = new com.destroystokyo.paper.event.server.AsyncTabCompleteEvent(who, "/" + line, true, null);
-        Layer.server.pluginManager.callEvent(async);
+        Layer.server.pluginManager.fire(async);
         if (async.isCancelled()) {
             return List.of();
         }
@@ -442,7 +485,7 @@ final class Commands {
         List<String> found = Layer.server.commandMap.tabComplete(who, line, at == null ? null : at.clone());
         var event = new org.bukkit.event.server.TabCompleteEvent(
                 who, "/" + line, found == null ? new ArrayList<>() : new ArrayList<>(found), true, at);
-        Layer.server.pluginManager.callEvent(event);
+        Layer.server.pluginManager.fire(event);
         return event.isCancelled() ? List.of() : event.getCompletions();
     }
 
@@ -456,11 +499,58 @@ final class Commands {
             var fn = Native.upcall(Commands.class, "permission", SoulSlots.Fn.PermissionFn);
             status = SoulSlots.permissions(Native.plugin, fn, MemorySegment.NULL);
         }
-        if (status != SoulCore.status.OK) {
+        if (status != SoulCore.STATUS_OK) {
             Native.log(
-                    SoulCore.log_level.WARN,
+                    SoulCore.LOG_LEVEL_WARN,
                     "Another plugin provides permissions (" + status
                             + "): server commands do not see Bukkit permissions");
+        }
+        if (serverAnnouncesOperators()) {
+            Api.subscribe(
+                    SoulEvents.EVENT_PERMISSIONS_CHANGED,
+                    SoulCore.PRIORITY_LOWEST,
+                    0,
+                    Native.upcall(Commands.class, "operatorChanged", SoulEvents.Fn.EventFn),
+                    MemorySegment.NULL);
+        }
+    }
+
+    /** Whether the server fires PERMISSIONS_CHANGED for changed operators itself (events 1.72). */
+    static boolean serverAnnouncesOperators() {
+        return SoulEvents.hostMinor() >= 72;
+    }
+
+    /**
+     * PERMISSIONS_CHANGED, before the server's own plugins handle it: what they ask then is
+     * already answered with the player's new operator state.
+     */
+    @SuppressWarnings("unused")
+    private static int operatorChanged(MemorySegment user, MemorySegment ctx, MemorySegment header) {
+        MemorySegment previous = Ctx.callback();
+        Ctx.set(ctx);
+        try {
+            MemorySegment event = header.reinterpret(SoulEvents.PermissionsEvent.SIZE);
+            if (Layer.server.getPlayer(Events.uuid(event, SoulEvents.PermissionsEvent.player)) instanceof VPlayer p) {
+                p.checkOp();
+            }
+        } catch (Throwable t) {
+            RepeatedErrors.log(SoulCore.LOG_LEVEL_ERROR, "A changed operator's permissions failed", t);
+        } finally {
+            Ctx.set(previous);
+        }
+        return SoulCore.STATUS_OK;
+    }
+
+    /**
+     * Tells the server's own plugins that any permission of the player may have changed
+     * (PERMISSIONS_CHANGED), once per tick however often it is called. The command tree goes out
+     * only when a plugin calls {@code Player.updateCommands}, as on Paper. Servers before commands
+     * 1.12 have no such call; without the provider's place (another plugin has it) the server
+     * refuses it, as Bukkit's permissions do not count there.
+     */
+    static void permissionsChanged(UUID player) {
+        if (SoulCommands.hostMinor() >= 12) {
+            SoulCommands.permissions_changed(Native.plugin, Native.scratch().uuid(player), 0);
         }
     }
 
@@ -470,7 +560,7 @@ final class Commands {
 
     private static int permissionWithLocation(
             MemorySegment user, MemorySegment uuid, MemorySegment node, MemorySegment location, MemorySegment out) {
-        int answer = SoulCommands.permission.UNDEFINED;
+        int answer = SoulCommands.PERMISSION_UNDEFINED;
         try {
             VPlayer p = Layer.server.players.get(Native.uuid(uuid));
             if (p != null) {
@@ -486,29 +576,31 @@ final class Commands {
                 answer = permissionFor(p, Native.string(node).toLowerCase(Locale.ROOT), at);
             }
         } catch (Throwable t) {
-            answer = SoulCommands.permission.DENY;
-            Native.log(SoulCore.log_level.WARN, "Permission check failed: " + Native.trace(t));
+            // The host denies; `permission_state` reports the failure.
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Permission check failed: " + Native.trace(t));
+            return SoulCore.STATUS_ERROR;
         }
         out.reinterpret(4).set(JAVA_INT, 0, answer);
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     static int permissionFor(VPlayer p, String name, Location at) {
         return source(p, at).call(() -> {
             Boolean required = name.startsWith(CommandTrees.REQUIREMENT) ? CommandTrees.requirement(p, name) : null;
             if (required != null) {
-                return required ? SoulCommands.permission.ALLOW : SoulCommands.permission.DENY;
+                return required ? SoulCommands.PERMISSION_ALLOW : SoulCommands.PERMISSION_DENY;
             }
             if (name.startsWith(NODE)) {
                 return mayUse(p, name.substring(NODE.length()))
-                        ? SoulCommands.permission.ALLOW
-                        : SoulCommands.permission.DENY;
+                        ? SoulCommands.PERMISSION_ALLOW
+                        : SoulCommands.PERMISSION_DENY;
             }
-            if (p.isPermissionSet(name) || Layer.server.pluginManager.getPermission(name) != null) {
+            boolean set = PermissionOrigin.isSet(p.permissible(), name);
+            if (set || Layer.server.pluginManager.getPermission(name) != null || p.isPermissionSet(name)) {
                 // A registered permission's default counts too.
-                return p.hasPermission(name) ? SoulCommands.permission.ALLOW : SoulCommands.permission.DENY;
+                return PermissionOrigin.answer(p.hasPermission(name), set, SoulCommands.hostMinor());
             }
-            return SoulCommands.permission.UNDEFINED;
+            return SoulCommands.PERMISSION_UNDEFINED;
         });
     }
 

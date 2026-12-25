@@ -63,6 +63,7 @@ final class CompatCheck {
         String msg = t.getMessage();
         info.lastError = t.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : ": " + msg);
         info.lastFrame = topFrame(t);
+        PerfMonitor.recordError(plugin, context, t);
     }
 
     static void recordCircular(String plugin) {
@@ -113,6 +114,7 @@ final class CompatCheck {
         checkLoveAuth(server, out);
         checkLoveEssential(server, out);
         checkSpawn(server, out);
+        out.add(new Entry(Status.OK, "Probe:WrongOwnerDefers", PerfMonitor.wrongOwnerSummary()));
 
         return out;
     }
@@ -311,36 +313,48 @@ final class CompatCheck {
 
     private static void checkSpawn(VServer server, List<Entry> out) {
         World spawn = server.getWorld("spawn");
+        if (spawn == null && !server.worlds.isEmpty()) {
+            spawn = server.worlds.get(0);
+        }
         if (spawn == null) {
             out.add(new Entry(Status.FAIL, "Probe:Spawn", "world=null"));
             return;
         }
-        World byUid = server.getWorld(java.util.UUID.fromString("fd876f5c-362e-4fa8-ab04-a7ff425a620d"));
+        World byUid = server.getWorld(spawn.getUID());
         boolean uidMatch = byUid == spawn;
-        boolean loaded = spawn.isChunkLoaded(0, -2);
-        String detail = "byUidMatch=" + uidMatch + ", uid=" + spawn.getUID() + ", chunk(0,-2)=" + loaded;
+        org.bukkit.Location loc = spawn.getSpawnLocation();
+        int bx = loc.getBlockX();
+        int by = loc.getBlockY();
+        int bz = loc.getBlockZ();
+        int cx = bx >> 4;
+        int cz = bz >> 4;
+        boolean loaded = spawn.isChunkLoaded(cx, cz);
+        String detail = "world=" + spawn.getName() + ", byUidMatch=" + uidMatch + ", uid=" + spawn.getUID()
+                + ", chunk(" + cx + "," + cz + ")=" + loaded;
         out.add(new Entry(uidMatch ? Status.OK : Status.FAIL, "Probe:Spawn", detail));
-        spawn.getChunkAtAsync(0, -2, false).whenComplete((chunk, err) -> {
+        World targetWorld = spawn;
+        spawn.getChunkAtAsync(cx, cz, false).whenComplete((chunk, err) -> {
             if (err != null || chunk == null) {
-                Native.log(SoulCore.log_level.WARN,
-                        "[CompatCheck] [FAIL] Probe:SpawnAsync - chunk(0,-2)=" + (chunk != null)
+                Native.log(SoulCore.LOG_LEVEL_WARN,
+                        "[CompatCheck] [FAIL] Probe:SpawnAsync - chunk(" + cx + "," + cz + ")=" + (chunk != null)
                                 + ", err=" + (err == null ? "null" : err.toString()));
                 return;
             }
-            String ground = spawn.getBlockAt(5, 10, -29).getType().name();
-            String feet = spawn.getBlockAt(5, 11, -29).getType().name();
-            String head = spawn.getBlockAt(5, 12, -29).getType().name();
-            Native.log(SoulCore.log_level.INFO,
-                    "[CompatCheck] [OK] Probe:SpawnAsync - chunk(0,-2)=true, blocks(5,10..12,-29)="
+            String ground = targetWorld.getBlockAt(bx, by - 1, bz).getType().name();
+            String feet = targetWorld.getBlockAt(bx, by, bz).getType().name();
+            String head = targetWorld.getBlockAt(bx, by + 1, bz).getType().name();
+            Native.log(SoulCore.LOG_LEVEL_INFO,
+                    "[CompatCheck] [OK] Probe:SpawnAsync - chunk(" + cx + "," + cz + ")=true, blocks("
+                            + bx + "," + (by - 1) + ".." + (by + 1) + "," + bz + ")="
                             + ground + "/" + feet + "/" + head);
-            probeSpawnEntities(spawn);
+            probeSpawnEntities(targetWorld, bx + 0.5, by, bz + 0.5);
         });
     }
 
-    private static void probeSpawnEntities(World spawn) {
-        org.bukkit.Location at = new org.bukkit.Location(spawn, 5.5, 11.0, -29.5);
+    private static void probeSpawnEntities(World spawn, double x, double y, double z) {
+        org.bukkit.Location at = new org.bukkit.Location(spawn, x, y, z);
         org.bukkit.NamespacedKey testKey = new org.bukkit.NamespacedKey("compat", "probe");
-        boolean interactSub = Events.subscribed.contains(org.openbukkit.abi.SoulEvents.event.PLAYER_INTERACT_ENTITY);
+        boolean interactSub = Events.subscribed.contains(org.openbukkit.abi.SoulEventsPart1.EVENT_PLAYER_INTERACT_ENTITY);
         String mannequinResult;
         try {
             org.bukkit.entity.Mannequin m = spawn.spawn(at, org.bukkit.entity.Mannequin.class, e -> {
@@ -450,12 +464,12 @@ final class CompatCheck {
         boolean ok = interactSub && mannequinResult.startsWith("ok(") && interactionResult.startsWith("ok(")
                 && displayResult.startsWith("ok(") && openBookAdvOk;
         Native.log(
-                ok ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                ok ? SoulCore.LOG_LEVEL_INFO : SoulCore.LOG_LEVEL_WARN,
                 "[CompatCheck] [" + (ok ? "OK" : "FAIL") + "] Probe:Entities - interactEventSub="
                         + interactSub + ", mannequin=" + mannequinResult + ", interaction=" + interactionResult
                         + ", displays=" + displayResult + ", openBookAdv=" + openBookAdvOk);
         Native.log(
-                respawnOk ? SoulCore.log_level.INFO : SoulCore.log_level.WARN,
+                respawnOk ? SoulCore.LOG_LEVEL_INFO : SoulCore.LOG_LEVEL_WARN,
                 "[CompatCheck] [" + (respawnOk ? "OK" : "WARN") + "] Probe:HostCaps - playersMinor="
                         + playersMinor + ", entitiesMinor=" + entitiesMinor
                         + ", respawnApi=" + respawnOk);
@@ -657,14 +671,14 @@ final class CompatCheck {
                     issues.add("[" + label + "] " + e.name + " - " + e.detail);
                 }
             }
-            Native.log(SoulCore.log_level.INFO,
+            Native.log(SoulCore.LOG_LEVEL_INFO,
                     "[CompatCheck] Startup summary: OK=" + ok + ", WARN=" + warn + ", FAIL=" + fail
                             + " (run /compatcheck for full colored list)");
             for (String line : probes) {
-                Native.log(SoulCore.log_level.INFO, "[CompatCheck] " + line);
+                Native.log(SoulCore.LOG_LEVEL_INFO, "[CompatCheck] " + line);
             }
             for (String line : issues) {
-                Native.log(SoulCore.log_level.WARN, "[CompatCheck] " + line);
+                Native.log(SoulCore.LOG_LEVEL_WARN, "[CompatCheck] " + line);
             }
         }));
     }

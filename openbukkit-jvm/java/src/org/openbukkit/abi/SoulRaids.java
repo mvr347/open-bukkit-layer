@@ -3,6 +3,7 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
@@ -16,14 +17,11 @@ public final class SoulRaids {
     public static final int VERSION_MAJOR = 1;
     public static final int VERSION_MINOR = 0;
 
-    /** Constants raid_status. */
-    public static final class raid_status {
-        private raid_status() {}
-        public static final int ONGOING = 0;
-        public static final int VICTORY = 1;
-        public static final int LOSS = 2;
-        public static final int STOPPED = 3;
-    }
+    // Constants raid_status.
+    public static final int RAID_STATUS_ONGOING = 0;
+    public static final int RAID_STATUS_VICTORY = 1;
+    public static final int RAID_STATUS_LOSS = 2;
+    public static final int RAID_STATUS_STOPPED = 3;
 
     /** Record RaidInfo: layout, size and field offsets. */
     public static final class RaidInfo {
@@ -78,12 +76,14 @@ public final class SoulRaids {
     }
     /** raids.list [read(world)] -> Each<RaidInfo> (normal). */
     public static int list(MemorySegment ctx, MemorySegment world, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("raids.list");
         Native.bump();
         try {
             return (int) H_list.H.invokeExact(ctx, world, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -93,12 +93,14 @@ public final class SoulRaids {
     }
     /** raids.raiders [read(world)] -> Each<Uuid> (normal). */
     public static int raiders(MemorySegment ctx, MemorySegment world, int id, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("raids.raiders");
         Native.bump();
         try {
             return (int) H_raiders.H.invokeExact(ctx, world, id, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -108,12 +110,14 @@ public final class SoulRaids {
     }
     /** raids.heroes [read(world)] -> Each<Uuid> (normal). */
     public static int heroes(MemorySegment ctx, MemorySegment world, int id, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("raids.heroes");
         Native.bump();
         try {
             return (int) H_heroes.H.invokeExact(ctx, world, id, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }
@@ -123,12 +127,14 @@ public final class SoulRaids {
     }
     /** raids.set_bad_omen [write(world)] -> Bool (normal). */
     public static int set_bad_omen(MemorySegment ctx, MemorySegment world, int id, int level, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("raids.set_bad_omen");
         Native.bump();
         try {
             return (int) H_set_bad_omen.H.invokeExact(ctx, world, id, level, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

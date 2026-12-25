@@ -184,7 +184,7 @@ public final class NMSImpl implements NMSBridge {
 
     @Override
     public void setShouldJump(Entity entity) {
-        Npcs.set(entity, SoulEntities.prop.JUMP, 1);
+        Npcs.set(entity, SoulEntities.PROP_JUMP, 1);
     }
 
     @Override
@@ -275,10 +275,10 @@ public final class NMSImpl implements NMSBridge {
 
     @Override
     public void look(Entity entity, float yaw, float pitch) {
-        Npcs.set(entity, SoulEntities.prop.YAW, yaw);
-        Npcs.set(entity, SoulEntities.prop.BODY_YAW, yaw);
-        Npcs.set(entity, SoulEntities.prop.HEAD_YAW, yaw);
-        Npcs.set(entity, SoulEntities.prop.PITCH, pitch);
+        Npcs.set(entity, SoulEntities.PROP_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_BODY_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_HEAD_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_PITCH, pitch);
     }
 
     @Override
@@ -290,8 +290,8 @@ public final class NMSImpl implements NMSBridge {
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         if (headOnly) {
-            Npcs.set(entity, SoulEntities.prop.HEAD_YAW, yaw);
-            Npcs.set(entity, SoulEntities.prop.PITCH, pitch);
+            Npcs.set(entity, SoulEntities.PROP_HEAD_YAW, yaw);
+            Npcs.set(entity, SoulEntities.PROP_PITCH, pitch);
         } else {
             look(entity, yaw, pitch);
         }
@@ -300,35 +300,35 @@ public final class NMSImpl implements NMSBridge {
     @Override
     public float getHeadYaw(Entity entity) {
         return (float) Bridge.property(
-                entity, SoulEntities.prop.HEAD_YAW, entity.getLocation().getYaw());
+                entity, SoulEntities.PROP_HEAD_YAW, entity.getLocation().getYaw());
     }
 
     @Override
     public float getYaw(Entity entity) {
         return (float) Bridge.property(
-                entity, SoulEntities.prop.YAW, entity.getLocation().getYaw());
+                entity, SoulEntities.PROP_YAW, entity.getLocation().getYaw());
     }
 
     @Override
     public void setHeadYaw(Entity entity, float yaw) {
-        Npcs.set(entity, SoulEntities.prop.HEAD_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_HEAD_YAW, yaw);
     }
 
     @Override
     public void setBodyYaw(Entity entity, float yaw) {
-        Npcs.set(entity, SoulEntities.prop.BODY_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_BODY_YAW, yaw);
     }
 
     @Override
     public void setHeadAndBodyYaw(Entity entity, float yaw) {
-        Npcs.set(entity, SoulEntities.prop.YAW, yaw);
-        Npcs.set(entity, SoulEntities.prop.BODY_YAW, yaw);
-        Npcs.set(entity, SoulEntities.prop.HEAD_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_BODY_YAW, yaw);
+        Npcs.set(entity, SoulEntities.PROP_HEAD_YAW, yaw);
     }
 
     @Override
     public void setPitch(Entity entity, float pitch) {
-        Npcs.set(entity, SoulEntities.prop.PITCH, pitch);
+        Npcs.set(entity, SoulEntities.PROP_PITCH, pitch);
     }
 
     @Override
@@ -336,14 +336,14 @@ public final class NMSImpl implements NMSBridge {
             Entity entity, Iterable<Player> to, boolean position, Float bodyYaw, Float pitch, Float headYaw) {
         // The server sends the NPC's rotation to everyone who sees it (gap: per player).
         if (bodyYaw != null) {
-            Npcs.set(entity, SoulEntities.prop.YAW, bodyYaw);
-            Npcs.set(entity, SoulEntities.prop.BODY_YAW, bodyYaw);
+            Npcs.set(entity, SoulEntities.PROP_YAW, bodyYaw);
+            Npcs.set(entity, SoulEntities.PROP_BODY_YAW, bodyYaw);
         }
         if (pitch != null) {
-            Npcs.set(entity, SoulEntities.prop.PITCH, pitch);
+            Npcs.set(entity, SoulEntities.PROP_PITCH, pitch);
         }
         if (headYaw != null) {
-            Npcs.set(entity, SoulEntities.prop.HEAD_YAW, headYaw);
+            Npcs.set(entity, SoulEntities.PROP_HEAD_YAW, headYaw);
         }
     }
 
@@ -364,7 +364,7 @@ public final class NMSImpl implements NMSBridge {
 
     @Override
     public boolean isSneaking(Entity entity) {
-        return Bridge.property(entity, SoulEntities.prop.POSE, 0) == 5;
+        return Bridge.property(entity, SoulEntities.PROP_POSE, 0) == 5;
     }
 
     @Override

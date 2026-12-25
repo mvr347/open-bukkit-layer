@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Behaviour comparison: what the Bukkit/Paper API delivers on Soulshale against real Paper (the
 build of nms/paper.txt). A side whose server does not start or whose bots do not join makes the
-run fail (exit 1).
+run fail (exit 1). When a server stops or leaves a command unanswered, both sides stop at once and
+the run fails without a comparison: it names the command, how far each side came, and Paper's thread
+dump is in its server.log.
 
 Started by scripts/behave-test.sh. A Paper and a Soulshale server (profile paper) run side by side,
 each with the measurement plugin OpenBukkitBehave (examples/behave) and two bots. Phases:
@@ -16,24 +18,37 @@ each with the measurement plugin OpenBukkitBehave (examples/behave) and two bots
    every 25 calls), and one seed of asynchronous queries; the same seed makes the same calls on both
    servers, so every difference can be run again (--only-fuzz <seed>).
 
+In every phase a listener of each synchronous event (Probe.java) reads the event's entities, blocks,
+worlds, inventories and chunks and writes them back without effect, as plugins do; the calls only one
+server rejects are compared (keys "probe <event> <call> <exception>: <message>"). After the run, the
+log guard (scripts/thread_guard.py) takes the calls rejected for their owner and the listeners that
+threw from Soulshale's log that Paper's log has not (keys "log owner ...", "log phase ..." and "log listener ...").
+The report lists which event classes the run fired on either server.
+
 Everything is compared and written to <out>/report.md and report.json, grouped by API area and
 sorted by how many differences each has. Known differences that are not bugs (timing, entity
 numbering, the world generator) are listed in IGNORE with the reason.
 """
 
 import argparse
+import collections
 import difflib
+import fnmatch
 import json
 import os
 import re
 import shutil
+import signal
 import sys
 import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import behave_scenarios as bs  # noqa: E402
+import hand_items  # noqa: E402
+from snbt import PAPER_KEYS, parse_snbt  # noqa: E402
 import scenario_test as st  # noqa: E402
+import thread_guard  # noqa: E402
 
 # Event getters and API calls whose values differ by nature, not by behaviour: {pattern: reason}.
 IGNORE_FIELDS = {
@@ -48,7 +63,7 @@ IGNORE_STARTUP = r"\.(getSpawnLocation|getLocation|getFrom|getTo|getRespawnLocat
 UNORDERED_CALLS = r"\.(getTileEntities)\("
 UNORDERED = {"PlayerAdvancementCriterionGrantEvent", "PlayerAdvancementDoneEvent", "PlayerRecipeDiscoverEvent"}
 IGNORE_CALLS = {
-    r"\.(getTicksLived|getEntityId|getUniqueId|getPing|getLastLogin|getLastSeen|getFirstPlayed|getLastPlayed)\(": "timing or numbering",
+    r"\.(getTicksLived|getEntityId|getUniqueId|getPing|getLastLogin|getLastSeen|getFirstPlayed|getLastPlayed|getLastFilled)\(": "timing or numbering",
     r"\.(getSoundPitch)\(": "random per call (Vanilla's voice pitch)",
     r"^(?!player)\w+\.(getScoreboardEntryName|teamDisplayName)\(": "the entity's random UUID",
     r"\.(getInhabitedTime|getWardenTimeSinceLastWarning)\(": "ticks since the server start",
@@ -111,9 +126,12 @@ def _pickup_chain(events):
 
 
 KNOWN_EVENTS = [
-    (r"^_startup$", lambda e: e.get("ev") == "PlayerFailMoveEvent",
-     "Paper refuses a bot's first move after its join (MOVED_TOO_QUICKLY with from = to) when the join took long"),
-    (r"", lambda e: e.get("ev") == "BlockFromToEvent" and (_block_y(e.get("f", {}).get("getBlock")) or 199) < 199,
+    (r"", lambda e: e.get("ev") == "PlayerFailMoveEvent" and e.get("f", {}).get("getFailReason") == "MOVED_TOO_QUICKLY"
+     and e["f"].get("getFrom") == e["f"].get("getTo"),
+     "Paper refuses a bot's first move after its join (MOVED_TOO_QUICKLY with from = to) when the move comes before the "
+     "connection's first tick, which sets the place moves are measured from: chance of the join"),
+    (r"", lambda e: e.get("ev") in ("BlockFromToEvent", "FluidLevelChangeEvent")
+     and (_block_y(e.get("f", {}).get("getBlock")) or 199) < 199,
      "the water of the fluid scenario that left the test platform falls on outside the reset area, in the "
      "harness's timing"),
     (r"", lambda e: e.get("ev") == "EntityLandEvent" and e.get("f", {}).get("getEntityType") in ("DROPPED_ITEM", "ITEM",
@@ -134,6 +152,8 @@ KNOWN_EVENTS = [
     (r"^slime$", lambda e: e.get("ev", "").startswith("Slime")
      or e.get("ev") in ("EntityJumpEvent", "EntityLandEvent") and e.get("f", {}).get("getEntityType") == "SLIME",
      "a slime turns, jumps and lands at random times (Vanilla's random)"),
+    (r"^bucket-fill$", lambda e: e.get("ev") in ("BlockFromToEvent", "FluidLevelChangeEvent"),
+     "the water of the scenario flows every 5 ticks: how far it came before the bot takes its source is timing"),
     (r"^bat-wake$", lambda e: e.get("ev") == "EntityLandEvent" and e.get("f", {}).get("getEntityType") == "BAT",
      "a woken bat flutters towards random spots (Vanilla's random): whether and where it touches the ground is random"),
     (r"^lightning$", lambda e: e.get("ev") == "BlockIgniteEvent",
@@ -183,8 +203,9 @@ def split_known(name, a, b):
     if not isinstance(a, dict) or not isinstance(b, dict) or "events" not in a or "events" not in b:
         return a, b, known
     ea, eb = list(a["events"]), list(b["events"])
-    rules = [(rx, pred, why) for rx, pred, why in KNOWN_EVENTS if re.search(rx, name)]
-    if name in RANDOM_DROPS:
+    names = scenario_names(name)
+    rules = [(rx, pred, why) for rx, pred, why in KNOWN_EVENTS if any(re.search(rx, n) for n in names)]
+    if names & RANDOM_DROPS:
         rules.append(("", None, PICKUP_WHY))
     for rx, pred, why in rules:
         if pred is None:
@@ -203,8 +224,24 @@ def split_known(name, a, b):
 
 
 
+# The episodes (fixed scenarios) each story strings together: their known differences hold in it.
+STORY_PARTS = {}
+
+
+def scenario_names(name):
+    """A scenario's name and, for a story, the names of its episodes."""
+    return {name} | set(STORY_PARTS.get(name, ()))
+
+
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
+
+
+OTHER_DEAD = "stopped because the other server answers no more"
+
+
+class Aborted(Exception):
+    """One side's server answers no more: neither side goes on."""
 
 
 class Side(st.Side):
@@ -218,6 +255,11 @@ class Side(st.Side):
         self.answers = {}
         self.eids = {}
         self.dead = None
+        self.last = False
+        self.ran = 0
+        self.errors = []
+        self.kicks = []
+        self.log_findings = {}
 
     def ready(self):
         """The bots join one after the other, the second once the first is in the world and its
@@ -225,8 +267,11 @@ class Side(st.Side):
         if not self.server.wait_for(r"Done \(", self.args.start_timeout):
             self.error = "server did not start"
             return False
+        return self.join_bots("bot.log")
+
+    def join_bots(self, logname):
         count = self.scenario.get("bots", 2)
-        self.bots = st.Bots(self.args.loadbot, self.port, os.path.join(self.work, "bot.log"), 1)
+        self.bots = st.Bots(self.args.loadbot, self.port, os.path.join(self.work, logname), 1)
         for n in range(1, count + 1):
             if n > 1:
                 self.bots.send(f"target {n}")
@@ -240,8 +285,9 @@ class Side(st.Side):
         return True
 
     def behave(self, command, timeout=120):
-        # A server that left one command unanswered (hung, or stuck stopping) answers none.
-        if self.dead:
+        if self.args.aborted.is_set():
+            raise Aborted(self.dead or OTHER_DEAD)
+        if self.dead:  # in the last scenario only, see abort
             return {"error": self.dead}
         self.seq += 1
         qid = f"q{self.seq}"
@@ -264,10 +310,44 @@ class Side(st.Side):
             if qid in self.answers:
                 return self.answers.pop(qid)
             if self.server.proc.poll() is not None:
-                return {"error": "server stopped"}
+                return self.abort(f"server stopped (exit {self.server.proc.returncode}) at: {command[:80]}")
+            if self.args.aborted.is_set():
+                raise Aborted(OTHER_DEAD)
             time.sleep(0.2)
-        self.dead = f"no answer since: {command[:80]}"
-        return {"error": "no answer"}
+        return self.abort(f"no answer within {timeout} s to: {command[:80]}")
+
+    def abort(self, why):
+        """Ends the run on both sides. The last scenario is over by then: Paper leaves its commands
+        unanswered after the kick, which compare() knows."""
+        self.dead = why
+        if self.last:
+            return {"error": "no answer"}
+        self.args.aborted.set()
+        if self.kind == "paper" and self.server.proc.poll() is None:
+            self.server.proc.send_signal(signal.SIGQUIT)  # a JVM writes its thread dump and runs on
+            time.sleep(2)
+        raise Aborted(why)
+
+    def wait(self, seconds):
+        """Waits as many ticks as a server at 20 a second makes in that time, and at least the time
+        (for the bots): on a busy machine the two servers fall behind by different amounts."""
+        end = time.time() + seconds
+        self.behave(f"wait {max(1, round(seconds * 20))}")
+        time.sleep(max(0, end - time.time()))
+
+    def rejoin(self, new=False):
+        """The bots leave one after the other and join again: when both connections end at once,
+        their order is chance. "new": without their saved data, as players who join the first time."""
+        for bot in "ab":
+            st.step(self, f"{bot} !leave", [])
+            self.wait(0.5)
+        if new:
+            self.wait(1)
+            # the folder stays: Paper creates it only at its start
+            data = os.path.join(self.work, "world", "players", "data")
+            for name in os.listdir(data):
+                os.remove(os.path.join(data, name))
+        st.step(self, "rejoin", [])
 
     def eid(self, name):
         if name not in self.eids:
@@ -283,32 +363,91 @@ def run_steps(side, steps, results, label):
         word, _, rest = s.partition(" ")
         if word == "bh":
             r = side.behave(rest)
-            if rest.startswith(("call ", "genworld ")):
+            if rest.startswith(("call ", "genworld ", "shop ", "model", "hand count ")):
                 results.setdefault(label + "/calls", []).append(r)
+            elif rest.startswith(("chain ", "seq ")):
+                results.setdefault(label + "/calls", []).extend(r if isinstance(r, list) else [r])
+            elif rest.startswith("click set "):
+                clicked = rest.split(" ", 2)[2]
+            elif rest.startswith("click look "):
+                results.setdefault(label + "/calls", []).append({"call": "click", "args": [clicked], "r": r})
+            elif rest == "persist":
+                results.setdefault(label + "/persist", []).append(r)
             time.sleep(0.3)
+        elif word == "wait" and label != bs.LAST["name"]:
+            side.wait(float(rest))
+        elif word == "rejoin":
+            side.rejoin(rest == "new")
+        elif word == "clients":
+            # The effects of this kind the bots' clients got since the last such step ("forget": only drops them).
+            got = st.step(side, "view x", [])[1]
+            if rest == "forget":
+                continue
+            results.setdefault(label + "/calls", []).append({"call": "clients", "args": [rest], "r": {
+                bot: [line for line in lines if line.startswith("view: got " + rest)] for bot, lines in sorted(got.items())}})
+        elif word == "quick":
+            # A bot step whose effect is there after a few ticks, without the pause of the others.
+            bot, _, text = rest.partition(" ")
+            side.bots.send(f"say @{st.BOTS[bot]} {text}")
+            side.wait(0.25)
         elif word in st.BOTS:
-            rest = re.sub(r"\{eid:(\w+)\}", lambda m: str(side.eid(m.group(1))), rest)
+            rest = re.sub(r"\{eid:([@:\w]+)\}", lambda m: str(side.eid(m.group(1))), rest)
             st.step(side, f"{word} {rest}", [])
         else:
             st.step(side, s, [])
+            if word == "con" and label != bs.LAST["name"]:
+                # on a busy machine a tick is longer than a step: two commands would run in the same one
+                side.behave("wait 2")
+
+
+def picked(rec, sc):
+    """What counts of a recording: a scenario's "events" name the only ones compared (none with an empty list),
+    "distinct" keeps the first of equal ones (events that repeat every tick)."""
+    if not isinstance(rec, dict) or "events" not in rec or not ("events" in sc or sc.get("distinct")):
+        return rec
+    events = [e for e in rec["events"] if "events" not in sc or e.get("ev") in sc["events"]]
+    if sc.get("distinct"):
+        seen = {}
+        for e in events:
+            seen.setdefault(json.dumps({k: v for k, v in e.items() if k != "t"}, sort_keys=True), e)
+        events = list(seen.values())
+    return {**rec, "events": events, "noise": {}}
 
 
 def scenario(side, sc, results):
     name = sc["name"]
     side.eids = {}
     side.behave("reset")
-    time.sleep(0.5)
+    side.wait(0.5)
     side.bots.take()
     side.behave("begin")
     run_steps(side, sc["steps"], results, name)
-    time.sleep(1.2)
+    if sc is bs.LAST:
+        time.sleep(1.2)
+    else:
+        side.wait(1.2)
     rec = side.behave("end")
-    results[name + "/events"] = rec
+    results[name + "/events"] = picked(rec, sc)
     results[name + "/state"] = side.behave("state")
     results[name + "/chat"] = st.step(side, "chat x", [])[1]
 
 
-def run_side(side, args, scenarios):
+def check_kick(side, name):
+    """A bot kicked by a scenario other than the last (kick) one: the later scenarios would compare
+    a missing player. Records it (the run fails on it) and lets the bots join again."""
+    chat = side.results.get(name + "/chat") or {}
+    reasons = [line for lines in chat.values() if isinstance(lines, list) for line in lines
+               if isinstance(line, str) and line.startswith("kick:")]
+    if not reasons:
+        return
+    side.kicks.append(f"{name}: {reasons[0]}")
+    side.bots.quit()
+    if not side.join_bots(f"rejoin-{len(side.kicks)}.log"):
+        raise RuntimeError(side.error)
+    side.behave("reset")
+
+
+def run_side(side, args, scenarios, stories=()):
     try:
         side.start()
         if not side.ready():
@@ -317,13 +456,17 @@ def run_side(side, args, scenarios):
         time.sleep(2)
         side.results["_startup/events"] = side.behave("end")
         side.behave("reset")
-        time.sleep(3)
+        side.wait(3)
         if not args.only_fuzz and not args.no_scenarios:
             for sc in scenarios:
                 try:
                     scenario(side, sc, side.results)
+                except Aborted:
+                    raise
                 except Exception as e:  # noqa: BLE001 - a broken scenario is reported, the others go on
                     side.results[sc["name"] + "/error"] = str(e)
+                check_kick(side, sc["name"])
+                side.ran += 1
                 log(f"  {side.kind}: {sc['name']}")
         if not args.only_fuzz:
             if not args.only:
@@ -338,20 +481,121 @@ def run_side(side, args, scenarios):
             if not args.only_fuzz:
                 side.results["fuzzasync"] = side.behave(f"fuzzasync {args.seed} {args.calls}", timeout=900)
                 side.results["_coverage"] = side.behave("coverage")
-                scenario(side, bs.LAST, side.results)
+        if stories and not args.only_fuzz:
+            for sc in stories:
+                try:
+                    scenario(side, sc, side.results)
+                except Aborted:
+                    raise
+                except Exception as e:  # noqa: BLE001 - a broken story is reported, the others go on
+                    side.results[sc["name"] + "/error"] = str(e)
+                check_kick(side, sc["name"])
+                side.ran += 1
+                log(f"  {side.kind}: {sc['name']}")
+            side.results["_coverage_stories"] = side.behave("coverage")
+        if not args.only and not args.only_fuzz:
+            take_probe(side)
+            if args.restart:
+                restart(side)
+            side.last = True
+            scenario(side, bs.LAST, side.results)
+        else:
+            take_probe(side)
+    except Aborted as e:
+        side.error = str(e)
     except Exception as e:  # noqa: BLE001
         side.error = f"harness: {e}"
     finally:
         side.stop()
+        disable_probe(side)
+        side.errors = (side.errors + log_errors(side))[:30]
+        side.log_findings = guarded_log(side)
+
+
+def take_probe(side):
+    """Adds the calls the plugin's Probe saw fail since the last take (it forgets them) to _probe."""
+    r = side.behave("probe")
+    if not isinstance(r, dict) or "failures" not in r:
+        side.results.setdefault("_probe", {}).setdefault("_errors", []).append(r)
+        return
+    acc = side.results.setdefault("_probe", {})
+    failures, probed = acc.setdefault("failures", {}), acc.setdefault("probed", {})
+    for k, v in r["failures"].items():
+        prev = failures.setdefault(k, {"n": 0, "at": v.get("at", "")})
+        prev["n"] += v.get("n", 0)
+    for k, n in r.get("probed", {}).items():
+        probed[k] = probed.get(k, 0) + n
+
+
+def disable_probe(side):
+    """Adds what the probe saw fail in the plugin's onDisable (written at the stop) to _probe."""
+    path = os.path.join(os.path.dirname(side.out_path), "probe-disable.json")
+    try:
+        with open(path) as fh:
+            r = json.load(fh)
+        os.remove(path)
+    except (OSError, ValueError):
+        return
+    acc = side.results.setdefault("_probe", {})
+    for k, v in r.get("failures", {}).items():
+        acc.setdefault("failures", {}).setdefault(k, {"n": 0, "at": v.get("at", "")})["n"] += v.get("n", 0)
+    for k, n in r.get("probed", {}).items():
+        acc.setdefault("probed", {})[k] = acc.setdefault("probed", {}).get(k, 0) + n
+
+
+def guarded_log(side):
+    """The log guard's findings (thread_guard) in the whole server log, before a restart as well."""
+    text = ""
+    try:
+        if side.server:
+            if os.path.exists(side.server.logpath + ".1"):
+                with open(side.server.logpath + ".1", errors="replace") as fh:
+                    text = fh.read()
+            text += side.server.text()
+    except OSError as e:
+        return {"log unreadable": str(e)}
+    return thread_guard.findings(st.pt.strip_ansi(text))
+
+
+def log_errors(side):
+    try:
         text = side.server.text() if side.server else ""
-        side.errors = [st.pt.strip_ansi(l).strip()[:300] for l in text.splitlines()
-                       if "/ERROR]" in l or "ERROR]:" in l or l.startswith("Exception in thread")][:30]
+    except OSError as e:
+        return [f"server log unreadable: {e}"]
+    return [st.pt.strip_ansi(l).strip()[:300] for l in text.splitlines()
+            if "/ERROR]" in l or "ERROR]:" in l or l.startswith("Exception in thread")]
+
+
+def restart(side):
+    """Saves, stops and starts the server again on the same folder (the bots join again): the state
+    of the test area and the bots afterwards is what both servers persisted."""
+    side.behave("reset")
+    side.behave("call playerInventory setItem 3 DIAMOND_SWORDx1")
+    side.behave("call world setType 3 200 -3 CHEST")
+    side.results["_restart/before"] = side.behave("persist")
+    side.errors = log_errors(side)
+    side.stop()
+    disable_probe(side)
+    os.replace(side.server.logpath, side.server.logpath + ".1")
+    side.answers, side.eids = {}, {}
+    # The test's server settings again: random calls (setMaxPlayers ...) are saved into them on Paper.
+    with open(os.path.join(side.work, "server.properties"), "w") as fh:
+        fh.write(st.pt.PROPERTIES.format(port=side.port) + "gamemode=survival\nwhite-list=false\nenforce-whitelist=false\n")
+    side.start()
+    if not side.ready():
+        side.error = f"restart: {side.error}"
+        return
+    time.sleep(2)
+    side.behave("end")
+    side.results["_restart/state"] = side.behave("state")
 
 
 TARGETS = ["server", "world", "playerA", "playerB", "offline", "console", "air", "floor", "chest", "sign", "chunk",
            "pig", "zombie", "stand", "item", "cart", "villager", "itemStack", "itemMeta", "inventory",
            "playerInventory", "view", "scoreboard", "objective", "team", "bossBar", "border", "pluginManager",
-           "itemFactory", "blockData", "maxHealth", "merchant"]
+           "itemFactory", "blockData", "maxHealth", "merchant", "chestInventory", "enderChest", "furnace", "playerData",
+           "chestData", "score", "advancement", "progress", "bookMeta", "potionMeta", "skullMeta", "leatherMeta",
+           "storageMeta", "fireworkMeta", "bannerMeta", "stateMeta"]
 
 
 # ---------------------------------------------------------------- comparison
@@ -365,6 +609,8 @@ SCENARIO = ""
 
 
 def ignored_call(call, label=""):
+    if not isinstance(call, str):
+        call = json.dumps(call, sort_keys=True)
     why = next((why for rx, why in IGNORE_CALLS.items() if re.search(rx, call)), None)
     if why is None and label.startswith("fuzz") and re.search(IGNORE_FUZZ_CALLS, call):
         why = "follows Paper's broken permission bookkeeping of earlier random calls"
@@ -374,81 +620,7 @@ def ignored_call(call, label=""):
 # Permission answers in random call runs: earlier random calls (addAttachment, addPermission ...)
 # break Paper's permission bookkeeping (StackOverflowError, NullPointerException), so the later
 # answers there depend on that state and not on the server under test.
-IGNORE_FUZZ_CALLS = r"\.(hasPermission|isPermissionSet|getEffectivePermissions|broadcast|broadcastMessage)\("
-
-# Keys Paper and CraftBukkit add to entity data for their own bookkeeping (spawn origin, ticks
-# lived, update level, awareness): not Vanilla's, not compared.
-PAPER_KEYS = re.compile(r"^(Bukkit|Paper|Spigot)\.|^(Paper|bukkit)$")
-
-
-def parse_snbt(s):
-    """Vanilla's SNBT as Python values (compounds as dicts, numbers as their text)."""
-    pos = 0
-
-    def ws():
-        nonlocal pos
-        while pos < len(s) and s[pos] in " \n\t":
-            pos += 1
-
-    def string():
-        nonlocal pos
-        q = s[pos]
-        pos += 1
-        out = []
-        while s[pos] != q:
-            if s[pos] == "\\":
-                pos += 1
-            out.append(s[pos])
-            pos += 1
-        pos += 1
-        return "".join(out)
-
-    def value():
-        nonlocal pos
-        ws()
-        c = s[pos]
-        if c == "{":
-            pos += 1
-            out = {}
-            ws()
-            while s[pos] != "}":
-                key = string() if s[pos] in "\"'" else bare()
-                ws()
-                pos += 1  # ':'
-                out[key] = value()
-                ws()
-                if s[pos] == ",":
-                    pos += 1
-                    ws()
-            pos += 1
-            return out
-        if c == "[":
-            pos += 1
-            if s[pos:pos + 2] in ("I;", "L;", "B;"):
-                pos += 2
-            out = []
-            ws()
-            while s[pos] != "]":
-                out.append(value())
-                ws()
-                if s[pos] == ",":
-                    pos += 1
-                    ws()
-            pos += 1
-            return out
-        if c in "\"'":
-            return string()
-        return bare()
-
-    def bare():
-        nonlocal pos
-        start = pos
-        while pos < len(s) and s[pos] not in ",:}] \n":
-            pos += 1
-        return s[start:pos]
-
-    return value()
-
+IGNORE_FUZZ_CALLS = r"\.(hasPermission|isPermissionSet|permissionValue|getEffectivePermissions|broadcast|broadcastMessage)\("
 
 def same_json(a, b):
     """Two answers that are the same JSON object up to the order of keys (Adventure keeps an item's
@@ -508,6 +680,33 @@ def ev_key(e):
     return e.get("ev", "?") + ("!" if e.get("cancelled") else "")
 
 
+def open_streak(events):
+    """The indices of the event that came once in every tick up to the end of the recording (a hopper that looks for
+    a container), if there is one."""
+    if not events or "t" not in events[-1]:
+        return []
+    last = events[-1]
+    same = [i for i, e in enumerate(events) if ev_key(e) == ev_key(last) and e.get("f") == last.get("f")]
+    streak = [same[-1]]
+    for i in reversed(same[:-1]):
+        if events[streak[-1]]["t"] - events[i]["t"] != 1:
+            break
+        streak.append(i)
+    return streak
+
+
+def cut_open_streaks(a, b, most=10):
+    """An event of every tick goes on until the recording ends, a few ticks earlier or later: the ones over on one
+    side (up to `most`) leave the comparison."""
+    sa, sb = open_streak(a), open_streak(b)
+    over = len(sa) - len(sb)
+    if min(len(sa), len(sb)) < 20 or not 0 < abs(over) <= most or ev_key(a[-1]) != ev_key(b[-1]):
+        return a, b
+    cut = set((sa if over > 0 else sb)[:abs(over)])
+    keep = lambda events: [e for i, e in enumerate(events) if i not in cut]
+    return (keep(a), b) if over > 0 else (a, keep(b))
+
+
 def compare_events(a, b):
     """Differences of two event recordings: missing/extra events and differing getter values."""
     out = []
@@ -516,12 +715,20 @@ def compare_events(a, b):
                  "soulshale": b if not isinstance(b, dict) else b.get("error")}] if a != b else []
     sync_a = [e for e in a["events"] if not e.get("async") and e.get("ev") not in UNORDERED]
     sync_b = [e for e in b["events"] if not e.get("async") and e.get("ev") not in UNORDERED]
+    sync_a, sync_b = cut_open_streaks(sync_a, sync_b)
+    # Soulshale sends the command tree of a world change with the next tick: when it comes among the
+    # events of that change is no difference, whether it comes is.
+    # A story's next step can come before or after the 60 ticks a client has to load a world; the fixed
+    # scenarios compare the event's place.
+    late = {"PlayerCommandSendEvent"} | ({"PlayerClientLoadedWorldEvent"} if SCENARIO.startswith("story-") else set())
+    for events in (sync_a, sync_b):
+        events.sort(key=lambda e: e.get("ev") in late)
     unordered_a = sorted(ev_key(e) + " " + json.dumps(e.get("f"), sort_keys=True) for e in a["events"] if e.get("ev") in UNORDERED)
     unordered_b = sorted(ev_key(e) + " " + json.dumps(e.get("f"), sort_keys=True) for e in b["events"] if e.get("ev") in UNORDERED)
     if unordered_a != unordered_b and not STARTUP:
         missing, extra = sorted(set(unordered_a) - set(unordered_b)), sorted(set(unordered_b) - set(unordered_a))
         names, criteria, why = UNORDERED_KNOWN
-        if SCENARIO in names and all(criteria.search(x) or "PlayerAdvancementDoneEvent" in x
+        if scenario_names(SCENARIO) & names and all(criteria.search(x) or "PlayerAdvancementDoneEvent" in x
                                      or "PlayerRecipeDiscoverEvent" in x for x in missing + extra):
             out.append({"kind": "known", "why": why, "paper": missing[:20], "soulshale": extra[:20]})
         else:
@@ -573,12 +780,23 @@ def no_port(v):
     return re.sub(r":\d+$", "", v) if isinstance(v, str) else v
 
 
+def same_effect(a, b, most=40):
+    """The same effect with up to `most` ticks more or less left of its time: an effect that ended runs while the
+    harness goes from step to step."""
+    if not isinstance(a, str) or not isinstance(b, str) or not a.startswith("effect:"):
+        return False
+    (ka, _, ta), (kb, _, tb) = a.rpartition(","), b.rpartition(",")
+    return ka == kb and int(ta) > 0 and int(tb) > 0 and abs(int(ta) - int(tb)) <= most
+
+
 def field_diff(fa, fb, event=""):
     out = {}
     for k in sorted(set(fa) | set(fb)):
         if ignored_field(event.rstrip("!") + "." + k):
             continue
         if k == "getHostname" and no_port(fa.get(k)) == no_port(fb.get(k)):
+            continue
+        if k == "getOldEffect" and same_effect(fa.get(k), fb.get(k)):
             continue
         if any(re.search(rx, event + "." + k) for rx in KNOWN_FIELDS) and _no_rotation(fa.get(k)) == _no_rotation(fb.get(k)):
             continue
@@ -588,10 +806,10 @@ def field_diff(fa, fb, event=""):
             continue
         if KNOCKBACK_FIELDS.search(event + "." + k) and str(fa.get("getEntity", "")).startswith("entity:ZOMBIE"):
             continue
-        # The pickup statistic also counts the earlier scenarios' pickups, which were random:
+        # The statistics of pickups and drops also count the earlier scenarios', some of them random:
         # compared by the step.
-        if k in ("getNewValue", "getPreviousValue") and fa.get("getStatistic") == "PICKUP" \
-                and fb.get("getStatistic") == "PICKUP" and _stat_step(fa) == _stat_step(fb):
+        if k in ("getNewValue", "getPreviousValue") and fa.get("getStatistic") in ("PICKUP", "DROP", "DROP_COUNT") \
+                and fb.get("getStatistic") == fa["getStatistic"] and _stat_step(fa) == _stat_step(fb):
             continue
         if fa.get(k, "<absent>") != fb.get(k, "<absent>"):
             out[k] = [fa.get(k, "<absent>"), fb.get(k, "<absent>")]
@@ -616,6 +834,10 @@ def compare_calls(a, b, label=""):
         if x.get("call") != y.get("call") or x.get("args") != y.get("args"):
             out.append({"call": x.get("call"), "paper": "different call sequence", "soulshale": y.get("call")})
             break
+        if "call" not in x:
+            if x != y:
+                out.append({"call": "_answer", "paper": x, "soulshale": y})
+            continue
         if ignored_call(x["call"], label):
             continue
         if same_json(x.get("r"), y.get("r")):
@@ -677,6 +899,8 @@ def compare(paper, soul):
             global SCENARIO
             SCENARIO = label[:-len("/events")]
             a, b, known = split_known(SCENARIO, a, b)
+            if paper_left_first(paper, SCENARIO):
+                a = json.loads(json.dumps(a).replace('"getReason": "DISCONNECT"', '"getReason": "CANT_USE"'))
             if SCENARIO == bs.LAST["name"] and isinstance(a, dict) and a.get("error") == "no answer" and isinstance(b, dict) \
                     and "events" in b:
                 # Paper's side of the last scenario: the kicked bot's server leaves the command unanswered
@@ -687,17 +911,132 @@ def compare(paper, soul):
             STARTUP = False
         elif label.endswith("/calls"):
             d = compare_calls(a, b, label)
-        elif label.endswith("/state"):
+        elif label.endswith("/state") or label == "_restart/before":
             d = compare_state(a, b)
+        elif label.endswith("/persist"):
+            d = {}
+            for n, (x, y) in enumerate(zip(a or [], b or [])):
+                d.update({f"{n}.{k}": v for k, v in compare_state(x, y).items()})
+            if len(a or []) != len(b or []):
+                d["_count"] = [len(a or []), len(b or [])]
         elif label.startswith(("api:", "fuzz:")) or label == "fuzzasync":
             d = compare_calls(a, b, label)
-        elif label == "_coverage":
+        elif label.startswith("_coverage"):
             continue
+        elif label == "_probe":
+            d = compare_probe(a, b)
         else:
+            if label.endswith("/chat"):
+                a, b = kills(a), kills(b)
+                if paper_left_first(paper, label[:-len("/chat")]):
+                    a, b = without_place(a), without_place(b)
             d = [] if st.mask(json.dumps(a, sort_keys=True)) == st.mask(json.dumps(b, sort_keys=True)) else [[a, b]]
         if d:
             diffs[label] = d
     return diffs
+
+
+def paper_left_first(paper, scenario):
+    """Whether Paper took a leaving or kicked player out before the player's next tick. That tick closes the block's
+    menu of a closed connection (CANT_USE, the cursor's stack goes to the inventory); taken out first, the menu closes
+    with DISCONNECT and the stack drops. Which comes first is chance on Paper."""
+    events = paper.results.get(scenario + "/events")
+    return scenario in ("cursor-leave-menu", "cursor-kick-menu") and isinstance(events, dict) and any(
+        e.get("ev") == "InventoryCloseEvent" and e.get("f", {}).get("getReason") == "DISCONNECT"
+        for e in events.get("events", []))
+
+
+def without_place(chat):
+    """The chat without where a stack is (its slot, or a /kill that hit it on the ground); the total stays."""
+    return {k: [line for line in v if not re.match(r"system: (slot \d+ |.*commands\.kill\.success)", str(line))]
+            if isinstance(v, list) else v for k, v in chat.items()} if isinstance(chat, dict) else chat
+
+
+def kills(chat):
+    """The chat without how many entities a /kill hit: dropped items merge by chance."""
+    count = r"commands\.kill\.success\.(multiple\(\d+\)|single\((block|item)\.minecraft\.\w+\))"
+    return {k: [re.sub(count, "commands.kill.success", line) if isinstance(line, str) else line for line in v]
+            if isinstance(v, list) else v for k, v in chat.items()} if isinstance(chat, dict) else chat
+
+
+def compare_probe(a, b):
+    """The probe's failed calls only one server has: [{call, paper, soulshale}] (counts, Soulshale's stack)."""
+    fa = (a or {}).get("failures", {}) if isinstance(a, dict) else {}
+    fb = (b or {}).get("failures", {}) if isinstance(b, dict) else {}
+    out = [{"call": k, "paper": (fa.get(k) or {}).get("n", 0), "soulshale": (fb.get(k) or {}).get("n", 0),
+            "at": (fb.get(k) or fa.get(k) or {}).get("at", "")}
+           for k in sorted(set(fa) ^ set(fb))]
+    for side, r in (("paper", a), ("soulshale", b)):
+        if not isinstance(r, dict) or r.get("_errors"):
+            out.append({"call": "_answer", side: (r or {}).get("_errors") if isinstance(r, dict) else r})
+    return out
+
+
+# ---------------------------------------------------------------- registered divergences
+
+def load_known(path):
+    """The registered divergences: one regular expression per line, tab, the reason (a ticket)."""
+    out = []
+    if os.path.exists(path):
+        with open(path) as fh:
+            for line in fh:
+                if line.strip() and not line.startswith("#"):
+                    rx, _, why = line.rstrip("\n").partition("\t")
+                    out.append((re.compile(rx), why))
+    return out
+
+
+def scenario_key(label):
+    """A label's scenario for the keys: stories by their kind (their names change with the seed)."""
+    name = label.rsplit("/", 1)[0]
+    return "story" if name.startswith("story-") else name
+
+
+def divergence_keys(label, d):
+    """Stable keys of one label's differences, independent of seeds: what the registry matches."""
+    if label == "_probe":
+        return [f"probe {x.get('call')}" + ("" if x.get("soulshale") else " (Paper only)") for x in d]
+    if label == "_log":
+        return list(d)
+    if label.startswith(("api:", "fuzz:")) or label == "fuzzasync" or label.endswith("/calls"):
+        kind = re.sub(r":.*$", "", label) if ":" in label else ("fuzzasync" if label == "fuzzasync" else "calls")
+        return [f"call {kind} " + ("sequence" if x.get("paper") == "different call sequence" or x.get("call") in
+                                   ("_count", "_answer") else x.get("call", "?"))
+                for x in d if x.get("kind") != "known"]
+    scen = scenario_key(label)
+    part = label.rsplit("/", 1)[-1]
+    if part == "events":
+        out = []
+        for x in d:
+            kind = x.get("kind")
+            if kind == "known":
+                continue
+            if kind == "fields":
+                out.append(f"events {scen} fields {x.get('event')} {','.join(sorted(x.get('fields', {})))}")
+            elif kind in ("missing", "extra"):
+                out += [f"events {scen} {kind} {e}" for e in x.get("events", [])]
+            elif kind == "inside":
+                out.append(f"events {scen} inside {x.get('call')}")
+            elif kind == "async":
+                p, q = collections.Counter(x["paper"]), collections.Counter(x["soulshale"])
+                names = (p - q) + (q - p)
+                out.append(f"events {scen} async {','.join(sorted(names))}")
+            else:
+                out.append(f"events {scen} {kind}")
+        return out
+    if isinstance(d, dict):
+        return [f"{part} {scen} {re.sub(r'^[0-9]+[.]', '', k)}" for k in d]
+    return [f"{part} {scen}"]
+
+
+def divergences(diffs, known):
+    """The differences no registered pattern matches: {key: first label}."""
+    out = {}
+    for label, d in diffs.items():
+        for key in divergence_keys(label, d):
+            if key not in out and not any(rx.search(key) for rx, _ in known):
+                out[key] = label
+    return out
 
 
 # ---------------------------------------------------------------- report
@@ -706,9 +1045,16 @@ def short(v, n=400):
     return st.short(v, n)
 
 
-def report(args, paper, soul, diffs):
+def report(args, paper, soul, diffs, unregistered):
     cov = paper.results.get("_coverage") or {}
     scov = soul.results.get("_coverage") or {}
+    # The API methods each run invoked on Soulshale (scripts/api-coverage.sh --audit): before the
+    # stories (the fixed scenarios, the battery, the random calls) and in all.
+    for name, label in (("covered-before.txt", "_coverage"), ("covered.txt", "_coverage_stories")):
+        keys = (soul.results.get(label) or scov).get("keys") or []
+        with open(os.path.join(args.out, name), "w") as fh:
+            fh.write("".join(k + "\n" for k in keys))
+    stories_cov = soul.results.get("_coverage_stories") or {}
     scen = [k[:-7] for k in paper.results if k.endswith("/events") and not k.startswith("_")]
     differing = sorted({k.rsplit("/", 1)[0] for k, v in diffs.items() if "/" in k and not k.startswith("_")
                         and not (isinstance(v, list) and all(isinstance(x, dict) and x.get("kind") == "known" for x in v))})
@@ -736,13 +1082,22 @@ def report(args, paper, soul, diffs):
         "api_methods": cov.get("methods"), "api_methods_callable": cov.get("callable"),
         "api_methods_covered": cov.get("covered"), "api_calls": calls,
         "api_signatures_differing": len(by_call),
+        "api_methods_invoked_soulshale": len(scov.get("keys") or []),
+        "api_methods_invoked_soulshale_with_stories": len(stories_cov.get("keys") or []) or None,
+        "unregistered_divergences": len(unregistered),
         "paper_error": paper.error, "soulshale_error": soul.error,
+        "paper_bot_kicks": paper.kicks or None, "soulshale_bot_kicks": soul.kicks or None,
     }
     with open(os.path.join(args.out, "report.json"), "w") as fh:
-        json.dump({"summary": summary, "diffs": diffs, "paper": paper.results, "soulshale": soul.results,
+        json.dump({"summary": summary, "unregistered": unregistered, "diffs": diffs, "paper": paper.results, "soulshale": soul.results,
                    "paper_errors": paper.errors, "soulshale_errors": soul.errors}, fh, indent=1, ensure_ascii=False)
     lines = [f"# Behaviour comparison (Paper {args.paper_version} vs. Soulshale)", "",
              ", ".join(f"{k}: {v}" for k, v in summary.items() if v is not None), "",
+             f"## Unregistered divergences: {len(unregistered)}", "",
+             "Not in the registry (" + os.path.relpath(args.known) + "): fix them or register them with a ticket.", ""]
+    lines += [f"- `{k}` (first in {v})" for k, v in sorted(unregistered.items())]
+    lines += probe_report(paper, soul, diffs)
+    lines += ["",
              "## API calls that differ (by method, most first)", "",
              "| Method | Differences | First in segment | Example (args → Paper / Soulshale) |", "|---|---|---|---|"]
     for key, items in sorted(by_call.items(), key=lambda kv: (-sum(1 for _, d in kv[1] if d.get("first", True)), kv[0])):
@@ -774,6 +1129,29 @@ def report(args, paper, soul, diffs):
     print(f"report: {os.path.join(args.out, 'report.md')}")
 
 
+def probe_report(paper, soul, diffs):
+    """Report sections of the listener probe, the log guard and which event classes the run fired."""
+    lines = ["", "## Listener probe: calls only one server rejected inside an event", "",
+             "Reads and harmless writes of each synchronous event's objects (examples/behave Probe.java); "
+             "Paper allows them on its main thread.", ""]
+    lines += [f"- `{x.get('call')}`: Paper {x.get('paper')}×, Soulshale {x.get('soulshale')}× at `{short(x.get('at'), 400)}`"
+              for x in diffs.get("_probe", [])] or ["- none"]
+    lines += ["", "## Log guard: owner rejections and throwing listeners only in Soulshale's log", ""]
+    lines += [f"- `{k}`: `{short(v, 300)}`" for k, v in sorted(diffs.get("_log", {}).items())] or ["- none"]
+    cov = paper.results.get("_coverage_stories") or paper.results.get("_coverage") or {}
+    scov = soul.results.get("_coverage_stories") or soul.results.get("_coverage") or {}
+    registered = set(cov.get("events_registered_names") or [])
+    seen_p, seen_s = set(cov.get("events_seen") or []), set(scov.get("events_seen") or [])
+    probed = (soul.results.get("_probe") or {}).get("probed") or {}
+    lines += ["", "## Event coverage", "",
+              f"{len(registered)} event classes listened to; Paper fired {len(seen_p)}, Soulshale {len(seen_s)}; "
+              f"the probe ran in {len(probed)} on Soulshale ({sum(probed.values())} events).", "",
+              "Fired on Paper, not on Soulshale: " + (", ".join(sorted(seen_p - seen_s)) or "none"), "",
+              "Fired on Soulshale, not on Paper: " + (", ".join(sorted(seen_s - seen_p)) or "none"), "",
+              "Fired on neither (no scenario drives them yet): " + (", ".join(sorted(registered - seen_p - seen_s)) or "none")]
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", required=True)
@@ -787,22 +1165,30 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--cache", required=True)
     ap.add_argument("--port", type=int, default=30880)
-    ap.add_argument("--only", default="", help="comma separated scenario names (no API battery, no random calls)")
+    ap.add_argument("--only", default="", help="comma separated scenario names, * for any part (no API battery, no random calls)")
     ap.add_argument("--only-fuzz", default="", help="only this random seed")
     ap.add_argument("--no-scenarios", action="store_true", help="only the API battery and the random calls")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--seeds", type=int, default=6)
     ap.add_argument("--calls", type=int, default=400)
+    ap.add_argument("--stories", type=int, help="seeded connected scenarios (story-<seed>-<n>), 0: none (default: 6, "
+                                                "with --only, --only-fuzz and --no-scenarios none)")
+    ap.add_argument("--story-length", type=int, default=6, help="links of each story")
+    ap.add_argument("--no-restart", dest="restart", action="store_false",
+                    help="no save, stop and start again before the last scenario")
+    ap.add_argument("--known", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "behave-known.txt"),
+                    help="the registered divergences (see there); any other one fails the run")
     ap.add_argument("--start-timeout", type=int, default=240)
     ap.add_argument("--preload", default="", help="LD_PRELOAD of the test servers and bots")
     ap.add_argument("--mojang", nargs=2, metavar=("VERSION", "JAR"), help="Mojang's server jar for Paper's launcher")
     args = ap.parse_args()
+    st.pt.run_gate()
     st.pt.CACHE_DIR = args.cache
     os.makedirs(args.out, exist_ok=True)
-    scenarios = bs.SCENARIOS
+    scenarios = bs.SCENARIOS + hand_items.DAILY
     if args.only:
-        wanted = set(args.only.split(","))
-        scenarios = [s for s in scenarios if s["name"] in wanted]
+        wanted = args.only.split(",")
+        scenarios = [s for s in bs.SCENARIOS + hand_items.ALL if any(fnmatch.fnmatchcase(s["name"], w) for w in wanted)]
     args.paper_template = st.paper_template(args)
     args.soulshale_template = st.soulshale_template(args)
     if args.mojang:
@@ -814,15 +1200,38 @@ def main():
     if args.preload:
         # The test servers and bots only, not the downloads of the templates above.
         os.environ["LD_PRELOAD"] = args.preload
+    if args.stories is None:
+        args.stories = 0 if args.only or args.only_fuzz or args.no_scenarios else 6
+    stories = bs.stories(args.seed, args.stories, args.story_length)
+    STORY_PARTS.update({sc["name"]: sc["parts"] for sc in stories})
+    args.aborted = threading.Event()
+    for name in ("report.md", "report.json", "covered-before.txt", "covered.txt"):
+        if os.path.exists(os.path.join(args.out, name)):
+            os.remove(os.path.join(args.out, name))
     paper = Side("paper", args, args.port)
     soul = Side("soulshale", args, args.port + 1)
-    threads = [threading.Thread(target=run_side, args=(s, args, scenarios)) for s in (paper, soul)]
+    threads = [threading.Thread(target=run_side, args=(s, args, scenarios, stories)) for s in (paper, soul)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    report(args, paper, soul, compare(paper, soul))
+    if args.aborted.is_set():
+        total = len(scenarios) * (not args.only_fuzz and not args.no_scenarios) + len(stories) * (not args.only_fuzz)
+        sys.exit("FAILED: aborted, nothing compared: " + "; ".join(
+            f"{name} ran {side.ran} of {total} scenarios, {side.error or 'finished'}"
+            for name, side in (("Paper", paper), ("Soulshale", soul))))
+    diffs = compare(paper, soul)
+    # Log guard: owner rejections and throwing listeners only Soulshale's log has.
+    log_only = thread_guard.unregistered(soul.log_findings, paper.log_findings, [])
+    if log_only:
+        diffs["_log"] = log_only
+    unregistered = divergences(diffs, load_known(args.known))
+    report(args, paper, soul, diffs, unregistered)
     failed = [f"{name} run failed: {side.error}" for name, side in (("Paper", paper), ("Soulshale", soul)) if side.error]
+    failed += [f"{name} bot kicked in {k}" for name, side in (("Paper", paper), ("Soulshale", soul)) for k in side.kicks]
+    if unregistered:
+        failed.append(f"{len(unregistered)} unregistered divergences (report.md; fix them or register them in "
+                      f"{os.path.relpath(args.known)})")
     if failed:
         sys.exit("FAILED: " + "; ".join(failed))
 

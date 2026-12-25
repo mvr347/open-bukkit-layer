@@ -7,10 +7,13 @@ checksums verified), the probe and VBench. The probe's bot joins and the probe's
 show every plugin enabled; then --bots load bots walk at random and chat, and over --hold seconds
 the run records `/tick query` every 10 s (the same command on both servers), the server process's
 CPU time and its RSS. Then `/vbench` measures single API calls on the loaded server (loops and
-once per entity and tick, see examples/bench).
+once per entity and tick, see examples/bench), --vbench-runs times; a call's value is the median
+of the runs, so one run disturbed by other load on the machine does not decide a gate.
 
 Report in <out>/report.md and report.json. Exits 1 when a side does not run: the server does not
-start, a plugin is not enabled, the bots do not join, the tick query or VBench does not answer.
+start, a plugin is not enabled, the bots do not join, the tick query or VBench does not answer, and
+when Soulshale's log has a call rejected for its owner or a listener that threw that Paper's log has
+not (scripts/thread_guard.py) and the registry (--known) does not match.
 """
 
 import argparse
@@ -26,6 +29,7 @@ import time
 import plugin_lock
 import plugin_test as pt
 import scenario_test as st
+import thread_guard
 
 PLUGINS = "WorldEdit,LuckPerms,EssentialsX,PlotSquared"
 QUERY = re.compile(r"P50: ([\d.]+) ?ms P95: ([\d.]+) ?ms P99: ([\d.]+) ?ms")
@@ -126,18 +130,43 @@ def measure(args, side):
         }
         pt.log(f"{side.kind}: {result}")
         # VBench on the loaded server: an entity near 0 65 0 for its getLocation loop.
-        mark = len(server.text())
         server.send("summon armor_stand 0.5 65 0.5")
         time.sleep(1)
-        server.send("vbench")
-        if not server.wait_for(r"vbench done", args.vbench_timeout):
-            raise RuntimeError(f"VBench did not finish within {args.vbench_timeout} s")
-        text = pt.strip_ansi(server.text()[mark:])
-        result["vbench"] = {m.group(1).strip(): float(m.group(2)) for m in VBENCH.finditer(text)}
-        result["vbench"].update({f"scan {m.group(1)}": float(m.group(2)) for m in SCAN.finditer(text)})
+        runs = [vbench_run(args, side) for _ in range(args.vbench_runs)]
+        result["vbench_runs"] = runs
+        result["vbench"] = median_calls(runs)
         return result
     finally:
         load.quit()
+
+
+def vbench_run(args, side):
+    """One `/vbench` on the started side: ns per call by call name."""
+    server = side.server
+    mark, started = len(server.text()), time.time()
+    server.send("vbench")
+    end = started + args.vbench_timeout
+    while "vbench done" not in server.text()[mark:]:
+        if time.time() > end or server.proc.poll() is not None:
+            raise RuntimeError(f"VBench did not finish within {args.vbench_timeout} s")
+        time.sleep(0.5)
+    text = pt.strip_ansi(server.text()[mark:])
+    calls = {m.group(1).strip(): float(m.group(2)) for m in VBENCH.finditer(text)}
+    calls.update({f"scan {m.group(1)}": float(m.group(2)) for m in SCAN.finditer(text)})
+    pt.log(f"{side.kind}: VBench run in {time.time() - started:.0f} s")
+    return calls
+
+
+def median_calls(runs):
+    """Each call's median over the VBench runs that measured it."""
+    names = dict.fromkeys(name for run in runs for name in run)
+    return {name: round(statistics.median(run[name] for run in runs if name in run), 1) for name in names}
+
+
+def runs_of(result, name):
+    """The single VBench values of a call on one side, as the report shows them."""
+    values = [run[name] for run in result.get("vbench_runs", []) if name in run]
+    return " / ".join(f"{v:g}" for v in values) if values else "–"
 
 
 def run_side(args, kind, jars, port):
@@ -155,35 +184,31 @@ def run_side(args, kind, jars, port):
         return measure(args, side)
     finally:
         side.stop()
+        if side.server:
+            args.log_findings[kind] = thread_guard.findings(pt.strip_ansi(side.server.text()))
 
 
 def ratio(a, b):
     return f"{a / b:.2f}×" if a and b else "–"
 
 
-# Gates of one side's VBench calls against each other, checked whenever Soulshale ran: (call,
-# reference call, largest ratio). A cancellable server event with one trivial listener
-# (EntityDamageEvent through Damageable.damage), which on this layer crosses from the native
-# server into the JVM, against the same call without a listener: about 1.4 since the event's
-# Bukkit side is built without lookups by name, 2.3 before (Paper: 1.1).
-SELF_GATES = [("Damageable.damage (1 damage listener)", "Damageable.damage (no damage listener)", 1.8)]
+# Gates against Paper checked whenever Soulshale ran: (VBench call, largest Soulshale / Paper ratio
+# of the same run); a run without Paper's value fails them. A cancellable server event with one
+# trivial listener (EntityDamageEvent through Damageable.damage), which on this layer crosses from
+# the native server into the JVM. It was gated against the same call without a listener (at most
+# 1.8×), but that call no longer reaches the JVM at all and got much faster (1721 to 749 ns, below
+# Paper's), so the ratio punished the faster path; Paper is the reference that plugins feel.
+PAPER_GATES = [("Damageable.damage (1 damage listener)", 1.8)]
 
 
-def self_gate_failures(results):
-    """The SELF_GATES whose call costs Soulshale more than the limit times its reference call."""
-    failures = []
-    soul = results.get("soulshale", {}).get("vbench", {})
-    for name, ref, limit in SELF_GATES:
-        a, b = soul.get(ref), soul.get(name)
-        if not a or not b:
-            failures.append(f"gate {name}: not measured")
-        elif b / a > limit:
-            failures.append(f"gate {name}: {b / a:.2f}× of {ref} is above {limit}×")
-    return failures
+def paper_gate_failures(results):
+    """The PAPER_GATES whose call costs Soulshale more than the limit times Paper's in this run."""
+    return gate_failures([f"{name}={limit}" for name, limit in PAPER_GATES], results)
 
 
 def gate_failures(gates, results):
-    """The gates (``CALL=MAX``) whose VBench call costs Soulshale more than MAX times Paper's."""
+    """The gates (``CALL=MAX``) whose VBench call costs Soulshale more than MAX times Paper's
+    (the ratio of both sides' medians over their runs)."""
     failures = []
     paper = results.get("paper", {}).get("vbench", {})
     soul = results.get("soulshale", {}).get("vbench", {})
@@ -195,6 +220,16 @@ def gate_failures(gates, results):
         elif b / a > float(limit):
             failures.append(f"gate {name}: Soulshale / Paper {b / a:.2f}× is above {limit}×")
     return failures
+
+
+def bt_known(path):
+    """The registry's patterns (regex, tab, reason per line, as scripts/behave_test.py reads them)."""
+    out = []
+    if os.path.exists(path):
+        with open(path) as fh:
+            out = [(re.compile(line.split("\t", 1)[0]), "") for line in fh
+                   if line.strip() and not line.startswith("#")]
+    return out
 
 
 def main():
@@ -210,6 +245,8 @@ def main():
     ap.add_argument("--java-home", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--cache", required=True)
+    ap.add_argument("--known", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "behave-known.txt"),
+                    help="registered divergences: the log guard's keys (scripts/thread_guard.py) it matches pass")
     ap.add_argument("--lock", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins.lock.json"))
     ap.add_argument("--plugins", default=PLUGINS, help="comma separated names of the lock")
     ap.add_argument("--bots", type=int, default=100)
@@ -217,13 +254,17 @@ def main():
     ap.add_argument("--settle", type=int, default=30, help="seconds after the last join before measuring")
     ap.add_argument("--hold", type=int, default=120, help="seconds measured")
     ap.add_argument("--join-timeout", type=int, default=180)
-    ap.add_argument("--vbench-timeout", type=int, default=300)
+    ap.add_argument("--vbench-timeout", type=int, default=300, help="seconds per VBench run")
+    ap.add_argument("--vbench-runs", type=int, default=3, help="VBench runs per side; a call's value is their median")
     ap.add_argument("--port", type=int, default=30900)
     ap.add_argument("--start-timeout", type=int, default=300)
     ap.add_argument("--sides", default="paper,soulshale")
     ap.add_argument("--gate", action="append", default=[], metavar="CALL=MAX",
                     help="fail when the Soulshale / Paper ratio of a VBench call is above MAX (repeatable)")
     args = ap.parse_args()
+    pt.run_gate()
+    if args.vbench_runs < 1:
+        ap.error("--vbench-runs must be at least 1")
     pt.CACHE_DIR = args.cache
     os.makedirs(args.out, exist_ok=True)
 
@@ -239,6 +280,7 @@ def main():
     args.soulshale_template = st.soulshale_template(args)
 
     results, failures = {}, []
+    args.log_findings = {}
     for kind in args.sides.split(","):
         pt.log(f"{kind}: starting with {args.plugins} ...")
         try:
@@ -247,8 +289,12 @@ def main():
             failures.append(f"{kind}: {e}")
             pt.log(f"FAILED {kind}: {e} (see {os.path.join(args.out, 'run', 'load', kind)})")
     failures += gate_failures(args.gate, results)
+    # Log guard: owner rejections and throwing listeners only Soulshale's log has.
+    guard = thread_guard.unregistered(args.log_findings.get("soulshale", {}), args.log_findings.get("paper", {}),
+                                      bt_known(args.known))
+    failures += [f"log guard: {k} ({v[:200]})" for k, v in sorted(guard.items())]
     if "soulshale" in results:
-        failures += self_gate_failures(results)
+        failures += paper_gate_failures(results)
     report = {"plugins": args.plugins.split(","), "bots": args.bots, "hold_s": args.hold,
               "paper_version": args.paper_version, "results": results, "failures": failures}
     with open(os.path.join(args.out, "report.json"), "w") as fh:
@@ -260,12 +306,14 @@ def main():
              "| | Paper | Soulshale | Soulshale / Paper |", "|---|---|---|---|"]
     for key in ("mspt_mean", "mspt_p50", "mspt_p95", "mspt_p99", "cpu_cores", "rss_mib", "peak_rss_mib"):
         lines.append(f"| {key} | {paper.get(key, '–')} | {soul.get(key, '–')} | {ratio(soul.get(key), paper.get(key))} |")
-    lines += ["", "VBench on the loaded servers (ns per call):", "",
-              "| call | Paper | Soulshale | Soulshale / Paper |", "|---|---|---|---|"]
+    lines += ["", f"VBench on the loaded servers (ns per call, median of {args.vbench_runs} runs per side):", "",
+              "| call | Paper | Soulshale | Soulshale / Paper | Paper runs | Soulshale runs |",
+              "|---|---|---|---|---|---|"]
     names = list(dict.fromkeys(list(paper.get("vbench", {})) + list(soul.get("vbench", {}))))
     for name in names:
         a, b = paper.get("vbench", {}).get(name), soul.get("vbench", {}).get(name)
-        lines.append(f"| {name} | {a if a is not None else '–'} | {b if b is not None else '–'} | {ratio(b, a)} |")
+        lines.append(f"| {name} | {a if a is not None else '–'} | {b if b is not None else '–'} | {ratio(b, a)} "
+                     f"| {runs_of(paper, name)} | {runs_of(soul, name)} |")
     lines += ["", ("Failed: " + "; ".join(failures)) if failures else "Both sides ran."]
     with open(os.path.join(args.out, "report.md"), "w") as fh:
         fh.write("\n".join(lines) + "\n")

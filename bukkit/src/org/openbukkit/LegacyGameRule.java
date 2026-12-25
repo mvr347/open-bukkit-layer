@@ -59,6 +59,12 @@ public abstract class LegacyGameRule<M, L> extends GameRule<L> {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public L getDefaultValue() {
+        return (L) toLegacy(modern.getDefaultValue());
+    }
+
+    @Override
     public Class<L> getType() {
         return type;
     }
@@ -66,5 +72,16 @@ public abstract class LegacyGameRule<M, L> extends GameRule<L> {
     @Override
     public String translationKey() {
         return modern.translationKey();
+    }
+
+    @Override
+    public String toString() {
+        return text("LegacyGameRuleWrapper", getKey());
+    }
+
+    /** The text of a rule as Paper's class of it writes it. */
+    public static String text(String type, NamespacedKey key) {
+        return type + "{holder=Reference{ResourceKey[minecraft:game_rule / " + key + "]=" + key.asMinimalString()
+                + "}}";
     }
 }

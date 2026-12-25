@@ -31,6 +31,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
@@ -57,18 +58,26 @@ import org.bukkit.structure.Structure;
  *   <li>{@code guard x y z} / {@code guard off}: while a player clicks into that container's menu,
  *       the clicked slot's stack moves into the player's inventory in the click event (a plugin
  *       writing the container in the same tick as the click).
+ *   <li>{@code menu player}, {@code menuitems player}: a plugin's own chest (STONE x3 in slot 0,
+ *       a DIAMOND_SWORD in slot 4) opened for a player; its click and close listeners write every
+ *       slot with what it already holds (an empty slot emptied, setContents with the contents) in
+ *       it and in the player's inventory, which must neither undo the click nor change an item.
  *   <li>{@code churn x y z ticks}: every tick one item moves from the first filled slot to the
  *       last slot (read and write in one tick, against a hopper that pulls at the same time).
- *   <li>{@code breakwrite x y z}: writes a slot, breaks the block and writes again in one tick.
+ *   <li>{@code breakwrite x y z}: writes a slot, breaks the block, writes and reads again in one tick.
  *   <li>{@code far}, {@code unloadwrite}, {@code reload x y z}: a chest in a chunk only this
  *       plugin keeps loaded, written and unloaded in one tick; unload and load again.
  *   <li>{@code pdc x y z key value}, {@code pdcget x y z}: a block's persistent data.
  *   <li>{@code top x z}: {@code getHighestBlockYAt} with every height map.
  *   <li>{@code merchant player}, {@code uses}: a plugin's merchant opened for a player.
+ *   <li>{@code merchantstep}: a spawn listener uses that merchant while a thread of the plugin
+ *       already waits for it (the thread needs the world the listener runs in); {@code
+ *       merchantthread}: what the thread got.
  *   <li>{@code villager x y z}, {@code vrecipes}: a villager's offers.
  *   <li>{@code effects}: particles and a sound for the world's players.
  *   <li>{@code offline}: the players the server knows.
- *   <li>{@code struct x1 y1 z1 x2 y2 z2 dx dy dz}: a structure of a box, placed shifted.
+ *   <li>{@code struct x1 y1 z1 x2 y2 z2 dx dy dz [integrity]}: a structure of a box, placed
+ *       shifted (integrity 0 places nothing and is no error).
  * </ul>
  */
 public final class ContainersPlugin extends JavaPlugin implements Listener {
@@ -76,13 +85,32 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
     private static final int FAR = 4000;
 
     private Block guarded;
+    private Inventory menu;
     private List<String> viewing;
     private Merchant merchant;
     private Villager villager;
+    private boolean inStep;
+    private String stepAnswer;
+    private volatile String threadAnswer;
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    /** The world cannot answer the thread before this listener returned, and the listener must not wait for the thread. */
+    @EventHandler
+    public void onItemSpawn(ItemSpawnEvent event) throws InterruptedException {
+        if (!inStep) {
+            return;
+        }
+        inStep = false;
+        Thread thread = new Thread(() -> threadAnswer = describe(merchant.getRecipes()));
+        thread.setDaemon(true);
+        thread.start();
+        thread.join(300);
+        merchant.setRecipes(merchant.getRecipes());
+        stepAnswer = describe(merchant.getRecipes());
     }
 
     @Override
@@ -120,6 +148,8 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
                 inv.setItem(Integer.parseInt(a[3]), count == 0 ? null : new ItemStack(Material.valueOf(a[4]), count));
                 yield describe(inv);
             }
+            case "kinds" -> kinds(inventory(block(a, 0)));
+            case "reread" -> reread(block(a, 0));
             case "get" -> {
                 Inventory inv = inventory(block(a, 0));
                 yield inv == null ? "no container" : describe(inv);
@@ -155,6 +185,7 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
                 guarded = a[0].equals("off") ? null : block(a, 0);
                 yield guarded == null ? "off" : "on";
             }
+            case "menu", "menuitems" -> menu(action, Bukkit.getPlayerExact(a[0]));
             case "churn" -> churn(block(a, 0), Integer.parseInt(a[3]));
             case "breakwrite" -> breakWrite(block(a, 0));
             case "far" -> {
@@ -221,6 +252,14 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
                 yield p.getOpenInventory().getTopInventory().getType() + " " + merchant.getRecipeCount();
             }
             case "uses" -> describe(merchant.getRecipes());
+            case "merchantstep" -> {
+                stepAnswer = null;
+                inStep = true;
+                world().dropItem(new Location(world(), 0.5, 201, 0.5), new ItemStack(Material.STICK))
+                        .remove();
+                yield stepAnswer;
+            }
+            case "merchantthread" -> String.valueOf(threadAnswer);
             case "villager" -> {
                 Location at = block(a, 0).getLocation().add(0.5, 0, 0.5);
                 villager = (Villager) world().spawnEntity(at, EntityType.VILLAGER);
@@ -248,18 +287,21 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
                 names.sort(null);
                 yield names.toString();
             }
-            case "struct" -> {
-                Location from = block(a, 0).getLocation();
-                Location to = block(a, 3).getLocation().add(1, 1, 1);
-                Structure s = Bukkit.getStructureManager().createStructure();
-                s.fill(from, to, false);
-                Location place =
-                        from.clone().add(Integer.parseInt(a[6]), Integer.parseInt(a[7]), Integer.parseInt(a[8]));
-                s.place(place, true, StructureRotation.NONE, Mirror.NONE, 0, 1, new java.util.Random(1));
-                yield "size " + s.getSize() + ", blocks " + s.getPaletteCount();
-            }
+            case "struct" -> struct(a);
             default -> "unknown";
         };
+    }
+
+    /** A structure of a box, placed shifted with the integrity given (1 without). */
+    private static String struct(String[] a) {
+        Location from = block(a, 0).getLocation();
+        Location to = block(a, 3).getLocation().add(1, 1, 1);
+        Structure s = Bukkit.getStructureManager().createStructure();
+        s.fill(from, to, false);
+        Location place = from.clone().add(Integer.parseInt(a[6]), Integer.parseInt(a[7]), Integer.parseInt(a[8]));
+        float integrity = a.length > 9 ? Float.parseFloat(a[9]) : 1;
+        s.place(place, true, StructureRotation.NONE, Mirror.NONE, 0, integrity, new java.util.Random(1));
+        return "size " + s.getSize() + ", blocks " + s.getPaletteCount();
     }
 
     private static List<MerchantRecipe> recipes() {
@@ -283,6 +325,44 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
                     + " reward " + r.hasExperienceReward());
         }
         return out.toString();
+    }
+
+    /**
+     * Stacks with and without components, beyond the stack size and changed through the mirror
+     * {@code getContents} hands out, as the chest holds them afterwards.
+     */
+    private static String kinds(Inventory inv) {
+        inv.clear();
+        ItemStack named = new ItemStack(Material.DIAMOND, 2);
+        var meta = named.getItemMeta();
+        meta.setDisplayName("Gem");
+        named.setItemMeta(meta);
+        inv.setItem(0, new ItemStack(Material.DIAMOND, 5));
+        inv.setItem(1, named);
+        inv.setItem(2, new ItemStack(Material.STONE, 150));
+        inv.setItem(3, new ItemStack(Material.EMERALD, 1));
+        inv.getContents()[3].setAmount(9);
+        ItemStack[] c = inv.getContents();
+        return describe(inv) + " name " + c[1].getItemMeta().getDisplayName() + " similar " + c[1].isSimilar(named)
+                + " plain " + c[0].isSimilar(new ItemStack(Material.DIAMOND)) + " meta " + c[0].hasItemMeta();
+    }
+
+    /**
+     * Reads within one command: two reads hand out equal but distinct stacks, and a write through
+     * another inventory of the same chest and a mirror's change are seen by the next read at once.
+     */
+    private static String reread(Block b) {
+        Inventory inv = inventory(b);
+        inv.clear();
+        inv.setItem(0, new ItemStack(Material.DIAMOND, 4));
+        ItemStack[] first = inv.getContents();
+        ItemStack[] again = inv.getContents();
+        String out = "distinct " + (first[0] != again[0]) + " equal " + first[0].equals(again[0]) + " item "
+                + inv.getItem(0).getAmount();
+        inventory(b).setItem(0, new ItemStack(Material.EMERALD, 2));
+        out += " other " + describe(inv);
+        inv.getContents()[0].setAmount(7);
+        return out + " mirror " + describe(inv) + " item " + inv.getItem(0).getAmount();
     }
 
     private static String describe(Inventory inv) {
@@ -376,7 +456,9 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
         String second;
         try {
             inv.setItem(1, new ItemStack(Material.EMERALD, 10));
-            second = "written";
+            second = "written, reads " + describe(inv);
+            inv.setContents(new ItemStack[] {new ItemStack(Material.EMERALD, 3)});
+            second += ", contents written, reads " + describe(inv) + " slot 0 " + inv.getItem(0);
         } catch (RuntimeException e) {
             second = "refused";
         }
@@ -400,6 +482,44 @@ public final class ContainersPlugin extends JavaPlugin implements Listener {
     public void onClose(InventoryCloseEvent event) {
         if (viewing != null && event.getInventory() instanceof DoubleChestInventory chest)
             viewing.add("close " + viewers(chest));
+    }
+
+    /** A plugin's own chest opened for a player ({@code menu}), or what it and the player hold. */
+    private String menu(String action, Player p) {
+        if (action.equals("menu")) {
+            menu = Bukkit.createInventory(null, 27);
+            menu.setItem(0, new ItemStack(Material.STONE, 3));
+            menu.setItem(4, new ItemStack(Material.DIAMOND_SWORD));
+            return "open " + (p.openInventory(menu) != null);
+        }
+        ItemStack cursor = p.getItemOnCursor();
+        return "menu " + describe(menu) + " player " + describe(p.getInventory()) + " cursor " + cursor.getType() + " x"
+                + cursor.getAmount();
+    }
+
+    /** Writes that change nothing: an empty slot emptied, the contents set to themselves. */
+    private static void rewrite(Inventory inv) {
+        int empty = inv.firstEmpty();
+        if (empty >= 0) {
+            inv.setItem(empty, null);
+        }
+        inv.setContents(inv.getContents());
+    }
+
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
+        if (menu != null && event.getView().getTopInventory() == menu) {
+            rewrite(menu);
+            rewrite(event.getWhoClicked().getInventory());
+        }
+    }
+
+    @EventHandler
+    public void onMenuClose(InventoryCloseEvent event) {
+        if (menu != null && event.getInventory() == menu) {
+            rewrite(menu);
+            rewrite(event.getPlayer().getInventory());
+        }
     }
 
     /** A plugin moving the clicked stack out of the guarded container in the click event. */

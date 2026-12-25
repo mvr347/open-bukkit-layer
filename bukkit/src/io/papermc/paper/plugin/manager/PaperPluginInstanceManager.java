@@ -65,11 +65,11 @@ public final class PaperPluginInstanceManager {
         }
     }
 
-    public synchronized void enablePlugin(Plugin plugin) {
+    public void enablePlugin(Plugin plugin) {
         Bukkit.getPluginManager().enablePlugin(plugin);
     }
 
-    public synchronized void disablePlugin(Plugin plugin) {
+    public void disablePlugin(Plugin plugin) {
         Bukkit.getPluginManager().disablePlugin(plugin);
     }
 

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Registered findings of the plugin flow release gate (scripts/scenario-test.sh --flows, the
+# scenarios of FLOWS in scripts/scenarios.py): known and tracked, so the gate fails only on new
+# ones. One per line: a regular expression on the finding's key "<scenario> | <kind>: <detail>"
+# (kinds: broken, hazard, flag, error, diff), a tab, the reason with its ticket. Remove a line once
+# its cause is fixed (the report lists the lines that matched nothing).
+^InvSee\+\+ \| error: 	InvSee++ 0.31.24 refuses Minecraft 26.4.1, also on Paper (#1823)
+^Flow: Join listeners \| diff: view:view_hide	the first player or entity a viewer hides reaches it once as a spawn packet, taken back the same tick; its client leaves the unlisted player out

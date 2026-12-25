@@ -3,7 +3,6 @@ package org.openbukkit;
 
 import java.lang.foreign.MemorySegment;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -102,6 +101,14 @@ final class VEntityMobState {
     static final int DRAGON_DEATH_TICKS = 266;
     static final int VEX_OWNER = 267;
 
+    /** Since entities 1.29 ({@link VEntityKinds#live}). */
+    static final int DETAILS = 29;
+
+    static final int VEX_LIMITED_LIFE = 294;
+    static final int VEX_LIFE_TICKS = 295;
+    static final int VILLAGER_CURE_TICKS = 296;
+    static final int BULLET_TARGET = 297;
+
     static final int ARMADILLO_ROLL_UP = 65;
     static final int ARMADILLO_ROLL_OUT = 66;
     static final int CREAKING_ACTIVATE = 67;
@@ -163,17 +170,9 @@ final class VEntityMobState {
 
     // ----- Reading and setting
 
-    /** Runs {@code body} on the entity's world (an async task waits for it). */
-    private static <T> T onWorld(Entity e, Supplier<T> body) {
-        if (e instanceof VEntity v && Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(v.worldId(), body);
-        }
-        return body.get();
-    }
-
     static int number(Entity e, int prop, String what) {
         need(what);
-        return onWorld(e, () -> (int) Api.number(VEntityGameActs.value(e, prop, what)));
+        return (int) Api.number(VEntityGameActs.value(e, prop, what));
     }
 
     static boolean flag(Entity e, int prop, String what) {
@@ -206,15 +205,12 @@ final class VEntityMobState {
             throw new IllegalArgumentException(what + ": the entity must be in the same world");
         }
         UUID id = target == null ? null : target.getUniqueId();
-        onWorld(e, () -> {
-            VEntityGameActs.set(e, prop, NativeProps.uuid(id), what);
-            return null;
-        });
+        VEntityGameActs.set(e, prop, NativeProps.uuid(id), what);
     }
 
     static Location location(Entity e, int prop, String what) {
         need(what);
-        return onWorld(e, () -> VEntityTraits.location(e, prop, what));
+        return VEntityTraits.location(e, prop, what);
     }
 
     static void setLocation(Entity e, int prop, Location at, String what) {
@@ -222,10 +218,7 @@ final class VEntityMobState {
         if (at != null) {
             VEntityGameActs.sameWorld(e, at, what + ": the location must be in the entity's world");
         }
-        onWorld(e, () -> {
-            VEntityTraits.setLocation(e, prop, at == null ? null : at.getBlock().getLocation(), what);
-            return null;
-        });
+        VEntityTraits.setLocation(e, prop, at == null ? null : at.getBlock().getLocation(), what);
     }
 
     static boolean act(Entity e, int action, UUID target, String what) {
@@ -892,8 +885,7 @@ final class VEntityMobState {
         @Override
         default Location getPodium() {
             VEntityTraits.need("EnderDragon.getPodium");
-            return onWorld(
-                    this, () -> VEntityTraits.location(this, VEntityTraits.DRAGON_PODIUM, "EnderDragon.getPodium"));
+            return VEntityTraits.location(this, VEntityTraits.DRAGON_PODIUM, "EnderDragon.getPodium");
         }
 
         @Override
@@ -948,7 +940,17 @@ final class VEntityMobState {
         }
     }
 
-    public interface KLootableEntity extends com.destroystokyo.paper.loottable.LootableEntityInventory {
+    public interface KLootableEntity extends com.destroystokyo.paper.loottable.LootableEntityInventory, VLootRecords {
+        @Override
+        default Object lootTag(String key) {
+            return VEntityKinds.nbt(getEntity()).get(key);
+        }
+
+        @Override
+        default void lootTag(String key, Object value) {
+            VEntityKinds.merge(getEntity(), key, value);
+        }
+
         @Override
         default Entity getEntity() {
             return (Entity) this;
@@ -967,34 +969,50 @@ final class VEntityMobState {
                     table == null ? (byte) 0 : table.getKey().toString());
         }
 
-        @Override
-        default void setLootTable(org.bukkit.loot.LootTable table, long seed) {
-            VEntityKinds.merge(
-                    getEntity(),
-                    java.util.Map.of(
-                            "LootTable",
-                            table == null ? (byte) 0 : table.getKey().toString(),
-                            "LootTableSeed",
-                            seed));
+        /** Whether the server has the entity (not before its spawn or after its removal) and keeps its loot. */
+        private boolean serverKeeps() {
+            return NativeProps.hasEntities28() && VEntityTraits.placed(getEntity());
         }
 
         @Override
-        default long getSeed() {
-            return VEntityKinds.longOf(getEntity(), "LootTableSeed", 0);
+        default Long kept(Kept value) {
+            if (!serverKeeps()) {
+                return null;
+            }
+            int prop = switch (value) {
+                case SEED -> SoulEntities.PROP_LOOT_SEED;
+                case LAST_FILLED -> SoulEntities.PROP_LOOT_LAST_FILLED;
+                case NEXT_REFILL -> SoulEntities.PROP_LOOT_NEXT_REFILL;
+            };
+            return NativeProps.propLong(getEntity(), prop, value.what);
         }
 
         @Override
-        default void setSeed(long seed) {
-            VEntityKinds.merge(getEntity(), "LootTableSeed", seed);
+        default boolean keep(Kept value, long to) {
+            if (!serverKeeps()) {
+                return false;
+            }
+            int prop = value == Kept.SEED ? SoulEntities.PROP_LOOT_SEED : SoulEntities.PROP_LOOT_NEXT_REFILL;
+            NativeProps.setProp(getEntity(), prop, to, value.what);
+            return true;
         }
     }
 
-    /** The name the command block of the minecart runs its command as ({@code CustomName}, as Vanilla saves it). */
+    /**
+     * The name the command block of the minecart runs its command as, not the minecart's own name; a
+     * server before entities 1.28 changes both.
+     */
     public interface KCommandCart extends org.bukkit.entity.minecart.CommandMinecart {
         @Override
         @SuppressWarnings("deprecation")
         default void setName(String name) {
-            setCustomName(name);
+            if (!NativeProps.hasEntities28() || !VEntityTraits.placed(this)) {
+                setCustomName(name);
+                return;
+            }
+            String json = name == null || name.isEmpty() ? null : Texts.json(Texts.legacy(name));
+            NativeProps.act(
+                    this, SoulEntities.ENTITY_ACTION_COMMAND_BLOCK_NAME, 0, null, json, "CommandMinecart.setName");
         }
     }
 

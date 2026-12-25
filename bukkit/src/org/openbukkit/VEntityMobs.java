@@ -40,6 +40,8 @@ final class VEntityMobs {
 
     static void register() {
         VEntityKinds.register(Breedable.class, KBreedable.class);
+        VEntityKinds.register(Squid.class, KAgeableMob.class);
+        VEntityKinds.register(Dolphin.class, KAgeableMob.class);
         VEntityKinds.register(Animals.class, KAnimals.class);
         VEntityKinds.register(Tameable.class, KTameable.class);
         VEntityKinds.register(
@@ -88,7 +90,11 @@ final class VEntityMobs {
         VEntityKinds.register(Endermite.class, VEntityMonsters.KEndermite.class);
         VEntityKinds.register(Phantom.class, VEntityMonsters.KPhantom.class);
         VEntityKinds.register(PiglinAbstract.class, VEntityMonsters.KPiglinAbstract.class);
+        VEntityKinds.register(org.bukkit.entity.Camel.class, KCamelSitting.class);
+        VEntityKinds.register(Zoglin.class, VEntityMonsters.KZoglin.class);
         VEntityKinds.register(Piglin.class, VEntityMonsters.KPiglin.class);
+        VEntityKinds.register(Piglin.class, VEntityMonsters.KCarrier.class);
+        VEntityKinds.register(Pillager.class, VEntityMonsters.KCarrier.class);
         VEntityKinds.register(Hoglin.class, VEntityMonsters.KHoglin.class);
         VEntityKinds.register(Raider.class, VEntityMonsters.KRaider.class);
         VEntityKinds.register(Vindicator.class, VEntityMonsters.KVindicator.class);
@@ -174,9 +180,9 @@ final class VEntityMobs {
         merge(e, key, VEntityKinds.key(VEntityKinds.notNull(value, "Variant")));
     }
 
-    static void setPos(Entity e, String key, Location at, String what) {
+    static void setPos(Entity e, String key, Location at) {
         if (at == null) {
-            VEntityKinds.noRemove(e, key, what);
+            VEntityKinds.clear(e, key);
             return;
         }
         VEntityKinds.sameWorld(e, at);
@@ -215,7 +221,33 @@ final class VEntityMobs {
 
     // ----- Breeding, taming, sitting, collars, leashes, buckets
 
-    public interface KBreedable extends Breedable {
+    public interface KBreedable extends Breedable, KAgeableMob {
+        @Override
+        default boolean getAgeLock() {
+            return KAgeableMob.super.getAgeLock();
+        }
+
+        @Override
+        default void setAgeLock(boolean lock) {
+            KAgeableMob.super.setAgeLock(lock);
+        }
+
+        @Override
+        default boolean canBreed() {
+            return KAgeableMob.super.canBreed();
+        }
+
+        @Override
+        default void setBreed(boolean breed) {
+            KAgeableMob.super.setBreed(breed);
+        }
+    }
+
+    /**
+     * Vanilla's {@code AgeableMob} as Paper's {@code CraftAgeable} serves it: the lock is its {@code AgeLocked},
+     * breeding needs an age of 0 (animals, squids, dolphins).
+     */
+    public interface KAgeableMob extends Ageable {
         @Override
         default boolean getAgeLock() {
             return bool(this, "AgeLocked");
@@ -250,7 +282,7 @@ final class VEntityMobs {
         @Override
         default void setBreedCause(UUID cause) {
             if (cause == null) {
-                VEntityKinds.noRemove(this, "LoveCause", "a breed cause");
+                VEntityKinds.clear(this, "LoveCause");
                 return;
             }
             merge(this, "LoveCause", VEntityKinds.uuidNbt(cause));
@@ -278,23 +310,54 @@ final class VEntityMobs {
     public interface KTameable extends Tameable {
         @Override
         default void setOwner(AnimalTamer owner) {
+            // A horse is tame by a flag of its own, the others by their owner.
+            boolean horse = this instanceof AbstractHorse;
             if (owner == null) {
-                VEntityKinds.noRemove(this, "Owner", "a tamed animal's owner");
+                VEntityKinds.clear(this, "Owner");
+                if (horse) {
+                    merge(this, "Tame", b(false));
+                }
                 return;
             }
-            merge(this, "Owner", VEntityKinds.uuidNbt(owner.getUniqueId()));
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("Owner", VEntityKinds.uuidNbt(owner.getUniqueId()));
+            if (horse) {
+                m.put("Tame", b(true));
+            }
+            merge(this, m);
         }
     }
 
     public interface KSittable extends Sittable {
         @Override
         default boolean isSitting() {
-            return bool(this, "Sitting");
+            return VEntityTraits.sitting(this, () -> bool(this, "Sitting"));
         }
 
         @Override
         default void setSitting(boolean sitting) {
-            merge(this, "Sitting", b(sitting));
+            VEntityTraits.setSitting(this, sitting, () -> merge(this, "Sitting", b(sitting)));
+        }
+    }
+
+    /** Camels save their sitting as the sign of the tick they last sat down or stood up. */
+    public interface KCamelSitting extends org.bukkit.entity.Camel {
+        @Override
+        default boolean isSitting() {
+            return VEntityTraits.sitting(this, () -> VEntityKinds.longOf(this, "LastPoseTick", 0) < 0);
+        }
+
+        @Override
+        default void setSitting(boolean sitting) {
+            VEntityTraits.setSitting(this, sitting, () -> {
+                if (sitting == isSitting()) {
+                    return;
+                }
+                long now = VEntityKinds.detached(this) != null
+                        ? 1
+                        : Math.max(1, getWorld().getGameTime());
+                merge(this, "LastPoseTick", sitting ? -now : now);
+            });
         }
     }
 
@@ -333,7 +396,8 @@ final class VEntityMobs {
             }
             Location knot = VEntityKinds.pos(this, leash);
             if (knot != null) {
-                for (Entity e : getWorld().getNearbyEntities(knot.add(0.5, 0.5, 0.5), 0.5, 0.5, 0.5)) {
+                var box = org.bukkit.util.BoundingBox.of(knot.add(0.5, 0.5, 0.5), 0.5, 0.5, 0.5);
+                for (Entity e : ((VWorld) getWorld()).entitiesIn(box, null)) {
                     if (e.getType() == EntityType.LEASH_KNOT) {
                         return e;
                     }
@@ -883,7 +947,7 @@ final class VEntityMobs {
 
         @Override
         default void setWanderingTowards(Location at) {
-            setPos(this, "wander_target", at, "a trader's wander target");
+            setPos(this, "wander_target", at);
         }
     }
 
@@ -975,13 +1039,23 @@ final class VEntityMobs {
 
         @Override
         default void setConversionTime(int ticks) {
-            merge(this, "ConversionTime", ticks < 0 ? -1 : ticks);
+            setConversionTime(ticks, true);
         }
 
-        /** Sets the conversion time; the data merge sends no entity effect. */
+        /** Starts the cure as a golden apple does, by no player; below 0 it stops. */
         @Override
         default void setConversionTime(int ticks, boolean broadcastEntityEffect) {
-            setConversionTime(ticks);
+            boolean live = VEntityKinds.live(this, VEntityMobState.DETAILS);
+            if (live && (broadcastEntityEffect || ticks < 0)) {
+                VEntityMobState.set(
+                        this, VEntityMobState.VILLAGER_CURE_TICKS, ticks, "ZombieVillager.setConversionTime");
+                return;
+            }
+            if (live && getConversionPlayer() != null) {
+                VEntityKinds.clear(this, "ConversionPlayer");
+            }
+            // the data merge starts it too, without the entity effect
+            merge(this, "ConversionTime", ticks < 0 ? -1 : ticks);
         }
 
         @Override
@@ -992,8 +1066,11 @@ final class VEntityMobs {
 
         @Override
         default void setConversionPlayer(OfflinePlayer player) {
+            if (!isConverting()) {
+                return;
+            }
             if (player == null) {
-                VEntityKinds.noRemove(this, "ConversionPlayer", "the conversion player");
+                VEntityKinds.clear(this, "ConversionPlayer");
                 return;
             }
             merge(this, "ConversionPlayer", VEntityKinds.uuidNbt(player.getUniqueId()));

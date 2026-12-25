@@ -41,7 +41,7 @@ public final class MinecraftVersion implements Comparable<MinecraftVersion>, Ser
     public static final MinecraftVersion HORSE_UPDATE = new MinecraftVersion("1.6.1");
     public static final MinecraftVersion REDSTONE_UPDATE = new MinecraftVersion("1.5.0");
     public static final MinecraftVersion SCARY_UPDATE = new MinecraftVersion("1.4.2");
-    public static final MinecraftVersion LATEST = new MinecraftVersion("26.3");
+    public static final MinecraftVersion LATEST = new MinecraftVersion("26.4.1");
 
     private static volatile MinecraftVersion current;
 

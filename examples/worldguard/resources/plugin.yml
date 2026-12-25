@@ -1,0 +1,9 @@
+name: WorldGuardAnswers
+version: 1.0.0
+main: org.openbukkit.examples.worldguard.WorldGuardAnswersPlugin
+api-version: '1.21'
+depend: [WorldGuard]
+description: Test helper of scripts/worldguard-test.sh. Asks WorldGuard with events and the server's protection contract with a native plugin.
+commands:
+  worldguardanswers:
+    description: "worldguardanswers <phase> <attacker> <target> [bridge] logs the answers for the two players in each region, with a fourth argument those of the native plugin too."

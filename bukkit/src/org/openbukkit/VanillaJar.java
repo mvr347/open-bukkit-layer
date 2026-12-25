@@ -33,7 +33,7 @@ final class VanillaJar {
         try {
             return readChecked(wanted);
         } catch (IOException | IllegalStateException e) {
-            Native.log(SoulCore.log_level.WARN, "Could not read the Minecraft server jar: " + e);
+            Native.log(SoulCore.LOG_LEVEL_WARN, "Could not read the Minecraft server jar: " + e);
             return Map.of();
         }
     }
@@ -43,8 +43,8 @@ final class VanillaJar {
         var s = Native.scratch();
         MemorySegment buf = s.strBuf(4096);
         int status = SoulHosting.vanilla_server_jar(Native.plugin, buf);
-        if (status == SoulCore.status.NOT_FOUND) return out;
-        if (status != SoulCore.status.OK) throw new IOException("Cannot locate server jar (" + status + ")");
+        if (status == SoulCore.STATUS_NOT_FOUND) return out;
+        if (status != SoulCore.STATUS_OK) throw new IOException("Cannot locate server jar (" + status + ")");
         try (ZipFile jar = new ZipFile(Native.string(buf, true))) {
             ZipEntry inner = null;
             for (Enumeration<? extends ZipEntry> e = jar.entries(); e.hasMoreElements(); ) {

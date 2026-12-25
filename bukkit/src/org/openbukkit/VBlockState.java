@@ -43,6 +43,15 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
         return create(world, x, y, z, state, false);
     }
 
+    /** A state without the data of a block entity, also for a block that has one. */
+    static VBlockState plain(VWorld world, int x, int y, int z, int state) {
+        try {
+            return (VBlockState) NEW.invokeExact(world, x, y, z, state);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        }
+    }
+
     static BlockState create(VWorld world, int x, int y, int z, int state, boolean captured) {
         try {
             if (Materials.of(state).asBlockType() instanceof org.openbukkit.registry.VBlockType t
@@ -55,7 +64,7 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
                 blank.put("id", VTileKinds.blockEntityId(Materials.of(state), java.util.Map.of()));
                 return VTileKinds.of(world, x, y, z, state, blank);
             }
-            return (VBlockState) NEW.invokeExact(world, x, y, z, state);
+            return plain(world, x, y, z, state);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         }
@@ -68,6 +77,7 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
 
     @Override
     public void setType(Material type) {
+        VEntityKinds.notNull(type, "Material");
         state = Materials.state(type);
     }
 
@@ -78,6 +88,7 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
 
     @Override
     public void setBlockData(org.bukkit.block.data.BlockData data) {
+        VEntityKinds.notNull(data, "BlockData");
         state = ((VBlockData) data).state;
     }
 
@@ -222,6 +233,7 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
 
     @Override
     public BlockState copy(Location location) {
+        if (location == null) return copy();
         return copyTo((VWorld) location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
@@ -233,11 +245,7 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
             if (t.persistentDataChanged()) fields.put(VTileState.KEY, t.persistentData());
             copy = VTileKinds.of(w, bx, by, bz, state, Snbt.compound(Snbt.write(fields)));
         } else {
-            try {
-                copy = (VBlockState) NEW.invokeExact(w, bx, by, bz, state);
-            } catch (Throwable e) {
-                throw Native.rethrow(e);
-            }
+            copy = plain(w, bx, by, bz, state);
         }
         copy.unplaced = true;
         return copy;
@@ -256,7 +264,6 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
     @Override
     public boolean update(boolean force, boolean applyPhysics) {
         if (!isPlaced()) return true;
-        if (Ctx.asyncTask()) return Layer.server.scheduler.onWorldAndWait(world.id, () -> update(force, applyPhysics));
         if (SoulBlocks.hostMinor() >= 12) {
             return NativeBatch.updateState(this, force, applyPhysics, null, java.util.Map.of(), java.util.Set.of());
         }

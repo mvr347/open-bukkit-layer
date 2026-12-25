@@ -3,59 +3,56 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.slots 1.6: its constants, records and functions. */
+/** Interface soulshale.slots 1.15: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulSlots {
     private SoulSlots() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 6;
+    public static final int VERSION_MINOR = 15;
 
-    /** Constants gen_stage. */
-    public static final class gen_stage {
-        private gen_stage() {}
-        public static final int AFTER_SURFACE = 1;
-        public static final int AFTER_FEATURES = 2;
-    }
+    // Constants gen_stage.
+    public static final int GEN_STAGE_AFTER_SURFACE = 1;
+    public static final int GEN_STAGE_AFTER_FEATURES = 2;
 
-    /** Constants gen_step. */
-    public static final class gen_step {
-        private gen_step() {}
-        public static final int NOISE = 1;
-        public static final int SURFACE = 2;
-        public static final int CAVES = 4;
-        public static final int DECORATIONS = 8;
-        public static final int STRUCTURES = 16;
-        public static final int MOBS = 32;
-        public static final int BIOMES = 64;
-        public static final int POPULATE = 128;
-        public static final int BEDROCK = 256;
-    }
+    // Constants gen_step.
+    public static final int GEN_STEP_NOISE = 1;
+    public static final int GEN_STEP_SURFACE = 2;
+    public static final int GEN_STEP_CAVES = 4;
+    public static final int GEN_STEP_DECORATIONS = 8;
+    public static final int GEN_STEP_STRUCTURES = 16;
+    public static final int GEN_STEP_MOBS = 32;
+    public static final int GEN_STEP_BIOMES = 64;
+    public static final int GEN_STEP_POPULATE = 128;
+    public static final int GEN_STEP_BEDROCK = 256;
 
-    /** Constants player_record. */
-    public static final class player_record {
-        private player_record() {}
-        public static final int DATA = 1;
-        public static final int STATS = 2;
-        public static final int ADVANCEMENTS = 3;
-    }
+    // Constants player_record.
+    public static final int PLAYER_RECORD_DATA = 1;
+    public static final int PLAYER_RECORD_STATS = 2;
+    public static final int PLAYER_RECORD_ADVANCEMENTS = 3;
 
-    /** Constants generator_flag. */
-    public static final class generator_flag {
-        private generator_flag() {}
-        public static final int REPLACE = 1;
-        public static final int BLOCK_ENTITIES = 2;
-    }
+    // Constants generator_flag.
+    public static final int GENERATOR_FLAG_REPLACE = 1;
+    public static final int GENERATOR_FLAG_BLOCK_ENTITIES = 2;
+
+    // Constants density_axis.
+    public static final int DENSITY_AXIS_X = 1;
+    public static final int DENSITY_AXIS_Y = 2;
+    public static final int DENSITY_AXIS_Z = 4;
+
+    // Constants density_flag.
+    public static final int DENSITY_FLAG_WRAP = 1;
 
     /** Record GenWorld: layout, size and field offsets. */
     public static final class GenWorld {
         private GenWorld() {}
-        public static final long SIZE = 88;
+        public static final long SIZE = 104;
         public static final long size = 0;
         public static final long dimension = 8;
         public static final long min_y = 24;
@@ -64,6 +61,7 @@ public final class SoulSlots {
         public static final long name = 40;
         public static final long generator_id = 56;
         public static final long biomes = 72;
+        public static final long uid = 88;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -73,7 +71,8 @@ public final class SoulSlots {
             JAVA_LONG.withName("seed"),
             SoulCore.Str.LAYOUT.withName("name"),
             SoulCore.Str.LAYOUT.withName("generator_id"),
-            SoulCore.Items.LAYOUT.withName("biomes")).withName("GenWorld");
+            SoulCore.Items.LAYOUT.withName("biomes"),
+            SoulCore.Uuid.LAYOUT.withName("uid")).withName("GenWorld");
     }
 
     /** Record GenStepMask: layout, size and field offsets. */
@@ -92,7 +91,7 @@ public final class SoulSlots {
     /** Record GenChunk: layout, size and field offsets. */
     public static final class GenChunk {
         private GenChunk() {}
-        public static final long SIZE = 56;
+        public static final long SIZE = 72;
         public static final long size = 0;
         public static final long x = 4;
         public static final long z = 8;
@@ -101,6 +100,7 @@ public final class SoulSlots {
         public static final long height = 20;
         public static final long blocks = 24;
         public static final long biomes = 40;
+        public static final long structures = 56;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("x"),
@@ -109,7 +109,8 @@ public final class SoulSlots {
             JAVA_INT.withName("min_y"),
             JAVA_INT.withName("height"),
             SoulCore.Items.LAYOUT.withName("blocks"),
-            SoulCore.Items.LAYOUT.withName("biomes")).withName("GenChunk");
+            SoulCore.Items.LAYOUT.withName("biomes"),
+            SoulCore.Items.LAYOUT.withName("structures")).withName("GenChunk");
     }
 
     /** Record GenBlockEntity: layout, size and field offsets. */
@@ -133,7 +134,7 @@ public final class SoulSlots {
     /** Record GeneratorSpec: layout, size and field offsets. */
     public static final class GeneratorSpec {
         private GeneratorSpec() {}
-        public static final long SIZE = 96;
+        public static final long SIZE = 136;
         public static final long size = 0;
         public static final long name = 8;
         public static final long flags = 24;
@@ -145,6 +146,11 @@ public final class SoulSlots {
         public static final long biomes = 72;
         public static final long populate = 80;
         public static final long populate_with_data = 88;
+        public static final long densities = 96;
+        public static final long features = 104;
+        public static final long spawn = 112;
+        public static final long feature_factors = 120;
+        public static final long carvers = 128;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -158,7 +164,127 @@ public final class SoulSlots {
             ADDRESS.withName("run_step"),
             ADDRESS.withName("biomes"),
             ADDRESS.withName("populate"),
-            ADDRESS.withName("populate_with_data")).withName("GeneratorSpec");
+            ADDRESS.withName("populate_with_data"),
+            ADDRESS.withName("densities"),
+            ADDRESS.withName("features"),
+            ADDRESS.withName("spawn"),
+            ADDRESS.withName("feature_factors"),
+            ADDRESS.withName("carvers")).withName("GeneratorSpec");
+    }
+
+    /** Record GenCarverRule: layout, size and field offsets. */
+    public static final class GenCarverRule {
+        private GenCarverRule() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long carver = 8;
+        public static final long scale = 24;
+        public static final long factor = 28;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("carver"),
+            JAVA_FLOAT.withName("scale"),
+            JAVA_INT.withName("factor")).withName("GenCarverRule");
+    }
+
+    /** Record GenFeatureRule: layout, size and field offsets. */
+    public static final class GenFeatureRule {
+        private GenFeatureRule() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long feature = 8;
+        public static final long scale = 24;
+        public static final long factor = 28;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("feature"),
+            JAVA_FLOAT.withName("scale"),
+            JAVA_INT.withName("factor")).withName("GenFeatureRule");
+    }
+
+    /** Record DensityFunctionSpec: layout, size and field offsets. */
+    public static final class DensityFunctionSpec {
+        private DensityFunctionSpec() {}
+        public static final long SIZE = 56;
+        public static final long size = 0;
+        public static final long name = 8;
+        public static final long user = 24;
+        public static final long create = 32;
+        public static final long destroy = 40;
+        public static final long sample = 48;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("name"),
+            ADDRESS.withName("user"),
+            ADDRESS.withName("create"),
+            ADDRESS.withName("destroy"),
+            ADDRESS.withName("sample")).withName("DensityFunctionSpec");
+    }
+
+    /** Record DensityInstance: layout, size and field offsets. */
+    public static final class DensityInstance {
+        private DensityInstance() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long instance = 8;
+        public static final long min = 16;
+        public static final long max = 20;
+        public static final long axes = 24;
+        public static final long flags = 28;
+        public static final long key = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("instance"),
+            JAVA_FLOAT.withName("min"),
+            JAVA_FLOAT.withName("max"),
+            JAVA_INT.withName("axes"),
+            JAVA_INT.withName("flags"),
+            JAVA_LONG.withName("key")).withName("DensityInstance");
+    }
+
+    /** Record DensityGrid: layout, size and field offsets. */
+    public static final class DensityGrid {
+        private DensityGrid() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long min_x = 4;
+        public static final long min_y = 8;
+        public static final long min_z = 12;
+        public static final long step_x = 16;
+        public static final long step_y = 20;
+        public static final long step_z = 24;
+        public static final long count_x = 28;
+        public static final long count_y = 32;
+        public static final long count_z = 36;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("min_x"),
+            JAVA_INT.withName("min_y"),
+            JAVA_INT.withName("min_z"),
+            JAVA_INT.withName("step_x"),
+            JAVA_INT.withName("step_y"),
+            JAVA_INT.withName("step_z"),
+            JAVA_INT.withName("count_x"),
+            JAVA_INT.withName("count_y"),
+            JAVA_INT.withName("count_z")).withName("DensityGrid");
+    }
+
+    /** Record GenDensity: layout, size and field offsets. */
+    public static final class GenDensity {
+        private GenDensity() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long target = 8;
+        public static final long function = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("target"),
+            SoulCore.Str.LAYOUT.withName("function")).withName("GenDensity");
     }
 
     /** Record PopulatorSpec: layout, size and field offsets. */
@@ -222,6 +348,7 @@ public final class SoulSlots {
         public static final FunctionDescriptor GeneratorPopulateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT, ADDRESS);
         public static final FunctionDescriptor GeneratorPopulateDataFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT, ADDRESS);
         public static final FunctionDescriptor GeneratorBiomesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT);
+        public static final FunctionDescriptor GeneratorSpawnFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
         public static final FunctionDescriptor PopulateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Items.LAYOUT);
         public static final FunctionDescriptor PermissionFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS);
         public static final FunctionDescriptor PermissionWithLocationFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS, ADDRESS);
@@ -230,12 +357,19 @@ public final class SoulSlots {
         public static final FunctionDescriptor PlayerDataWriteFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, SoulCore.Bytes.LAYOUT);
         public static final FunctionDescriptor PlayerDataKnownFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
         public static final FunctionDescriptor PlayerDataCloseFn = FunctionDescriptor.ofVoid(ADDRESS);
+        public static final FunctionDescriptor DensityCreateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor DensityDestroyFn = FunctionDescriptor.ofVoid(ADDRESS);
+        public static final FunctionDescriptor DensitySampleFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Items.LAYOUT);
+        public static final FunctionDescriptor GeneratorDensitiesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor GeneratorFeaturesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor GeneratorFeatureFactorsFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT);
+        public static final FunctionDescriptor GeneratorCarversFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.slots";
     public static final int MAJOR = 1;
-    public static final int MINOR = 6;
+    public static final int MINOR = 15;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -320,6 +454,36 @@ public final class SoulSlots {
         Native.bump();
         try {
             return (int) H_permissions_with_location.H.invokeExact(plugin, provider, user);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_mark_post_processing {
+        static final MethodHandle H = Native.link(T.TABLE, "slots.mark_post_processing", 48, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT), false);
+    }
+    /** slots.mark_post_processing [host] (normal). */
+    public static int mark_post_processing(int plugin, MemorySegment chunk, MemorySegment positions) {
+        Native.bump();
+        try {
+            return (int) H_mark_post_processing.H.invokeExact(plugin, chunk, positions);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_density_function {
+        static final MethodHandle H = Native.link(T.TABLE, "slots.density_function", 56, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** slots.density_function [host] (normal). */
+    public static int density_function(int plugin, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_density_function.H.invokeExact(plugin, spec);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

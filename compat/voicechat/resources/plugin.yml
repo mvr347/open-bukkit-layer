@@ -1,0 +1,7 @@
+name: voicechat
+version: 2.6.27
+description: Simple Voice Chat's plugin API on the server's own voice chat (Soulshale Voice), for plugins that add audio to it; the Open Bukkit Layer's own implementation, loaded only without the Simple Voice Chat plugin.
+authors: [Open Bukkit Layer]
+main: org.openbukkit.compat.voicechat.SoulVoicechat
+api-version: "1.13"
+folia-supported: true

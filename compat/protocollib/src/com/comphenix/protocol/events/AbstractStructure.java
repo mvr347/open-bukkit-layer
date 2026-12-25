@@ -21,15 +21,18 @@ import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
-import org.openbukkit.compat.protocollib.Kind;
+import org.openbukkit.compat.protocollib.Codecs;
+import org.openbukkit.compat.protocollib.Constant;
 import org.openbukkit.compat.protocollib.Packets;
 
 /**
- * Typed access to the fields of a packet. On Soulshale the fields are those Soulshale maps for the
- * packet type (see {@code Codecs}); an accessor for a type the packet has no field of is empty,
- * and reading from it fails with a {@link com.comphenix.protocol.reflect.FieldAccessException}
- * that names the packet.
+ * Typed access to the fields of a packet. The fields are those of the packet's Vanilla class (see
+ * {@code Codecs}); each accessor picks the fields of the types ProtocolLib picks on Paper (the
+ * list accessors every list, the collection accessors every list and set). An accessor for a type
+ * the packet has no field of is empty, and reading from it fails with a
+ * {@link com.comphenix.protocol.reflect.FieldAccessException} that names the packet.
  */
 public abstract class AbstractStructure {
     protected transient Object handle;
@@ -45,15 +48,59 @@ public abstract class AbstractStructure {
     /** The decoded fields. */
     abstract StructureModifier.Fields fields();
 
-    /** The slots of one kind. */
-    abstract int[] slots(Kind kind);
+    /** The slots whose field matches {@code p}, in field order. */
+    abstract int[] slotsOf(java.util.function.Predicate<Codecs.Slot> p);
 
-    private <T> StructureModifier<T> of(Kind kind) {
-        return new StructureModifier<>(fields(), slots(kind), kind.type, null);
+    private int[] typed(String vanillaType) {
+        return slotsOf(s -> s.type().equals(vanillaType));
+    }
+
+    private <T> StructureModifier<T> of(String vanillaType, Class<?> type) {
+        return new StructureModifier<>(fields(), typed(vanillaType), type, null);
     }
 
     private <T> StructureModifier<T> none(Class<?> type) {
         return new StructureModifier<>(fields(), new int[0], type, null);
+    }
+
+    /** The fields of one Vanilla enum as ProtocolLib's (or a plugin's) enum {@code type}. */
+    private <T> StructureModifier<T> enums(int[] slots, Class<T> type) {
+        return new StructureModifier<>(fields(), slots, type, new EquivalentConverter<T>() {
+            @Override
+            public Object getGeneric(T specific) {
+                return specific;
+            }
+
+            @Override
+            public T getSpecific(Object generic) {
+                return generic instanceof Constant c ? c.as(type) : type.cast(generic);
+            }
+
+            @Override
+            public Class<T> getSpecificType() {
+                return type;
+            }
+        });
+    }
+
+    private <T> StructureModifier<T> enums(String vanillaType, Class<T> type) {
+        return enums(typed(vanillaType), type);
+    }
+
+    /** Every list field ({@code java.util.List} and its subtypes), as ProtocolLib's list accessors pick them. */
+    private static boolean list(Codecs.Slot s) {
+        String t = s.type();
+        return t.startsWith("List<") || t.equals("IntList") || t.equals("MerchantOffers");
+    }
+
+    /** Every list and set field, as ProtocolLib's collection accessors pick them. */
+    private static boolean collection(Codecs.Slot s) {
+        return list(s) || s.type().startsWith("Set<") || s.type().startsWith("EnumSet<");
+    }
+
+    private <T> StructureModifier<T> lists(boolean sets) {
+        return new StructureModifier<>(
+                fields(), slotsOf(sets ? AbstractStructure::collection : AbstractStructure::list), List.class, null);
     }
 
     public Object getHandle() {
@@ -61,7 +108,7 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<Object> getModifier() {
-        return new StructureModifier<>(fields(), fields().slots(null), Object.class, null);
+        return new StructureModifier<>(fields(), slotsOf(s -> true), Object.class, null);
     }
 
     public <T> StructureModifier<T> getSpecificModifier(Class<T> type) {
@@ -69,39 +116,39 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<Byte> getBytes() {
-        return of(Kind.BYTE);
+        return of("byte", Byte.class);
     }
 
     public StructureModifier<Boolean> getBooleans() {
-        return of(Kind.BOOLEAN);
+        return of("boolean", Boolean.class);
     }
 
     public StructureModifier<Short> getShorts() {
-        return of(Kind.SHORT);
+        return of("short", Short.class);
     }
 
     public StructureModifier<Integer> getIntegers() {
-        return of(Kind.INT);
+        return of("int", Integer.class);
     }
 
     public StructureModifier<Long> getLongs() {
-        return of(Kind.LONG);
+        return of("long", Long.class);
     }
 
     public StructureModifier<Float> getFloat() {
-        return of(Kind.FLOAT);
+        return of("float", Float.class);
     }
 
     public StructureModifier<Double> getDoubles() {
-        return of(Kind.DOUBLE);
+        return of("double", Double.class);
     }
 
     public StructureModifier<String> getStrings() {
-        return of(Kind.STRING);
+        return of("String", String.class);
     }
 
     public StructureModifier<UUID> getUUIDs() {
-        return of(Kind.UUID);
+        return of("UUID", UUID.class);
     }
 
     public StructureModifier<String[]> getStringArrays() {
@@ -109,31 +156,32 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<byte[]> getByteArrays() {
-        return none(byte[].class);
+        return of("byte[]", byte[].class);
     }
 
     public StructureModifier<int[]> getIntegerArrays() {
-        return none(int[].class);
+        return of("int[]", int[].class);
     }
 
     public StructureModifier<short[]> getShortArrays() {
-        return of(Kind.SHORT_ARRAY);
+        return of("short[]", short[].class);
     }
 
     public StructureModifier<BlockPosition> getSectionPositions() {
-        return of(Kind.SECTION_POS);
+        return of("SectionPos", BlockPosition.class);
     }
 
     public StructureModifier<WrappedBlockData[]> getBlockDataArrays() {
-        return of(Kind.BLOCK_DATA_ARRAY);
+        return of("BlockState[]", WrappedBlockData[].class);
     }
 
+    /** As on Paper 26.4, interactions carry no use action (attacks have their own packet). */
     public StructureModifier<EnumWrappers.EntityUseAction> getEntityUseActions() {
-        return of(Kind.USE_ACTION);
+        return none(EnumWrappers.EntityUseAction.class);
     }
 
     public StructureModifier<ItemStack> getItemModifier() {
-        return none(ItemStack.class);
+        return of("ItemStack", ItemStack.class);
     }
 
     public StructureModifier<ItemStack[]> getItemArrayModifier() {
@@ -141,11 +189,16 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<List<ItemStack>> getItemListModifier() {
-        return none(List.class);
+        return lists(false);
+    }
+
+    public StructureModifier<List<com.comphenix.protocol.wrappers.Pair<EnumWrappers.ItemSlot, ItemStack>>>
+            getSlotStackPairLists() {
+        return lists(false);
     }
 
     public StructureModifier<Entity> getEntityModifier(World world) {
-        return new StructureModifier<>(fields(), slots(Kind.INT), Entity.class, new EquivalentConverter<Entity>() {
+        return new StructureModifier<>(fields(), typed("int"), Entity.class, new EquivalentConverter<Entity>() {
             @Override
             public Object getGeneric(Entity specific) {
                 return specific.getEntityId();
@@ -168,31 +221,31 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<EntityType> getEntityTypeModifier() {
-        return of(Kind.ENTITY_TYPE);
+        return of("EntityType<?>", EntityType.class);
     }
 
     public StructureModifier<BlockPosition> getBlockPositionModifier() {
-        return of(Kind.BLOCK_POS);
+        return of("BlockPos", BlockPosition.class);
     }
 
     public StructureModifier<com.comphenix.protocol.wrappers.ChunkCoordIntPair> getChunkCoordIntPairs() {
-        return of(Kind.CHUNK_COORD);
+        return of("ChunkPos", com.comphenix.protocol.wrappers.ChunkCoordIntPair.class);
     }
 
     public StructureModifier<Vector> getVectors() {
-        return of(Kind.VECTOR);
+        return of("Vec3", Vector.class);
     }
 
     public StructureModifier<List<BlockPosition>> getBlockPositionCollectionModifier() {
-        return none(List.class);
+        return lists(true);
     }
 
     public StructureModifier<List<WrappedDataValue>> getDataValueCollectionModifier() {
-        return of(Kind.DATA_VALUES);
+        return lists(true);
     }
 
     public StructureModifier<Material> getBlocks() {
-        return none(Material.class);
+        return of("Block", Material.class);
     }
 
     public StructureModifier<WrappedGameProfile> getGameProfiles() {
@@ -200,32 +253,24 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<WrappedBlockData> getBlockData() {
-        return of(Kind.BLOCK_DATA);
+        return of("BlockState", WrappedBlockData.class);
     }
 
     public StructureModifier<WrappedChatComponent> getChatComponents() {
-        return of(Kind.COMPONENT);
+        return of("Component", WrappedChatComponent.class);
     }
 
     public StructureModifier<WrappedChatComponent[]> getChatComponentArrays() {
         return none(WrappedChatComponent[].class);
     }
 
-    /**
-     * As on ProtocolLib, the entries of {@code PLAYER_INFO} are at index 1: the accessor counts the
-     * packet's collection fields, and the action set comes first.
-     */
+    /** As on Paper: every list field of the packet, so the entries of {@code PLAYER_INFO} are at index 0. */
     public StructureModifier<List<PlayerInfoData>> getPlayerInfoDataLists() {
-        int[] actions = slots(Kind.INFO_ACTIONS);
-        int[] entries = slots(Kind.INFO_DATA);
-        int[] both = java.util.Arrays.copyOf(actions, actions.length + entries.length);
-        System.arraycopy(entries, 0, both, actions.length, entries.length);
-        java.util.Arrays.sort(both);
-        return new StructureModifier<>(fields(), both, List.class, null);
+        return lists(false);
     }
 
     public StructureModifier<EnumWrappers.NativeGameMode> getGameModes() {
-        return none(EnumWrappers.NativeGameMode.class);
+        return enums("GameType", EnumWrappers.NativeGameMode.class);
     }
 
     public StructureModifier<EnumWrappers.PlayerInfoAction> getPlayerInfoAction() {
@@ -233,7 +278,7 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<Set<EnumWrappers.PlayerInfoAction>> getPlayerInfoActions() {
-        return of(Kind.INFO_ACTIONS);
+        return of("EnumSet<ClientboundPlayerInfoUpdatePacket$Action>", Set.class);
     }
 
     public StructureModifier<EnumWrappers.TitleAction> getTitleActions() {
@@ -241,46 +286,102 @@ public abstract class AbstractStructure {
     }
 
     public StructureModifier<EnumWrappers.SoundCategory> getSoundCategories() {
-        return of(Kind.SOUND_CATEGORY);
+        return enums("SoundSource", EnumWrappers.SoundCategory.class);
     }
 
     public StructureModifier<Sound> getSoundEffects() {
-        return of(Kind.SOUND);
+        return of("Holder<SoundEvent>", Sound.class);
+    }
+
+    public StructureModifier<PotionEffectType> getEffectTypes() {
+        return of("Holder<MobEffect>", PotionEffectType.class);
     }
 
     public StructureModifier<EnumWrappers.Hand> getHands() {
-        return of(Kind.HAND);
+        return enums("InteractionHand", EnumWrappers.Hand.class);
     }
 
     public StructureModifier<EnumWrappers.Direction> getDirections() {
-        return none(EnumWrappers.Direction.class);
+        return enums("Direction", EnumWrappers.Direction.class);
+    }
+
+    public StructureModifier<EnumWrappers.Difficulty> getDifficulties() {
+        return enums("Difficulty", EnumWrappers.Difficulty.class);
+    }
+
+    public StructureModifier<EnumWrappers.ClientCommand> getClientCommands() {
+        return enums("ServerboundClientCommandPacket$Action", EnumWrappers.ClientCommand.class);
+    }
+
+    public StructureModifier<EnumWrappers.PlayerDigType> getPlayerDigTypes() {
+        return enums("ServerboundPlayerActionPacket$Action", EnumWrappers.PlayerDigType.class);
+    }
+
+    public StructureModifier<EnumWrappers.PlayerAction> getPlayerActions() {
+        return enums("ServerboundPlayerCommandPacket$Action", EnumWrappers.PlayerAction.class);
+    }
+
+    public StructureModifier<EnumWrappers.ResourcePackStatus> getResourcePackStatus() {
+        return enums("ServerboundResourcePackPacket$Action", EnumWrappers.ResourcePackStatus.class);
+    }
+
+    public StructureModifier<EnumWrappers.RenderType> getRenderTypes() {
+        return enums("ObjectiveCriteria$RenderType", EnumWrappers.RenderType.class);
+    }
+
+    public StructureModifier<EnumWrappers.DisplaySlot> getDisplaySlots() {
+        return enums("DisplaySlot", EnumWrappers.DisplaySlot.class);
     }
 
     public StructureModifier<EnumWrappers.ChatType> getChatTypes() {
         return none(EnumWrappers.ChatType.class);
     }
 
+    public StructureModifier<com.comphenix.protocol.wrappers.MinecraftKey> getMinecraftKeys() {
+        return of("Identifier", com.comphenix.protocol.wrappers.MinecraftKey.class);
+    }
+
+    /** The event of {@code GAME_STATE_CHANGE} as its id. */
+    public StructureModifier<Integer> getGameStateIDs() {
+        return of("ClientboundGameEventPacket$Type", Integer.class);
+    }
+
+    public StructureModifier<com.comphenix.protocol.wrappers.WrappedRemoteChatSessionData> getRemoteChatSessionData() {
+        return of("RemoteChatSession$Data", com.comphenix.protocol.wrappers.WrappedRemoteChatSessionData.class);
+    }
+
     public StructureModifier<MovingObjectPositionBlock> getMovingBlockPositions() {
-        return of(Kind.MOVING_BLOCK);
+        return of("BlockHitResult", MovingObjectPositionBlock.class);
     }
 
     public StructureModifier<List<Integer>> getIntLists() {
-        return of(Kind.INT_LIST);
+        return lists(false);
     }
 
     public StructureModifier<List<UUID>> getUUIDLists() {
-        return of(Kind.UUID_LIST);
+        return lists(false);
     }
 
     public StructureModifier<Instant> getInstants() {
-        return of(Kind.INSTANT);
+        return of("Instant", Instant.class);
     }
 
+    /** The fields of the Vanilla enum {@code nmsClass} (by its simple name), as {@code enumClass}. */
     public <T extends Enum<T>> StructureModifier<T> getEnumModifier(Class<T> enumClass, Class<?> nmsClass) {
-        return getModifier().withType(enumClass);
+        if (nmsClass == null) {
+            return getModifier().withType(enumClass);
+        }
+        String name = nmsClass.getName();
+        String simple = name.substring(name.lastIndexOf('.') + 1);
+        return enums(simple, enumClass);
     }
 
+    /** The fields of the type of the packet's field {@code index}, as {@code enumClass}. */
     public <T extends Enum<T>> StructureModifier<T> getEnumModifier(Class<T> enumClass, int index) {
-        return getModifier().withType(enumClass);
+        int[] all = slotsOf(s -> true);
+        if (index < 0 || index >= all.length) {
+            return enums(new int[0], enumClass);
+        }
+        return enums(fields().type(all[index]), enumClass);
     }
 }

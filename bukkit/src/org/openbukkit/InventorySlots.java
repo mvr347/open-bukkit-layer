@@ -27,7 +27,7 @@ final class InventorySlots {
                 org.openbukkit.jvm.Native.scratch().alloc(4);
         int status = org.openbukkit.abi.SoulInventories.menu_recipe(
                 Ctx.current(), org.openbukkit.jvm.Native.scratch().uuid(m.player.getUniqueId()), out);
-        if (status != org.openbukkit.abi.SoulCore.status.OK) {
+        if (status != org.openbukkit.abi.SoulCore.STATUS_OK) {
             return null;
         }
         String key = Api.keyName(out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0));
@@ -126,7 +126,7 @@ final class InventorySlots {
                     org.openbukkit.abi.SoulInventories.MerchantMenuInfo.size,
                     (int) org.openbukkit.abi.SoulInventories.MerchantMenuInfo.SIZE);
             int status = org.openbukkit.abi.SoulInventories.merchant(Ctx.current(), s.uuid(p.getUniqueId()), out);
-            if (status == org.openbukkit.abi.SoulCore.status.NOT_FOUND) {
+            if (status == org.openbukkit.abi.SoulCore.STATUS_NOT_FOUND) {
                 return null;
             }
             Ctx.check(status, "MerchantInventory");
@@ -263,7 +263,16 @@ final class InventorySlots {
     interface Crafting extends org.bukkit.inventory.CraftingInventory {
         @Override
         default org.bukkit.inventory.Recipe getRecipe() {
-            return menuRecipe(this);
+            org.bukkit.inventory.Recipe recipe = menuRecipe(this);
+            ItemStack result = getResult();
+            if (recipe != null || result == null || result.isEmpty() || !(this instanceof VMenuInventory m))
+                return recipe;
+            // The player's own grid, and a table while a click on it runs.
+            ItemStack[] grid = getMatrix();
+            if (grid.length == 4) {
+                grid = new ItemStack[] {grid[0], grid[1], null, grid[2], grid[3], null, null, null, null};
+            }
+            return Layer.server.getCraftingRecipe(grid, m.player.getWorld());
         }
 
         @Override

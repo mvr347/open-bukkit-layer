@@ -13,6 +13,7 @@ import io.papermc.paper.plugin.loader.library.ClassPathLibrary;
 import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,13 +85,20 @@ final class PaperBootstrap {
     }
 
     /**
-     * The libraries the plugin's loader asks for, as a class loader (null when none), resolved
-     * as Paper does: each library registers its paths. The loader class comes from the jar alone.
+     * What a plugin's loader adds to its class path: the class loader of its libraries (null when
+     * none), and the jars its own class loader searches after the plugin's.
      */
-    static ClassLoader libraries(File jar, PluginDescriptionFile description, File data, String loaderClass)
+    record Classpath(ClassLoader libraries, List<Path> jars) {}
+
+    /**
+     * The class path the plugin's loader asks for, resolved as Paper does: each library registers
+     * its paths. The loader class comes from the jar alone.
+     */
+    static Classpath classpath(File jar, PluginDescriptionFile description, File data, String loaderClass)
             throws Exception {
         Context context = context(jar, description, data);
         List<Path> paths = new ArrayList<>();
+        List<Path> jars = new ArrayList<>();
         try (URLClassLoader own = new LoaderClassLoader(
                 description.getName() + "-loader",
                 new URL[] {jar.toURI().toURL()},
@@ -108,6 +116,18 @@ final class PaperBootstrap {
                 }
 
                 @Override
+                public PluginClasspathBuilder addToPluginClasspath(Path path) {
+                    if (path == null) {
+                        throw new IllegalArgumentException("jar cannot be null");
+                    }
+                    if (!Files.isRegularFile(path)) {
+                        throw new IllegalArgumentException("Could not find jar file at " + path);
+                    }
+                    jars.add(path);
+                    return this;
+                }
+
+                @Override
                 public PluginProviderContext getContext() {
                     return context;
                 }
@@ -117,13 +137,16 @@ final class PaperBootstrap {
             }
         }
         if (paths.isEmpty()) {
-            return null;
+            return new Classpath(null, List.copyOf(jars));
         }
         URL[] urls = new URL[paths.size()];
         for (int i = 0; i < urls.length; i++) {
             urls[i] = paths.get(i).toUri().toURL();
         }
-        return new LoaderClassLoader(description.getName() + "-libraries", urls, PaperBootstrap.class.getClassLoader());
+        return new Classpath(
+                new LoaderClassLoader(
+                        description.getName() + "-libraries", urls, PaperBootstrap.class.getClassLoader()),
+                List.copyOf(jars));
     }
 
     /**
@@ -187,6 +210,19 @@ final class PaperBootstrap {
     /** The plugin as the bootstrapper creates it; null for the default (its main class). */
     JavaPlugin createPlugin() {
         return bootstrapper.createPlugin(context);
+    }
+
+    /**
+     * Whether every handler of the bootstrapper acts once at hand-over, before the data packs load
+     * ({@link BootstrapEvents#handles}): the plugin can be created again later without them.
+     */
+    boolean onlyBeforePacks() {
+        for (LifecycleEventHandlerConfiguration<?> config : context.handlers()) {
+            if (!(config instanceof PaperCommands.Config<?> c && BootstrapEvents.handles(c.type))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The bootstrapper's lifecycle handlers become the plugin's. */

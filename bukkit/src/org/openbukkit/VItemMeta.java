@@ -50,7 +50,11 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     final Map<Enchantment, Integer> enchants = new LinkedHashMap<>();
     final Set<ItemFlag> flags = EnumSet.noneOf(ItemFlag.class);
     boolean unbreakable;
-    Integer modelData;
+    /** Enchantments the registry does not have, by id: kept as they came. */
+    private Map<String, Object> otherEnchants = Map.of();
+    /** Hidden components without an {@link ItemFlag}: kept as they came. */
+    private List<Object> otherHidden = List.of();
+
     Integer damage;
     Integer maxDamage;
     Integer repairCost;
@@ -117,13 +121,14 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
                     : "minecraft:" + e.getKey();
             Object v = e.getValue();
             switch (k) {
-                case CUSTOM_NAME -> m.displayName = text(v);
+                case CUSTOM_NAME -> m.nameText(text(v));
                 case ITEM_NAME -> m.itemName = text(v);
                 case LORE -> {
-                    m.lore = new ArrayList<>();
+                    List<Component> lines = new ArrayList<>();
                     if (v instanceof List<?> l) {
-                        l.forEach(x -> m.lore.add(text(x)));
+                        l.forEach(x -> lines.add(text(x)));
                     }
+                    m.loreText(lines);
                 }
                 case ENCHANTMENTS -> {
                     Object levels = v instanceof Map<?, ?> map && map.get("levels") instanceof Map<?, ?> l ? l : v;
@@ -133,21 +138,14 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
                             Enchantment ench = key == null ? null : Registry.ENCHANTMENT.get(key);
                             if (ench != null && lvl instanceof Number n) {
                                 m.enchants.put(ench, n.intValue());
+                            } else {
+                                if (m.otherEnchants.isEmpty()) m.otherEnchants = new LinkedHashMap<>();
+                                m.otherEnchants.put(id.toString(), lvl);
                             }
                         });
                     }
                 }
                 case UNBREAKABLE -> m.unbreakable = true;
-                case MODEL_DATA -> {
-                    if (v instanceof Map<?, ?> map
-                            && map.get("floats") instanceof List<?> f
-                            && !f.isEmpty()
-                            && f.getFirst() instanceof Number n) {
-                        m.modelData = n.intValue();
-                    } else {
-                        m.unhandledTags.put(k, v);
-                    }
-                }
                 case CUSTOM_DATA -> {
                     if (v instanceof Map<?, ?> map) {
                         Map<String, Object> cd = new LinkedHashMap<>((Map<String, Object>) map);
@@ -171,6 +169,9 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
                                 ItemFlag f = VItemMetaReading.flagOf(h.toString());
                                 if (f != null) {
                                     m.flags.add(f);
+                                } else {
+                                    if (m.otherHidden.isEmpty()) m.otherHidden = new ArrayList<>();
+                                    m.otherHidden.add(h);
                                 }
                             }
                         }
@@ -194,33 +195,31 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     }
 
     static Object snbtText(Component c) {
-        return Snbt.parse(GsonComponentSerializer.gson().serialize(c));
+        return TextNbt.of(c);
     }
 
     /** The components this meta sets, as a parsed SNBT compound. */
     Map<String, Object> toComponents() {
         Map<String, Object> out = new LinkedHashMap<>(unhandledTags);
-        if (displayName != null) {
-            out.put(CUSTOM_NAME, snbtText(displayName));
+        if (hasNameText()) {
+            out.put(CUSTOM_NAME, snbtText(nameText()));
         }
         if (itemName != null) {
             out.put(ITEM_NAME, snbtText(itemName));
         }
-        if (lore != null && !lore.isEmpty()) {
+        if (hasLoreText()) {
             List<Object> l = new ArrayList<>();
-            lore.forEach(c -> l.add(snbtText(c)));
+            loreText().forEach(c -> l.add(snbtText(c)));
             out.put(LORE, l);
         }
-        if (!enchants.isEmpty()) {
+        if (!enchants.isEmpty() || !otherEnchants.isEmpty()) {
             Map<String, Object> e = new LinkedHashMap<>();
             enchants.forEach((k, v) -> e.put(k.getKey().toString(), v));
+            e.putAll(otherEnchants);
             out.put(ENCHANTMENTS, e);
         }
         if (unbreakable) {
             out.put(UNBREAKABLE, new LinkedHashMap<>());
-        }
-        if (modelData != null) {
-            out.put(MODEL_DATA, new LinkedHashMap<>(Map.of("floats", List.of((float) (int) modelData))));
         }
         if (!data.isEmpty() || !customData.isEmpty()) {
             Map<String, Object> cd = new LinkedHashMap<>(customData);
@@ -244,13 +243,14 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
         if (maxStack != null) {
             out.put(MAX_STACK, maxStack);
         }
-        if (hideTooltip || !flags.isEmpty()) {
+        if (hideTooltip || !flags.isEmpty() || !otherHidden.isEmpty()) {
             Map<String, Object> t = new LinkedHashMap<>();
             if (hideTooltip) {
                 t.put("hide_tooltip", true);
             }
             List<Object> hidden = new ArrayList<>();
             flags.forEach(f -> hidden.addAll(VItemMetaReading.hiddenOf(f)));
+            hidden.addAll(otherHidden);
             if (!hidden.isEmpty()) {
                 t.put("hidden_components", hidden);
             }
@@ -265,42 +265,42 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean hasDisplayName() {
-        return displayName != null;
+        return hasNameText();
     }
 
     @Override
     public Component displayName() {
-        return displayName;
+        return nameText();
     }
 
     @Override
     public void displayName(Component name) {
-        displayName = name;
+        nameText(name);
     }
 
     @Override
     public boolean hasCustomName() {
-        return displayName != null;
+        return hasNameText();
     }
 
     @Override
     public Component customName() {
-        return displayName;
+        return nameText();
     }
 
     @Override
     public void customName(Component name) {
-        displayName = name;
+        nameText(name);
     }
 
     @Override
     public String getDisplayName() {
-        return displayName == null ? "" : LEGACY.serialize(displayName);
+        return hasNameText() ? LEGACY.serialize(nameText()) : "";
     }
 
     @Override
     public void setDisplayName(String name) {
-        displayName = name == null ? null : LEGACY.deserialize(name);
+        nameText(name == null ? null : LEGACY.deserialize(name));
     }
 
     @Override
@@ -330,21 +330,22 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean hasLore() {
-        return lore != null && !lore.isEmpty();
+        return hasLoreText();
     }
 
     @Override
     public List<Component> lore() {
-        return lore == null ? null : new ArrayList<>(lore);
+        return loreText();
     }
 
     @Override
     public void lore(List<? extends Component> lines) {
-        lore = lines == null ? null : new ArrayList<>(lines);
+        loreText(lines);
     }
 
     @Override
     public List<String> getLore() {
+        List<Component> lore = loreText();
         if (lore == null) {
             return null;
         }
@@ -357,11 +358,12 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     public void setLore(List<String> lines) {
         if (lines == null || lines.isEmpty()) {
             // as Paper: no lines, no lore
-            lore = null;
+            loreText(null);
             return;
         }
-        lore = new ArrayList<>();
+        List<Component> lore = new ArrayList<>();
         lines.forEach(l -> lore.add(LEGACY.deserialize(l)));
+        loreText(lore);
     }
 
     // ----- Enchantments and flags
@@ -378,6 +380,9 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public int getEnchantLevel(Enchantment ench) {
+        if (ench == null) {
+            throw new IllegalArgumentException("Enchantment cannot be null");
+        }
         return enchants.getOrDefault(ench, 0);
     }
 
@@ -388,6 +393,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean addEnchant(Enchantment ench, int level, boolean ignoreLevelRestriction) {
+        VEntityKinds.notNull(ench, "Enchantment");
         if (!ignoreLevelRestriction && (level < ench.getStartLevel() || level > ench.getMaxLevel())) {
             return false;
         }
@@ -397,12 +403,14 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean removeEnchant(Enchantment ench) {
+        VEntityKinds.notNull(ench, "Enchantment");
         return enchants.remove(ench) != null;
     }
 
     @Override
     public void removeEnchantments() {
         enchants.clear();
+        otherEnchants = Map.of();
     }
 
     @Override
@@ -477,34 +485,47 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean hasCustomModelData() {
-        return modelData != null;
+        return firstModelFloat() != null;
     }
 
     @Override
     public int getCustomModelData() {
-        if (modelData == null) {
+        Number first = firstModelFloat();
+        if (first == null) {
             throw new IllegalStateException("no custom model data");
         }
-        return modelData;
+        return first.intValue();
+    }
+
+    /** The first float of the {@code custom_model_data} component; null for none. */
+    private Number firstModelFloat() {
+        return unhandledTags.get(MODEL_DATA) instanceof Map<?, ?> m
+                        && m.get("floats") instanceof List<?> floats
+                        && !floats.isEmpty()
+                        && floats.getFirst() instanceof Number n
+                ? n
+                : null;
     }
 
     @Override
     public void setCustomModelData(Integer data) {
-        modelData = data;
+        if (data == null) {
+            unhandledTags.remove(MODEL_DATA);
+        } else {
+            unhandledTags.put(MODEL_DATA, new LinkedHashMap<>(Map.of("floats", List.of((float) (int) data))));
+        }
     }
 
     @Override
     public boolean hasCustomModelDataComponent() {
-        return modelData != null || unhandledTags.containsKey(MODEL_DATA);
+        return unhandledTags.containsKey(MODEL_DATA);
     }
 
     /** The {@code minecraft:custom_model_data} component (floats, flags, strings, colors). */
     @Override
     public org.bukkit.inventory.meta.components.CustomModelDataComponent getCustomModelDataComponent() {
         VCustomModelData c = new VCustomModelData();
-        if (modelData != null) {
-            c.setFloats(List.of((float) (int) modelData));
-        } else if (unhandledTags.get(MODEL_DATA) instanceof Map<?, ?> m) {
+        if (unhandledTags.get(MODEL_DATA) instanceof Map<?, ?> m) {
             c.read(m);
         }
         return c;
@@ -512,23 +533,10 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public void setCustomModelDataComponent(org.bukkit.inventory.meta.components.CustomModelDataComponent component) {
-        modelData = null;
-        unhandledTags.remove(MODEL_DATA);
         if (component == null) {
-            return;
-        }
-        List<Float> floats = component.getFloats();
-        if (floats.size() == 1
-                && component.getFlags().isEmpty()
-                && component.getStrings().isEmpty()
-                && component.getColors().isEmpty()
-                && floats.getFirst() == (float) (int) (float) floats.getFirst()) {
-            modelData = (int) (float) floats.getFirst();
-            return;
-        }
-        Map<String, Object> m = VCustomModelData.write(component);
-        if (!m.isEmpty()) {
-            unhandledTags.put(MODEL_DATA, m);
+            unhandledTags.remove(MODEL_DATA);
+        } else {
+            unhandledTags.put(MODEL_DATA, VCustomModelData.write(component));
         }
     }
 
@@ -984,6 +992,9 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public void setMaxStackSize(Integer max) {
+        if (max != null && (max < 1 || max > 99)) {
+            throw new IllegalArgumentException("Max stack size must be between 1 and 99, got " + max);
+        }
         maxStack = max;
     }
 
@@ -1059,14 +1070,19 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public String getAsString() {
-        return Snbt.write(toComponents());
+        return Snbt.write(applied());
+    }
+
+    /** The components as Paper's meta writes them onto an item ({@code applyToItem}). */
+    Map<String, Object> applied() {
+        return toComponents();
     }
 
     /** The components in the item argument's syntax ({@code [name=value,...]}), as {@code /give} takes them. */
     @Override
     public String getAsComponentString() {
         StringBuilder b = new StringBuilder("[");
-        for (var e : toComponents().entrySet()) {
+        for (var e : applied().entrySet()) {
             b.append(b.length() > 1 ? "," : "").append(e.getKey()).append('=').append(Snbt.writeSpaced(e.getValue()));
         }
         return b.append(']').toString();
@@ -1077,19 +1093,22 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
         // CraftBukkit's keys for what they cover (as Paper writes them), the other components
         // in this layer's own key (with the item type they belong to)
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("meta-type", "UNSPECIFIC");
+        out.put("meta-type", VItemMetaReading.metaType(this, type));
+        if (this instanceof org.bukkit.inventory.meta.BlockStateMeta) {
+            out.put("blockMaterial", type.name());
+        }
         Map<String, Object> rest = toComponents();
-        if (displayName != null) {
-            out.put("display-name", GsonComponentSerializer.gson().serialize(displayName));
+        if (hasNameText()) {
+            out.put("display-name", GsonComponentSerializer.gson().serialize(nameText()));
             rest.remove(CUSTOM_NAME);
         }
         if (itemName != null) {
             out.put("item-name", GsonComponentSerializer.gson().serialize(itemName));
             rest.remove(ITEM_NAME);
         }
-        if (lore != null && !lore.isEmpty()) {
+        if (hasLoreText()) {
             List<String> l = new ArrayList<>();
-            lore.forEach(c -> l.add(GsonComponentSerializer.gson().serialize(c)));
+            loreText().forEach(c -> l.add(GsonComponentSerializer.gson().serialize(c)));
             out.put("lore", l);
             rest.remove(LORE);
         }
@@ -1097,7 +1116,11 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
             Map<String, Object> e = new LinkedHashMap<>();
             enchants.forEach((k, v) -> e.put(k.getKey().toString(), v));
             out.put("enchants", e);
-            rest.remove(ENCHANTMENTS);
+            if (otherEnchants.isEmpty()) {
+                rest.remove(ENCHANTMENTS);
+            } else {
+                rest.put(ENCHANTMENTS, otherEnchants);
+            }
         }
         if (repairCost != null) {
             out.put("repair-cost", repairCost);
@@ -1126,6 +1149,9 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     @SuppressWarnings("unchecked")
     public static ItemMeta deserialize(Map<String, Object> map) {
         Material type = map.get("item-type") instanceof String t ? Material.matchMaterial(t) : null;
+        if ((type == null || type.isAir()) && map.get("blockMaterial") instanceof String b) {
+            type = Material.matchMaterial(b);
+        }
         if (type == null || type.isAir()) {
             type = VItemMetaReading.metaTypeMaterial(String.valueOf(map.get("meta-type")));
         }
@@ -1135,14 +1161,15 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
                 ? fromComponents(type, (Map<String, Object>) components)
                 : create(type);
         if (map.containsKey("display-name")) {
-            m.displayName = VItemMetaReading.configText(map.get("display-name"));
+            m.nameText(VItemMetaReading.configText(map.get("display-name")));
         }
         if (map.containsKey("item-name")) {
             m.itemName = VItemMetaReading.configText(map.get("item-name"));
         }
         if (map.get("lore") instanceof List<?> l) {
-            m.lore = new ArrayList<>();
-            l.forEach(x -> m.lore.add(VItemMetaReading.configText(x)));
+            List<Component> lines = new ArrayList<>();
+            l.forEach(x -> lines.add(VItemMetaReading.configText(x)));
+            m.loreText(lines);
         }
         if (map.get("enchants") instanceof Map<?, ?> e) {
             e.forEach((k, v) -> {
@@ -1171,7 +1198,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
             m.repairCost = n.intValue();
         }
         if (map.get("custom-model-data") instanceof Number n) {
-            m.modelData = n.intValue();
+            m.setCustomModelData(n.intValue());
         }
         if (map.get("max-stack-size") instanceof Number n) {
             m.maxStack = n.intValue();
@@ -1196,7 +1223,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
                     org.bukkit.attribute.Attribute, org.bukkit.attribute.AttributeModifier>
             defaultModifiers(NamespacedKey item, org.bukkit.inventory.EquipmentSlot slot) {
         org.openbukkit.jvm.Native.scratch();
-        long stack = Api.stack("{id:" + Snbt.quote(item.toString()) + ",count:1}");
+        long stack = Api.stackOrEmpty("{id:" + Snbt.quote(item.toString()) + ",count:1}");
         String component;
         try {
             component = org.openbukkit.jvm.Native.readString(buf -> org.openbukkit.abi.SoulItems.component(
@@ -1257,6 +1284,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     @Override
     public java.util.Collection<org.bukkit.attribute.AttributeModifier> getAttributeModifiers(
             org.bukkit.attribute.Attribute attribute) {
+        VEntityKinds.notNull(attribute, "Attribute");
         List<org.bukkit.attribute.AttributeModifier> out = new ArrayList<>();
         modifiers().stream().filter(e -> e.getKey().equals(attribute)).forEach(e -> out.add(e.getValue()));
         return out.isEmpty() ? null : out;
@@ -1290,6 +1318,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean removeAttributeModifier(org.bukkit.attribute.Attribute attribute) {
+        VEntityKinds.notNull(attribute, "Attribute");
         List<Map.Entry<org.bukkit.attribute.Attribute, org.bukkit.attribute.AttributeModifier>> all = modifiers();
         boolean removed = all.removeIf(e -> e.getKey().equals(attribute));
         modifiers(all);
@@ -1339,7 +1368,11 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     public void setBlockState(org.bukkit.block.BlockState state) {
         if (type == Material.SHIELD && state instanceof VBannerState banner) {
             banner.writeTo(unhandledTags);
-        } else if (type != Material.SHIELD && state instanceof VTileState tile) {
+        } else if (type != Material.SHIELD
+                && state instanceof VTileState tile
+                && VTileKinds.blockEntityId(tile.getType(), java.util.Map.of())
+                        .equals(VTileKinds.blockEntityId(type, java.util.Map.of()))) {
+            // as Paper: only a state of the item's own kind of block entity
             VTileKinds.toItem(tile, unhandledTags);
         } else {
             throw new IllegalArgumentException("Invalid blockState for " + type);
@@ -1361,15 +1394,16 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
     }
 
     void copyFrom(VItemMeta o) {
-        displayName = o.displayName;
+        copyTexts(o);
         itemName = o.itemName;
-        lore = o.lore == null ? null : new ArrayList<>(o.lore);
         enchants.clear();
         enchants.putAll(o.enchants);
         flags.clear();
         flags.addAll(o.flags);
         unbreakable = o.unbreakable;
-        modelData = o.modelData;
+        // Never changed in place once read.
+        otherEnchants = o.otherEnchants;
+        otherHidden = o.otherHidden;
         damage = o.damage;
         maxDamage = o.maxDamage;
         repairCost = o.repairCost;

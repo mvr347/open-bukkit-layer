@@ -52,6 +52,224 @@ final class SelfTestKinds {
         entityRoundTrips(world);
         entityData(world);
         goneNotNull(world);
+        removedShared(world);
+        deathReads(world);
+        noStubs();
+        inventories(world);
+        facadePerEntity(world);
+    }
+
+    /**
+     * Every method of every entity type's API is implemented, also what a type inherits from another interface
+     * (a pillager's {@code InventoryHolder.getInventory}): none of a generated class's methods is a stub.
+     */
+    private static void noStubs() {
+        java.util.Set<String> stubs = new java.util.TreeSet<>();
+        for (org.bukkit.entity.EntityType type : org.bukkit.entity.EntityType.values()) {
+            Class<?> api = type.getEntityClass();
+            if (api == null || !api.isInterface() || type == org.bukkit.entity.EntityType.PLAYER) {
+                continue;
+            }
+            for (String stub : Impl.stubs(VEntity.class, VEntityKinds.interfaces(type))) {
+                stubs.add(type + " " + stub);
+            }
+        }
+        check(stubs.isEmpty(), "no entity type has an unimplemented method: " + stubs);
+    }
+
+    /**
+     * The mobs with an inventory answer it with Paper's size, type and holder, and keep in their data what plugins put
+     * there while they are in no world.
+     */
+    private static void inventories(VWorld world) {
+        java.util.Map<org.bukkit.entity.EntityType, Integer> sizes = java.util.Map.of(
+                org.bukkit.entity.EntityType.ALLAY, 1,
+                org.bukkit.entity.EntityType.PILLAGER, 5,
+                org.bukkit.entity.EntityType.PIGLIN, 8,
+                org.bukkit.entity.EntityType.VILLAGER, 8,
+                org.bukkit.entity.EntityType.WANDERING_TRADER, 8);
+        for (var mob : sizes.entrySet()) {
+            UUID id = UUID.randomUUID();
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            VEntityKinds.DETACHED.put(id, data);
+            try {
+                var e = (org.bukkit.inventory.InventoryHolder) VEntity.create(world, id, mob.getKey());
+                var inventory = e.getInventory();
+                int last = mob.getValue() - 1;
+                boolean holder = e instanceof org.bukkit.entity.AbstractVillager;
+                boolean empty = inventory.getItem(last) == null;
+                // no item exists without a server: the empty stack is written
+                inventory.setItem(last, null);
+                check(
+                        empty
+                                && inventory.getSize() == mob.getValue()
+                                && inventory.getType() == org.bukkit.event.inventory.InventoryType.CHEST
+                                && inventory.getHolder() == (holder ? e : null)
+                                && data.get("Inventory") instanceof java.util.List<?> kept
+                                && kept.size() == mob.getValue(),
+                        mob.getKey() + " inventory as Paper: " + inventory.getSize() + " " + data);
+            } finally {
+                VEntityKinds.DETACHED.remove(id);
+            }
+        }
+    }
+
+    /**
+     * One facade per entity, as Paper's one entity object: a lookup answers the facade plugins
+     * hold (not one made before its spawn); once the server removed the mob, its equipment writes only its kept state (Knokko's
+     * CustomItems reads and upgrades a spawned mob's equipment after it despawned).
+     */
+    private static void facadePerEntity(VWorld world) {
+        UUID id = UUID.randomUUID();
+        VEntity zombie = (VEntity) VEntity.create(world, id, org.bukkit.entity.EntityType.ZOMBIE);
+        boolean same = VEntity.create(world, id, org.bukkit.entity.EntityType.ZOMBIE) == zombie
+                && VEntity.create(world, id) == zombie;
+        // an entity made before its spawn: lookups (its spawn events) answer the spawned entity
+        org.bukkit.entity.Entity draft = VWorldGaps.Unspawned.create(
+                world,
+                org.bukkit.entity.EntityType.ZOMBIE,
+                new org.bukkit.Location(world, 1, 2, 3),
+                java.util.Map.of());
+        same &= VEntity.create(world, draft.getUniqueId(), org.bukkit.entity.EntityType.ZOMBIE) != draft;
+        // what no save holds stays with the entity until it is added, as Paper's keeps its fields
+        var mob = (org.bukkit.entity.Zombie) draft;
+        same &= mob.getTicksLived() == 0 && mob.getNoDamageTicks() == 0;
+        mob.setTicksLived(7);
+        mob.setNoDamageTicks(8);
+        same &= mob.getTicksLived() == 7 && mob.getNoDamageTicks() == 8;
+        VWorldGaps.Unspawned.release(draft);
+        java.util.Map<String, Object> helmet = new java.util.HashMap<>();
+        helmet.put("id", "minecraft:iron_helmet");
+        helmet.put("count", 1);
+        java.util.Map<String, Object> equipment = new java.util.HashMap<>();
+        equipment.put("head", helmet);
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("equipment", equipment);
+        zombie.keepData(new Object[] {data, 0.08, 0.0, 0.6, 1.95, -1.0, 20.0, 0.0, 0.0});
+        // without a server: a write that reached one would throw
+        ((org.bukkit.entity.LivingEntity) zombie).getEquipment().setHelmet(null);
+        // as Vanilla's canUseSlot, a removed pig's saddle slot is closed, its other slots stay open
+        VEntity pig = (VEntity) VEntity.create(world, UUID.randomUUID(), org.bukkit.entity.EntityType.PIG);
+        pig.keepData(new Object[] {new java.util.HashMap<String, Object>(), 0.08, 0.0, 0.9, 0.9, -1.0, 10.0, 0.0, 0.0});
+        org.bukkit.entity.LivingEntity gone = (org.bukkit.entity.LivingEntity) pig;
+        boolean slots = !gone.canUseEquipmentSlot(org.bukkit.inventory.EquipmentSlot.SADDLE)
+                && gone.canUseEquipmentSlot(org.bukkit.inventory.EquipmentSlot.HEAD);
+        check(
+                same
+                        && slots
+                        && equipment.isEmpty()
+                        && VEntity.create(world, id, org.bukkit.entity.EntityType.ZOMBIE) != zombie,
+                "a lookup answers the facade plugins hold; a removed mob's equipment keeps its last state");
+    }
+
+    /**
+     * What a block logger reads of every dying entity (CoreProtect's EntityDeathListener) answers for every entity
+     * type, and Bukkit's age lock is Paper's: an {@code AgeableMob}'s own (squids, dolphins, sulfur cubes), always
+     * false for piglins and zoglins.
+     */
+    private static void deathReads(VWorld world) throws Exception {
+        // CoreProtect 25.0's reads in EntityDeathListener.logEntityDeath: receiver type, then its methods.
+        java.util.Map<Class<?>, java.util.List<String>> reads = new java.util.LinkedHashMap<>();
+        reads.put(org.bukkit.entity.LivingEntity.class, java.util.List.of("getCustomName", "isCustomNameVisible"));
+        reads.put(org.bukkit.entity.Ageable.class, java.util.List.of("getAge", "getAgeLock", "isAdult", "canBreed"));
+        reads.put(org.bukkit.entity.AbstractVillager.class, java.util.List.of("getRecipes"));
+        reads.put(
+                org.bukkit.entity.Villager.class,
+                java.util.List.of("getProfession", "getVillagerType", "getVillagerLevel", "getVillagerExperience"));
+        reads.put(org.bukkit.entity.ZombieVillager.class, java.util.List.of("getVillagerProfession", "isBaby"));
+        reads.put(org.bukkit.entity.Zombie.class, java.util.List.of("isBaby"));
+        reads.put(org.bukkit.entity.Piglin.class, java.util.List.of("isBaby"));
+        reads.put(org.bukkit.entity.Zoglin.class, java.util.List.of("isBaby"));
+        reads.put(
+                org.bukkit.entity.AbstractHorse.class,
+                java.util.List.of("getDomestication", "getMaxDomestication", "getJumpStrength"));
+        reads.put(org.bukkit.entity.ChestedHorse.class, java.util.List.of("isCarryingChest"));
+        reads.put(org.bukkit.entity.Horse.class, java.util.List.of("getColor", "getStyle", "getInventory"));
+        reads.put(org.bukkit.inventory.InventoryHolder.class, java.util.List.of("getInventory")); // Prism 4.5
+        reads.put(org.bukkit.entity.Llama.class, java.util.List.of("getColor", "getInventory"));
+        reads.put(org.bukkit.entity.Tameable.class, java.util.List.of("isTamed", "getOwner"));
+        reads.put(org.bukkit.entity.Bee.class, java.util.List.of("getAnger", "hasNectar", "hasStung"));
+        reads.put(org.bukkit.entity.Cat.class, java.util.List.of("getCatType", "getCollarColor", "isSitting"));
+        reads.put(org.bukkit.entity.Wolf.class, java.util.List.of("getCollarColor", "isSitting"));
+        reads.put(org.bukkit.entity.Fox.class, java.util.List.of("getFoxType", "isSitting"));
+        reads.put(org.bukkit.entity.Creeper.class, java.util.List.of("isPowered"));
+        reads.put(org.bukkit.entity.Enderman.class, java.util.List.of("getCarriedBlock"));
+        reads.put(org.bukkit.entity.IronGolem.class, java.util.List.of("isPlayerCreated"));
+        reads.put(org.bukkit.entity.MushroomCow.class, java.util.List.of("getVariant"));
+        reads.put(org.bukkit.entity.Panda.class, java.util.List.of("getMainGene", "getHiddenGene"));
+        reads.put(org.bukkit.entity.Parrot.class, java.util.List.of("getVariant"));
+        reads.put(org.bukkit.entity.Phantom.class, java.util.List.of("getSize"));
+        reads.put(org.bukkit.entity.Slime.class, java.util.List.of("getSize"));
+        reads.put(org.bukkit.entity.Pig.class, java.util.List.of("hasSaddle"));
+        reads.put(org.bukkit.entity.Raider.class, java.util.List.of("isPatrolLeader"));
+        reads.put(org.bukkit.entity.Sheep.class, java.util.List.of("getColor", "isSheared"));
+        reads.put(org.bukkit.entity.Spellcaster.class, java.util.List.of("getSpell"));
+        reads.put(
+                org.bukkit.entity.TropicalFish.class,
+                java.util.List.of("getBodyColor", "getPattern", "getPatternColor"));
+        java.util.List<String> stubs = new java.util.ArrayList<>();
+        for (org.bukkit.entity.EntityType type : org.bukkit.entity.EntityType.values()) {
+            Class<?> api = type.getEntityClass();
+            if (api == null || !api.isInterface() || type == org.bukkit.entity.EntityType.PLAYER) {
+                continue;
+            }
+            UUID id = UUID.randomUUID();
+            VEntityKinds.DETACHED.put(id, new java.util.LinkedHashMap<>());
+            try {
+                org.bukkit.entity.Entity e = VEntity.create(world, id, type);
+                for (var read : reads.entrySet()) {
+                    if (!read.getKey().isInstance(e)) {
+                        continue;
+                    }
+                    for (String name : read.getValue()) {
+                        try {
+                            read.getKey().getMethod(name).invoke(e);
+                        } catch (java.lang.reflect.InvocationTargetException ex) {
+                            if (ex.getCause() instanceof UnsupportedOperationException u
+                                    && u.getMessage() != null
+                                    && u.getMessage().contains("is not implemented yet")) {
+                                stubs.add(type + "." + name);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                VEntityKinds.DETACHED.remove(id);
+            }
+        }
+        check(stubs.isEmpty(), "a death logger's entity reads answer for every entity type: " + stubs);
+        for (org.bukkit.entity.EntityType type : java.util.List.of(
+                org.bukkit.entity.EntityType.SQUID,
+                org.bukkit.entity.EntityType.GLOW_SQUID,
+                org.bukkit.entity.EntityType.DOLPHIN,
+                org.bukkit.entity.EntityType.SULFUR_CUBE,
+                org.bukkit.entity.EntityType.PIGLIN,
+                org.bukkit.entity.EntityType.PIGLIN_BRUTE,
+                org.bukkit.entity.EntityType.ZOGLIN)) {
+            UUID id = UUID.randomUUID();
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("AgeLocked", (byte) 1);
+            VEntityKinds.DETACHED.put(id, data);
+            try {
+                var e = (org.bukkit.entity.Ageable) VEntity.create(world, id, type);
+                boolean own = type == org.bukkit.entity.EntityType.SQUID
+                        || type == org.bukkit.entity.EntityType.GLOW_SQUID
+                        || type == org.bukkit.entity.EntityType.DOLPHIN
+                        || type == org.bukkit.entity.EntityType.SULFUR_CUBE;
+                boolean locked = e.getAgeLock();
+                e.setAgeLock(false);
+                check(
+                        locked == own
+                                && data.get("AgeLocked").equals((byte) (own ? 0 : 1))
+                                && (type == org.bukkit.entity.EntityType.SQUID
+                                        || type == org.bukkit.entity.EntityType.GLOW_SQUID
+                                        || type == org.bukkit.entity.EntityType.DOLPHIN
+                                        || !e.canBreed()),
+                        type + " age lock and breeding as Paper: " + data);
+            } finally {
+                VEntityKinds.DETACHED.remove(id);
+            }
+        }
     }
 
     /**
@@ -104,9 +322,44 @@ final class SelfTestKinds {
                 "a gone armor stand never read answers a location in its world");
     }
 
+    /** A facade of an entity another facade removed (the event's, while a handler removed it with its own) answers from that removal's kept state, as Paper's one object per entity does. */
+    private static void removedShared(VWorld world) {
+        UUID id = UUID.randomUUID();
+        VEntity remover = (VEntity) VEntity.create(world, id, org.bukkit.entity.EntityType.ARMOR_STAND);
+        VEntity held = (VEntity) VEntity.create(world, id, org.bukkit.entity.EntityType.ARMOR_STAND);
+        VEntity other = (VEntity) VEntity.create(world, UUID.randomUUID(), org.bukkit.entity.EntityType.ARMOR_STAND);
+        remover.keepData(
+                new Object[] {new java.util.HashMap<String, Object>(), 0.08, 0.0, 0.5, 1.975, -1.0, 20.0, 0.0, 0.0});
+        VEntity.gone(held, new IllegalStateException("not loaded or not found"));
+        boolean otherThrows = false;
+        try {
+            VEntity.gone(other, new IllegalStateException("not loaded or not found"));
+        } catch (IllegalStateException e) {
+            otherThrows = true;
+        }
+        held.keep(org.openbukkit.abi.SoulEntities.PROP_HEIGHT, 1.0);
+        check(
+                !held.isValid()
+                        && held.kept(org.openbukkit.abi.SoulEntities.PROP_WIDTH, 0) == 0.5
+                        && remover.kept(org.openbukkit.abi.SoulEntities.PROP_HEIGHT, 0) == 1.0
+                        && otherThrows,
+                "a removed entity's other facade answers from the removal's kept state, another entity's does not");
+    }
+
     /** Every mixin setter of every entity type, given a value, makes its getter answer that value. */
     private static void entityRoundTrips(VWorld world) throws Exception {
         check(VEntityKinds.conflicts().isEmpty(), "entity mixins do not collide: " + VEntityKinds.conflicts());
+        UUID curing = UUID.randomUUID();
+        VEntityKinds.DETACHED.put(curing, new java.util.LinkedHashMap<>(java.util.Map.of("ConversionTime", 5)));
+        try {
+            check(
+                    ((org.bukkit.entity.ZombieVillager)
+                                    VEntity.create(world, curing, org.bukkit.entity.EntityType.ZOMBIE_VILLAGER))
+                            .isConverting(),
+                    "of two mixins the one that extends the other answers");
+        } finally {
+            VEntityKinds.DETACHED.remove(curing);
+        }
         // setYield: a large fireball keeps whole powers; setLastDamage: the server keeps it (checked below and in
         // game).
         // The entities 1.3/1.4 properties (gliding, tame, anger, ...): only the server keeps them.
@@ -168,14 +421,16 @@ final class SelfTestKinds {
                 }
             }
             for (java.lang.reflect.Method set : defaults.values()) {
-                // Zombies: Bukkit's Ageable members do nothing for them, as on Paper.
+                // Zombies, piglins, zoglins: Bukkit's age lock does nothing for them, as on Paper.
                 if (!set.getName().startsWith("set")
                         || set.getParameterCount() != 1
                         || skip.contains(set.getName())
                         || SKIP_GAPS.contains(set.getName())
                         // #736: horse kinds are entity types (Paper throws for a change).
                         || set.getParameterTypes()[0] == org.bukkit.entity.Horse.Variant.class
-                        || e instanceof org.bukkit.entity.Zombie
+                        || (e instanceof org.bukkit.entity.Zombie
+                                        || e instanceof org.bukkit.entity.PiglinAbstract
+                                        || e instanceof org.bukkit.entity.Zoglin)
                                 && set.getName().equals("setAgeLock")) {
                     continue;
                 }
@@ -291,14 +546,8 @@ final class SelfTestKinds {
         bullet.setCurrentMovementDirection(org.bukkit.block.BlockFace.WEST);
         check(((Number) data.get("Dir")).intValue() == 4, "shulker bullet direction as Vanilla's id");
         data.put("Owner", VEntityKinds.uuidNbt(friend));
-        try {
-            bullet.setShooter(null);
-            check(false, "clearing a saved value throws");
-        } catch (UnsupportedOperationException ex) {
-            check(
-                    ex.getMessage().startsWith("Open Bukkit Layer:"),
-                    "clearing a saved value throws: " + ex.getMessage());
-        }
+        bullet.setShooter(null);
+        check(!data.containsKey("Owner") && bullet.getShooter() == null, "a null shooter clears the saved owner");
         VEntityKinds.DETACHED.remove(id);
     }
 
@@ -536,7 +785,7 @@ final class SelfTestKinds {
         java.util.Date expires = new java.util.Date(4_000_000_000_000L);
         var listed = VBanEntry.listed(
                 VBanList.IPS.parse("10.1.2.3"),
-                org.openbukkit.abi.SoulServer.access_list.IP_BAN,
+                org.openbukkit.abi.SoulServer.ACCESS_LIST_IP_BAN,
                 new UUID(0, 0),
                 "10.1.2.3",
                 "spam",
@@ -556,6 +805,22 @@ final class SelfTestKinds {
 
     /** NMS mode starts for plugins that reach Minecraft's internals in ways the class scan does not see (#521). */
     static void nmsDetection() throws Exception {
+        check(
+                Ctx.wrongPhase(new RuntimeException(new Ctx.WrongPhase("ServerTickManager failed with status 7")))
+                        && !Ctx.wrongPhase(new IllegalStateException("x")),
+                "a call the server cannot make while plugins load is told apart (Tweaks loads again)");
+        File kept = File.createTempFile("selftest", ".jar");
+        kept.deleteOnExit();
+        File deleted = new File(kept.getParentFile(), "selftest-deleted-" + UUID.randomUUID() + ".jar");
+        java.net.URL own = new File(kept.getParentFile(), "plugin.jar").toURI().toURL();
+        check(
+                Layer.addedJars(
+                                new java.net.URL[] {
+                                    own, kept.toURI().toURL(), deleted.toURI().toURL()
+                                },
+                                java.util.Set.of(own))
+                        .equals(java.util.List.of(kept)),
+                "a library jar a plugin added to its class loader and deleted (AxAPI) is not scanned");
         java.util.function.Function<java.util.Map<String, String>, String> scan = entries -> {
             try {
                 File jar = File.createTempFile("selftest", ".jar");
@@ -584,6 +849,9 @@ final class SelfTestKinds {
                         != null,
                 "cloud's argument types start NMS mode (AdvancedServerList)");
         check(
+                scan.apply(java.util.Map.of("me/x/libs/particle/utils/PlayerConnectionCache.class", "")) != null,
+                "ParticleLib starts NMS mode (BetterRTP)");
+        check(
                 scan.apply(java.util.Map.of(
                                 "plugin.yml", "name: F\nlibraries:\n  - dev.jorel:commandapi-paper-shade:12.1.0\n"))
                         != null,
@@ -597,6 +865,10 @@ final class SelfTestKinds {
         check(
                 scan.apply(java.util.Map.of("x/lib/takenaka/accessor/platform/MapperPlatforms.class", "")) != null,
                 "takenaka's accessors start NMS mode (ScreamingBedWars)");
+        java.util.logging.Logger plugin = Layer.pluginLogger("SelfTestPluginLog");
+        check(
+                plugin.getHandlers().length == 0 && plugin.getUseParentHandlers(),
+                "a plugin's logger logs through its parents, which it can turn off (BetterRTP)");
         legacyBytecode();
     }
 
@@ -770,12 +1042,12 @@ final class SelfTestKinds {
     static void batch6(World world) {
         try {
             batch6Checks(world);
-        } catch (ReflectiveOperationException e) {
+        } catch (ReflectiveOperationException | java.io.IOException e) {
             throw new AssertionError(e);
         }
     }
 
-    static void batch6Checks(World world) throws ReflectiveOperationException {
+    static void batch6Checks(World world) throws ReflectiveOperationException, java.io.IOException {
         // BentoBox and Quests name banner patterns and effects as before 1.20.5 (the registries need a server).
         check(
                 "RHOMBUS".equals(LegacyNames.newName("org/bukkit/block/banner/PatternType", "RHOMBUS_MIDDLE"))
@@ -823,6 +1095,22 @@ final class SelfTestKinds {
                 org.bukkit.craftbukkit.inventory.CraftMetaItem.class.getDeclaredField("displayName") != null
                         && org.bukkit.craftbukkit.inventory.CraftMetaItem.class.getDeclaredField("lore") != null,
                 "CraftMetaItem fields");
+        // They set the field with a text of its declared type, Mojang's in NMS mode (TPort, triumph-gui).
+        try (var in = SelfTest.class
+                .getClassLoader()
+                .getResourceAsStream("org/bukkit/craftbukkit/inventory/CraftMetaItem.class")) {
+            byte[] plain = in.readAllBytes();
+            for (boolean mojang : new boolean[] {true, false}) {
+                String type = mojang ? "net/minecraft/network/chat/Component" : "net/kyori/adventure/text/Component";
+                var typed = java.lang.classfile.ClassFile.of()
+                        .parse(org.openbukkit.boot.LayerLoader.metaTexts(plain, mojang));
+                check(
+                        typed.fields().stream()
+                                .anyMatch(f -> f.fieldName().equalsString("displayName")
+                                        && f.fieldType().equalsString("L" + type + ";")),
+                        "CraftMetaItem.displayName is a " + type);
+            }
+        }
         // Dream Displays reads a command node's requirement directly (public in Paper's Brigadier).
         check(
                 java.lang.reflect.Modifier.isPublic(com.mojang.brigadier.tree.CommandNode.class

@@ -62,7 +62,7 @@ final class RuntimeLoads {
                             "Ambiguous plugin name " + c.description().getName());
                 }
             } catch (Throwable t) {
-                Native.log(SoulCore.log_level.ERROR, "Could not load " + file.getName() + ": " + Native.trace(t));
+                Native.log(SoulCore.LOG_LEVEL_ERROR, "Could not load " + file.getName() + ": " + Native.trace(t));
             }
         }
         Set<String> present = new HashSet<>();
@@ -77,7 +77,7 @@ final class RuntimeLoads {
                 found(c);
             } catch (Throwable t) {
                 Native.log(
-                        SoulCore.log_level.ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));
+                        SoulCore.LOG_LEVEL_ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));
             }
         }
         List<Plugin> out = new ArrayList<>();
@@ -122,7 +122,7 @@ final class RuntimeLoads {
             Layer.instance.onLoad(created);
         } catch (Throwable t) {
             Native.log(
-                    SoulCore.log_level.ERROR,
+                    SoulCore.LOG_LEVEL_ERROR,
                     "Error initializing plugin '" + created.candidate().file().getName() + "' in folder '"
                             + created.candidate().file().getParent() + "' (Is it up to date?): " + Native.trace(t));
         }

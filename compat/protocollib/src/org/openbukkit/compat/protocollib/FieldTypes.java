@@ -30,16 +30,23 @@ public final class FieldTypes {
     private org.bukkit.util.Vector vector;
     private java.util.List<?> list;
     private org.bukkit.Sound sound;
-    private com.comphenix.protocol.wrappers.EnumWrappers.SoundCategory soundCategory;
     private java.util.Set<?> set;
     private java.time.Instant instant;
-    private com.comphenix.protocol.wrappers.EnumWrappers.Hand hand;
     private com.comphenix.protocol.wrappers.MovingObjectPositionBlock movingBlock;
     private com.comphenix.protocol.wrappers.ChunkCoordIntPair chunkCoord;
-    private PlayerCommand playerCommand;
     private short[] shortArray;
     private com.comphenix.protocol.wrappers.WrappedBlockData[] blockDataArray;
-    private com.comphenix.protocol.wrappers.EnumWrappers.EntityUseAction useAction;
+    private byte[] byteArray;
+    private int[] intArray;
+    private long[] longArray;
+    private org.bukkit.inventory.ItemStack item;
+    private com.comphenix.protocol.wrappers.MinecraftKey key;
+    private org.bukkit.potion.PotionEffectType effect;
+    private org.bukkit.Material material;
+    private com.comphenix.protocol.wrappers.WrappedRemoteChatSessionData chatSession;
+    private Enum<?> constant;
+    private java.util.Optional<?> optional;
+    private Object raw;
 
     private static final Map<Kind, Field> FIELDS = new EnumMap<>(Kind.class);
 

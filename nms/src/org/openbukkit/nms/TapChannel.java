@@ -104,6 +104,8 @@ final class TapChannel extends AbstractChannel {
     volatile int clientProtocol = -1;
     /** The profile of the login, once the server accepted it. */
     volatile com.mojang.authlib.GameProfile profile;
+    /** The name the client logs in with (its hello, lower case) while it is in the login. */
+    volatile String loginName;
     /** Mojang's login listener of the connection while the client logs in, as on Paper. */
     private ServerLoginPacketListenerImpl login;
     /** A plugin gave the login its profile and Soulshale has it. */
@@ -125,8 +127,6 @@ final class TapChannel extends AbstractChannel {
     volatile boolean gate;
     /** Frames written outside a fed packet while {@link #gate} is up (on the loop only). */
     private final ArrayList<byte[]> early = new ArrayList<>();
-    /** Tapped from play on, not from its handshake ({@code Taps.late}). */
-    volatile boolean late;
     /** Closed by Soulshale (the player left, the tap stopped): no kick back. */
     volatile boolean quiet;
 
@@ -244,7 +244,7 @@ final class TapChannel extends AbstractChannel {
 
     /** The profile a plugin gave the login ({@code startClientVerification}), or null. */
     static Object givenProfile(ServerLoginPacketListenerImpl login) {
-        return Fields.get(login, ServerLoginPacketListenerImpl.class, "authenticatedProfile");
+        return Fields.get(login, ServerLoginPacketListenerImpl.class, "resolvedUserProfile");
     }
 
     /** Ends a login a plugin disconnected (Floodgate's kick) with Mojang's login disconnect. */
@@ -476,7 +476,17 @@ final class TapChannel extends AbstractChannel {
         int protocol = b.readVarInt();
         String host = b.readUtf(Short.MAX_VALUE);
         int port = b.readUnsignedShort();
-        return new ClientIntentionPacket(protocol, host, port, ClientIntent.byId(b.readVarInt()));
+        int intent = b.readVarInt();
+        return new ClientIntentionPacket(
+                protocol,
+                host,
+                port,
+                switch (intent) {
+                    case 1 -> ClientIntent.STATUS;
+                    case 2 -> ClientIntent.LOGIN;
+                    case 3 -> ClientIntent.TRANSFER;
+                    default -> throw new IllegalArgumentException("unknown intent " + intent);
+                });
     }
 
     /** A serverbound packet as Soulshale's body; null when Mojang's codec cannot write it. */
@@ -767,7 +777,7 @@ final class TapChannel extends AbstractChannel {
 
     /** The connection of a tapped channel; a player mirror takes it over at join. */
     static final class TapConnection extends Connection {
-        private final TapChannel channel;
+        final TapChannel channel;
 
         TapConnection(TapChannel channel) {
             super(PacketFlow.SERVERBOUND);
@@ -836,7 +846,7 @@ final class TapChannel extends AbstractChannel {
         Nms.host().sendPacket(p, body, true);
     }
 
-    private static SocketAddress address(String text) {
+    static SocketAddress address(String text) {
         if (text != null) {
             int colon = text.lastIndexOf(':');
             if (colon > 0) {
@@ -924,21 +934,42 @@ final class TapChannel extends AbstractChannel {
     static final class Server extends AbstractServerChannel {
         final InlineLoop loop = new InlineLoop();
         private final ChannelConfig config = new DefaultChannelConfig(this);
-        private final SocketAddress local;
         private volatile boolean open = true;
-
-        Server() {
-            this.local = new InetSocketAddress(InetAddress.ofLiteral("0.0.0.0"), 0);
-        }
 
         @Override
         protected boolean isCompatible(EventLoop eventLoop) {
             return eventLoop == loop;
         }
 
+        /**
+         * The game port as Paper's listening channel is bound to ({@code server-ip}, else the
+         * wildcard address): plugins compare their channels' local port with the server's port
+         * before they serve them (resource pack servers on the game port).
+         */
         @Override
         protected SocketAddress localAddress0() {
-            return local;
+            InetAddress address = InetAddress.ofLiteral("0.0.0.0");
+            int port;
+            try {
+                port = org.bukkit.Bukkit.getPort();
+                String ip = org.bukkit.Bukkit.getIp();
+                if (ip != null && !ip.isBlank()) {
+                    address = InetAddress.ofLiteral(ip.trim());
+                }
+            } catch (IllegalArgumentException e) {
+                // a host name: the wildcard address
+                port = org.bukkit.Bukkit.getPort();
+            } catch (RuntimeException e) {
+                // before the server runs
+                port = 0;
+            }
+            return new InetSocketAddress(address, port);
+        }
+
+        /** Not cached: the port is known only once the server runs. */
+        @Override
+        public SocketAddress localAddress() {
+            return localAddress0();
         }
 
         @Override

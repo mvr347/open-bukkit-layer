@@ -32,11 +32,13 @@ public abstract class VWorldActions extends VWorldRules {
     /** A bolt that only flashes and sounds: no fire, no damage ({@code LightningBolt.setVisualOnly}). */
     @Override
     public org.bukkit.entity.LightningStrike strikeLightningEffect(Location loc) {
-        return strike(loc, SoulWorlds.lightning_flag.VISUAL_ONLY, "World.strikeLightningEffect");
+        return strike(loc, SoulWorlds.LIGHTNING_FLAG_VISUAL_ONLY, "World.strikeLightningEffect");
     }
 
     /** A bolt a plugin strikes (the strike event's cause is {@code CUSTOM}, as in Paper). */
     private org.bukkit.entity.LightningStrike strike(Location loc, int flags, String what) {
+        VEntityKinds.notNull(loc, "Location");
+        PaperRefusals.syncEvent("LightningStrikeEvent");
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
         Ctx.check(
@@ -60,37 +62,39 @@ public abstract class VWorldActions extends VWorldRules {
             throw new IllegalArgumentException("Cannot spawn an entity of type " + type);
         }
         Spawned spawned = spawnNow(loc, type, nbt, null, 0);
-        if (spawned.status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-            Entity deferred = VWorldGaps.Unspawned.create(
-                    (VWorld) this, type, loc, nbt.isEmpty() ? java.util.Map.of() : Snbt.compound(nbt));
-            Layer.server.scheduler.onWorld(((VWorld) this).id, () -> VWorldGaps.Unspawned.spawn(deferred, loc, this));
-            return deferred;
-        }
-        if (spawned.status != SoulCore.status.OK && WorldEvents.spawnCancelled()) {
+        if (spawned.status != SoulCore.STATUS_OK && WorldEvents.spawnCancelled()) {
             // Paper: a spawn a listener cancelled still returns the entity, never added (isValid false).
             return VWorldGaps.Unspawned.create(
                     (VWorld) this, type, loc, nbt.isEmpty() ? java.util.Map.of() : Snbt.compound(nbt));
         }
         Ctx.check(spawned.status, "World.spawn " + type.getKey());
-        return VEntity.create((VWorld) this, spawned.uuid, type);
+        Entity entity = VEntity.create((VWorld) this, spawned.uuid, type);
+        if (entity instanceof VEntity v) {
+            Location at = loc.clone();
+            at.setWorld((VWorld) this);
+            v.spawned(at, nbt.isEmpty() ? Map.of() : Snbt.compound(nbt));
+        }
+        return entity;
     }
 
     record DropSource(VPlayer player, int slot, String expected, int count) {}
 
+    /** Adds an entity made outside the world; the server's status (OK once it is in the world). */
     int addDraft(Location loc, Entity entity, String nbt, DropSource source, long prepared) {
         Spawned spawned = spawnNow(loc, entity.getType(), nbt, source, prepared);
-        if (spawned.status != SoulCore.status.OK) return spawned.status;
+        if (spawned.status != SoulCore.STATUS_OK) return spawned.status;
         if (!entity.getUniqueId().equals(spawned.uuid)) {
             Ctx.check(
                     SoulEntities.remove(Ctx.current(), Native.scratch().uuid(spawned.uuid)),
                     "Discard mismatched spawn");
             throw new IllegalStateException("Spawn returned a different UUID");
         }
-        return SoulCore.status.OK;
+        return SoulCore.STATUS_OK;
     }
 
     private Spawned spawnNow(
             Location loc, org.bukkit.entity.EntityType type, String nbt, DropSource source, long prepared) {
+        PaperRefusals.ENTITY_ADD.check();
         int kind = Api.key(type.getKey().toString());
         WorldEvents.spawnStarts();
         Boolean outer = WorldEvents.PLUGIN_SPAWN.get();
@@ -120,13 +124,11 @@ public abstract class VWorldActions extends VWorldRules {
             if (data.isEmpty() && source == null) state.prepare(entity, target);
             init.accept(entity);
             if (state.removed) return source == null ? entity : null;
-            if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) {
-                return entity;
-            }
+            if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) return entity;
             if (WorldEvents.spawnCancelled()) return source == null ? entity : null;
             throw new IllegalStateException("Could not spawn " + type);
         } finally {
-            if (!state.deferredSpawn && (source != null || state.prepared != 0)) state.discard();
+            if (source != null || state.prepared != 0) state.discard();
             state.busy = false;
         }
     }
@@ -168,7 +170,7 @@ public abstract class VWorldActions extends VWorldRules {
                 Api.release(expected);
             }
         }
-        return new Spawned(status, status == SoulCore.status.OK ? Native.uuid(out) : null);
+        return new Spawned(status, status == SoulCore.STATUS_OK ? Native.uuid(out) : null);
     }
 
     /** Entity data as SNBT with its {@code UUID} set (as {@code /summon} takes it). */
@@ -183,8 +185,17 @@ public abstract class VWorldActions extends VWorldRules {
         return Snbt.write(data);
     }
 
+    /** The type Paper spawns for a class several types share; other shared classes have one type. */
+    private static final Map<Class<?>, org.bukkit.entity.EntityType> SHARED = Map.of(
+            org.bukkit.entity.AbstractHorse.class, org.bukkit.entity.EntityType.HORSE,
+            org.bukkit.entity.AbstractCubeMob.class, org.bukkit.entity.EntityType.SLIME,
+            org.bukkit.entity.Fireball.class, org.bukkit.entity.EntityType.FIREBALL,
+            org.bukkit.entity.SizedFireball.class, org.bukkit.entity.EntityType.FIREBALL,
+            org.bukkit.entity.ThrownPotion.class, org.bukkit.entity.EntityType.SPLASH_POTION,
+            org.bukkit.entity.Minecart.class, org.bukkit.entity.EntityType.MINECART);
+
     static org.bukkit.entity.EntityType typeOf(Class<?> clazz) {
-        org.bukkit.entity.EntityType fallback = null;
+        org.bukkit.entity.EntityType fallback = SHARED.get(clazz);
         for (org.bukkit.entity.EntityType t : org.bukkit.entity.EntityType.values()) {
             Class<?> c = t.getEntityClass();
             if (c == clazz) {
@@ -248,6 +259,17 @@ public abstract class VWorldActions extends VWorldRules {
 
     private boolean explode(
             double x, double y, double z, float power, boolean fire, boolean breakBlocks, Entity source) {
+        // Paper: a source other than TNT takes blocks as a mob does.
+        boolean breaks = breakBlocks
+                && (source == null
+                        || source instanceof org.bukkit.entity.TNTPrimed
+                        || source instanceof org.bukkit.entity.minecart.ExplosiveMinecart
+                        || !Boolean.FALSE.equals(getGameRuleValue(org.bukkit.GameRules.MOB_GRIEFING)));
+        return ExplodeEvents.uncancelled(() -> explodeNow(x, y, z, power, fire, breaks, source));
+    }
+
+    private boolean explodeNow(
+            double x, double y, double z, float power, boolean fire, boolean breakBlocks, Entity source) {
         var s = Native.scratch();
         MemorySegment spec = s.alloc(SoulWorlds.ExplosionSpec.SIZE);
         spec.set(JAVA_INT, SoulWorlds.ExplosionSpec.size, (int) SoulWorlds.ExplosionSpec.SIZE);
@@ -258,14 +280,14 @@ public abstract class VWorldActions extends VWorldRules {
         spec.set(
                 JAVA_INT,
                 SoulWorlds.ExplosionSpec.flags,
-                (breakBlocks ? SoulWorlds.explode_flag.BREAK_BLOCKS : 0) | (fire ? SoulWorlds.explode_flag.FIRE : 0));
+                (breakBlocks ? SoulWorlds.EXPLODE_FLAG_BREAK_BLOCKS : 0) | (fire ? SoulWorlds.EXPLODE_FLAG_FIRE : 0));
         MemorySegment.copy(
                 s.uuid(source == null ? new UUID(0, 0) : source.getUniqueId()),
                 0,
                 spec,
                 SoulWorlds.ExplosionSpec.source,
                 SoulCore.Uuid.SIZE);
-        return SoulWorlds.explode(Ctx.current(), nativeWorld(), spec) == SoulCore.status.OK;
+        return SoulWorlds.explode(Ctx.current(), nativeWorld(), spec) == SoulCore.STATUS_OK;
     }
 
     @Override
@@ -312,11 +334,11 @@ public abstract class VWorldActions extends VWorldRules {
             return null;
         }
         org.bukkit.util.Vector dir = direction.clone().normalize();
-        int flags = SoulWorlds.raytrace_flag.BLOCKS | (ignorePassableBlocks ? 0 : SoulWorlds.raytrace_flag.OUTLINE);
+        int flags = SoulWorlds.RAYTRACE_FLAG_BLOCKS | (ignorePassableBlocks ? 0 : SoulWorlds.RAYTRACE_FLAG_OUTLINE);
         if (fluidCollisionMode == org.bukkit.FluidCollisionMode.ALWAYS) {
-            flags |= SoulWorlds.raytrace_flag.FLUIDS;
+            flags |= SoulWorlds.RAYTRACE_FLAG_FLUIDS;
         } else if (fluidCollisionMode == org.bukkit.FluidCollisionMode.SOURCE_ONLY) {
-            flags |= SoulWorlds.raytrace_flag.FLUIDS | SoulWorlds.raytrace_flag.SOURCE_FLUIDS;
+            flags |= SoulWorlds.RAYTRACE_FLAG_FLUIDS | SoulWorlds.RAYTRACE_FLAG_SOURCE_FLUIDS;
         }
         double x = start.x();
         double y = start.y();
@@ -373,9 +395,6 @@ public abstract class VWorldActions extends VWorldRules {
     /** One ray of the host from a point along a normalized direction. */
     private org.bukkit.util.RayTraceResult rayTraceOnce(
             double x, double y, double z, org.bukkit.util.Vector dir, double length, int flags) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(id, () -> rayTraceOnce(x, y, z, dir, length, flags));
-        }
         var s = Native.scratch();
         MemorySegment ray = s.alloc(SoulWorlds.RaySpec.SIZE);
         ray.fill((byte) 0);
@@ -390,7 +409,7 @@ public abstract class VWorldActions extends VWorldRules {
         MemorySegment hit = s.alloc(SoulWorlds.RayHit.SIZE);
         hit.set(JAVA_INT, SoulWorlds.RayHit.size, (int) SoulWorlds.RayHit.SIZE);
         Ctx.check(SoulWorlds.raytrace(Ctx.current(), nativeWorld(), ray, hit), "World.rayTraceBlocks");
-        if (hit.get(JAVA_INT, SoulWorlds.RayHit.kind) != SoulWorlds.ray_hit.BLOCK) {
+        if (hit.get(JAVA_INT, SoulWorlds.RayHit.kind) != SoulWorlds.RAY_HIT_BLOCK) {
             return null;
         }
         org.bukkit.util.Vector point = new org.bukkit.util.Vector(
@@ -507,9 +526,12 @@ public abstract class VWorldActions extends VWorldRules {
                                 : org.bukkit.entity.Arrow.class;
         java.util.Random random = java.util.concurrent.ThreadLocalRandom.current();
         double deviation = 0.0172275 * spread;
-        org.bukkit.util.Vector motion = direction
-                .clone()
-                .normalize()
+        // Vanilla's Vec3.normalize: a direction shorter than 1.0E-5 is none
+        double length = direction.length();
+        org.bukkit.util.Vector motion = (length < 1.0E-5F
+                        ? new org.bukkit.util.Vector()
+                        : new org.bukkit.util.Vector(
+                                direction.getX() / length, direction.getY() / length, direction.getZ() / length))
                 .add(new org.bukkit.util.Vector(
                         deviation * (random.nextDouble() - random.nextDouble()),
                         deviation * (random.nextDouble() - random.nextDouble()),
@@ -539,6 +561,17 @@ public abstract class VWorldActions extends VWorldRules {
             double maxDistance,
             double raySize,
             java.util.function.Predicate<? super Entity> filter) {
+        PaperRefusals.NEARBY_ENTITIES.check();
+        return hitEntity(start, direction, maxDistance, raySize, filter);
+    }
+
+    /** {@link #rayTraceEntities} for an entity's line of sight, which Paper searches on any thread. */
+    org.bukkit.util.RayTraceResult hitEntity(
+            io.papermc.paper.math.Position start,
+            org.bukkit.util.Vector direction,
+            double maxDistance,
+            double raySize,
+            java.util.function.Predicate<? super Entity> filter) {
         if (maxDistance < 0 || direction.lengthSquared() == 0) {
             return null;
         }
@@ -549,7 +582,7 @@ public abstract class VWorldActions extends VWorldRules {
                 .expand(raySize);
         org.bukkit.util.RayTraceResult best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (Entity e : getNearbyEntities(area)) {
+        for (Entity e : ((VWorld) this).entitiesIn(area, null)) {
             if ((filter != null && !filter.test(e))
                     || (e instanceof Player p && p.getGameMode() == org.bukkit.GameMode.SPECTATOR)) {
                 continue;

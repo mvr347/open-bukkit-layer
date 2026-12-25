@@ -60,7 +60,7 @@ interface VWorldGaps extends World {
         if (material == null || !material.isBlock()) {
             throw new IllegalArgumentException("Material " + material + " is not a block");
         }
-        self().getBlockAt(x, y, z).setType(material);
+        ((VBlock) self().getBlockAt(x, y, z)).setDropping(Materials.state(material), "World.setType");
     }
 
     @Override
@@ -72,7 +72,7 @@ interface VWorldGaps extends World {
     default void setBlockData(int x, int y, int z, org.bukkit.block.data.BlockData data) {
         // as Paper's world: no argument check, a missing data fails as it is used
         java.util.Objects.requireNonNull(data, "blockData");
-        self().getBlockAt(x, y, z).setBlockData(data);
+        ((VBlock) self().getBlockAt(x, y, z)).setDropping(((VBlockData) data).state, "World.setBlockData");
     }
 
     @Override
@@ -102,7 +102,7 @@ interface VWorldGaps extends World {
             throw new IllegalArgumentException("Entity has already been added to a world");
         }
         @SuppressWarnings("unchecked")
-        T added = (T) Unspawned.spawn(entity, null, this);
+        T added = (T) Unspawned.add(entity, null, this);
         if (added == null) {
             throw new IllegalArgumentException("Could not add " + entity.getType() + " to the world");
         }
@@ -121,24 +121,55 @@ interface VWorldGaps extends World {
             final Map<String, Object> nbt;
             volatile boolean removed;
             volatile boolean busy;
-            volatile boolean deferredSpawn;
+            /** The server's status of the last insertion it refused (0 for none). */
+            volatile int refused;
+
             VWorldActions.DropSource source;
+            /**
+             * NMS mode: the Mojang entity {@code getHandle()} gave for this entity (as on Paper,
+             * where the entity is one before it is added) and its data then, null before.
+             */
+            Object mojang;
+
+            String mojangData;
             private Entity fresh;
             volatile long prepared;
             private java.lang.ref.Cleaner.Cleanable cleanup;
 
-            synchronized long handle() {
-                if (fresh != null && !removed) {
-                    prepare(fresh, fresh.getLocation());
-                    if (prepared != 0) fresh = null;
+            long handle() {
+                Entity mob;
+                synchronized (this) {
+                    if (fresh == null || removed) return prepared;
+                    mob = fresh;
                 }
+                // Without the lock: the world makes the mob.
+                long made = make(mob, mob.getLocation());
+                if (made == 0) return prepared;
+                synchronized (this) {
+                    if (fresh != null && !removed) {
+                        fresh = null;
+                        keep(made);
+                        return made;
+                    }
+                }
+                // Another thread was first, or the entity is in the world or gone.
+                SoulEntities.discard_prepared(Native.plugin, made);
                 return prepared;
             }
 
             void prepare(Entity entity, Location at) {
-                if (!(entity instanceof org.bukkit.entity.Mob)
-                        || Ctx.current().equals(MemorySegment.NULL)
-                        || SoulEntities.hostMinor() < 20) return;
+                long made = make(entity, at);
+                if (made != 0) keep(made);
+            }
+
+            private synchronized void keep(long made) {
+                prepared = made;
+                cleanup = ClientApi.CLEANER.register(this, () -> SoulEntities.discard_prepared(Native.plugin, made));
+            }
+
+            /** The server's mob for {@code entity}, 0 when it makes none ahead. */
+            private static long make(Entity entity, Location at) {
+                if (!(entity instanceof org.bukkit.entity.Mob) || SoulEntities.hostMinor() < 20) return 0;
                 int kind = Api.key(entity.getType().getKey().toString());
                 var s = Native.scratchKept();
                 MemorySegment out = s.alloc(Long.BYTES);
@@ -148,13 +179,8 @@ interface VWorldGaps extends World {
                         kind,
                         s.vec3(at.getX(), at.getY(), at.getZ()),
                         out);
-                if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-                    return;
-                }
                 Ctx.check(status, "World.createEntity");
-                long handle = out.get(JAVA_LONG, 0);
-                prepared = handle;
-                cleanup = ClientApi.CLEANER.register(this, () -> SoulEntities.discard_prepared(Native.plugin, handle));
+                return out.get(JAVA_LONG, 0);
             }
 
             synchronized void discard() {
@@ -163,38 +189,55 @@ interface VWorldGaps extends World {
             }
 
             private boolean nativeProperty(int property) {
-                return (property == SoulEntities.prop.HEALTH
-                                || property == SoulEntities.prop.MAX_HEALTH
-                                || property == SoulEntities.prop.INVISIBLE
-                                || property == SoulEntities.prop.PERSISTENT
-                                || property == SoulEntities.prop.SAVED)
+                return (property == SoulEntities.PROP_HEALTH
+                                || property == SoulEntities.PROP_MAX_HEALTH
+                                || property == SoulEntities.PROP_INVISIBLE
+                                || property == SoulEntities.PROP_PERSISTENT
+                                || property == SoulEntities.PROP_SAVED)
                         && handle() != 0;
+            }
+
+            /**
+             * Properties a spawn consumer sets that have no spawn data (Paper keeps them on its
+             * entity before it is added): set once the entity is in the world, before any player
+             * tracks it, so a display hidden by default is never shown.
+             */
+            private final Map<Integer, Double> afterSpawn = new java.util.concurrent.ConcurrentHashMap<>();
+
+            private static boolean afterSpawn(int property) {
+                return property == SoulEntities.PROP_INVISIBLE || key(property) == null;
+            }
+
+            /** Whether {@code property} has its fallback on every new entity (a panda's sitting is in no save). */
+            private static boolean startsAtFallback(int property) {
+                return property == SoulEntities.PROP_VISIBLE_BY_DEFAULT
+                        || property == SoulEntities.PROP_INVISIBLE
+                        || property == SoulEntities.PROP_SITTING
+                        || property == SoulEntities.PROP_COLLIDABLE
+                        || property == SoulEntities.PROP_TICKS_LIVED
+                        || property == SoulEntities.PROP_NO_DAMAGE_TICKS;
             }
 
             private static String key(int property) {
                 return switch (property) {
-                    case SoulEntities.prop.INVULNERABLE -> "Invulnerable";
-                    case SoulEntities.prop.NO_GRAVITY -> "NoGravity";
-                    case SoulEntities.prop.GLOWING -> "Glowing";
-                    case SoulEntities.prop.CUSTOM_NAME_VISIBLE -> "CustomNameVisible";
-                    case SoulEntities.prop.SILENT -> "Silent";
-                    case SoulEntities.prop.NO_AI -> "NoAI";
-                    case SoulEntities.prop.ON_GROUND -> "OnGround";
-                    case SoulEntities.prop.FIRE_TICKS -> "Fire";
-                    case SoulEntities.prop.FREEZE_TICKS -> "TicksFrozen";
-                    case SoulEntities.prop.AIR -> "Air";
-                    case SoulEntities.prop.AGE -> "Age";
-                    case SoulEntities.prop.HEALTH -> "Health";
-                    case SoulEntities.prop.PORTAL_COOLDOWN -> "PortalCooldown";
-                    case SoulEntities.prop.FALL_DISTANCE -> "fall_distance";
+                    case SoulEntities.PROP_INVULNERABLE -> "Invulnerable";
+                    case SoulEntities.PROP_SAVED -> "Bukkit.persist";
+                    case SoulEntities.PROP_NO_GRAVITY -> "NoGravity";
+                    case SoulEntities.PROP_GLOWING -> "Glowing";
+                    case SoulEntities.PROP_CUSTOM_NAME_VISIBLE -> "CustomNameVisible";
+                    case SoulEntities.PROP_SILENT -> "Silent";
+                    case SoulEntities.PROP_NO_AI -> "NoAI";
+                    case SoulEntities.PROP_ON_GROUND -> "OnGround";
+                    case SoulEntities.PROP_FIRE_TICKS -> "Fire";
+                    case SoulEntities.PROP_FREEZE_TICKS -> "TicksFrozen";
+                    case SoulEntities.PROP_AIR -> "Air";
+                    case SoulEntities.PROP_AGE -> "Age";
+                    case SoulEntities.PROP_HEALTH -> "Health";
+                    case SoulEntities.PROP_PORTAL_COOLDOWN -> "PortalCooldown";
+                    case SoulEntities.PROP_FALL_DISTANCE -> "fall_distance";
                     default -> null;
                 };
             }
-
-            final Map<Integer, Double> deferredProps = new LinkedHashMap<>();
-            final Map<org.bukkit.attribute.Attribute, Double> deferredAttributes = new LinkedHashMap<>();
-            final Map<org.bukkit.inventory.EquipmentSlot, org.bukkit.inventory.ItemStack> deferredEquipment =
-                    new java.util.EnumMap<>(org.bukkit.inventory.EquipmentSlot.class);
 
             double property(int property, double fallback) {
                 if (nativeProperty(property)) {
@@ -203,15 +246,29 @@ interface VWorldGaps extends World {
                             SoulEntities.prepared_property(Native.plugin, prepared, property, out), "Entity property");
                     return out.get(JAVA_DOUBLE, 0);
                 }
-                if (deferredProps.containsKey(property)) {
-                    return deferredProps.get(property);
-                }
+                Double set = afterSpawn.get(property);
+                if (set != null) return set;
+                if (startsAtFallback(property)) return fallback;
                 String name = key(property);
                 if (name != null && nbt.get(name) instanceof Number n) return n.doubleValue();
-                if (property == SoulEntities.prop.HEALTH) {
+                // Paper's entity has its id from its creation; the server gives one when it is added
+                if (property == SoulEntities.PROP_NETWORK_ID) return fallback;
+                if (name == null || property == SoulEntities.PROP_HEALTH) {
                     throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
                 }
                 return fallback;
+            }
+
+            /** A property's value in an entity's spawn data {@code nbt}, else {@code fallback}. */
+            static double spawnProperty(Map<String, Object> nbt, int property, double fallback) {
+                String name = key(property);
+                return name != null && nbt.get(name) instanceof Number n ? n.doubleValue() : fallback;
+            }
+
+            /** Sets a property's value in an entity's spawn data {@code nbt} where it has a field. */
+            static void setSpawnProperty(Map<String, Object> nbt, int property, double value) {
+                String name = key(property);
+                if (name != null) nbt.put(name, value);
             }
 
             void setProperty(int property, double value) {
@@ -221,20 +278,19 @@ interface VWorldGaps extends World {
                             "Set entity property");
                     return;
                 }
-                String name = key(property);
-                if (name == null) {
-                    deferredProps.put(property, value);
+                if (afterSpawn(property)) {
+                    afterSpawn.put(property, value);
                     return;
                 }
                 Object field = switch (property) {
-                    case SoulEntities.prop.FIRE_TICKS, SoulEntities.prop.AIR -> (short) value;
-                    case SoulEntities.prop.AGE, SoulEntities.prop.FREEZE_TICKS, SoulEntities.prop.PORTAL_COOLDOWN ->
+                    case SoulEntities.PROP_FIRE_TICKS, SoulEntities.PROP_AIR -> (short) value;
+                    case SoulEntities.PROP_AGE, SoulEntities.PROP_FREEZE_TICKS, SoulEntities.PROP_PORTAL_COOLDOWN ->
                         (int) value;
-                    case SoulEntities.prop.HEALTH -> (float) value;
-                    case SoulEntities.prop.FALL_DISTANCE -> value;
+                    case SoulEntities.PROP_HEALTH -> (float) value;
+                    case SoulEntities.PROP_FALL_DISTANCE -> value;
                     default -> (byte) (value == 0 ? 0 : 1);
                 };
-                nbt.put(name, field);
+                nbt.put(key(property), field);
             }
 
             State(Map<String, Object> nbt) {
@@ -279,7 +335,15 @@ interface VWorldGaps extends World {
             if (Npcs.facade(id) != null) throw new IllegalArgumentException("UUID already in use");
             VEntity e = (VEntity) VEntity.create(world, id, type);
             e.draft = new State(nbt);
-            e.cacheLocation(at);
+            Location placed = at.clone();
+            if (nbt.get("Rotation") instanceof List<?> r
+                    && r.size() == 2
+                    && r.get(0) instanceof Number yaw
+                    && r.get(1) instanceof Number pitch) {
+                placed.setYaw(yaw.floatValue());
+                placed.setPitch(pitch.floatValue());
+            }
+            e.cacheLocation(placed);
             return e;
         }
 
@@ -305,16 +369,33 @@ interface VWorldGaps extends World {
             return insert(e, at, world, state);
         }
 
+        /**
+         * Paper's {@code World.addEntity} of an entity made outside the world (a copy, a
+         * snapshot's entity): the entity, also when a listener cancelled its spawn (then never
+         * added, as on Paper). In an event that only reads the world (a spawn event: a plugin
+         * cancels a drop and spawns a copy of it) the entity is added on the world's next task,
+         * with what the plugin set on it meanwhile. Null when the server refused it otherwise.
+         */
+        static Entity add(Entity e, Location at, World world) {
+            State state = state(e);
+            if (state != null) state.refused = SoulCore.STATUS_OK;
+            if (spawn(e, at, world) != null) return e;
+            if (state == null || state(e) != state) return null;
+            int refused = state.refused;
+            if (refused != SoulCore.STATUS_OK && WorldEvents.spawnCancelled()) return e;
+            return null;
+        }
+
         static Entity insert(Entity e, Location at, World world, State state) {
             synchronized (state) {
                 state.fresh = null;
-                state.deferredSpawn = false;
             }
             try {
                 if (e.getType() == EntityType.LIGHTNING_BOLT
                         || e instanceof org.bukkit.entity.Creeper creeper && creeper.getIgniter() != null) {
                     throw new UnsupportedOperationException("Cannot preserve this entity's spawn data");
                 }
+                if (state.mojang != null) NmsMode.draftChanges(state);
                 Map<String, Object> data = state.spawnData();
                 data.remove("Pos");
                 VEntityKinds.requireSpawnData(data);
@@ -323,69 +404,17 @@ interface VWorldGaps extends World {
                 String snbt = VWorld.withUuid(Snbt.write(data), e.getUniqueId());
                 VWorld destination = (VWorld) world;
                 int status = destination.addDraft(target, e, snbt, state.source, state.prepared);
-                if (status != SoulCore.status.OK) {
-                    if (status == SoulCore.status.WRONG_OWNER && Events.depth > 0) {
-                        state.deferredSpawn = true;
-                        Layer.server.scheduler.onWorld(destination.id, () -> {
-                            if (!state.removed && state(e) == state) {
-                                spawn(e, at, world);
-                            }
-                        });
-                        return e;
-                    }
-                    return null;
-                }
+                state.refused = status;
+                if (status != SoulCore.STATUS_OK) return null;
                 VEntity v = (VEntity) e;
                 v.world = destination;
                 v.draft = null;
-                if (!state.data.isEmpty()) {
-                    try {
-                        state.data.copyTo(e.getPersistentDataContainer(), true);
-                    } catch (RuntimeException ex) {
-                        Native.log(
-                                SoulCore.log_level.WARN,
-                                "Unspawned PDC copy failed for " + e.getType() + ": " + ex);
-                    }
-                }
-                if (!state.deferredProps.isEmpty()) {
-                    for (var entry : state.deferredProps.entrySet()) {
-                        try {
-                            v.setProp(entry.getKey(), entry.getValue(), "Deferred entity property " + entry.getKey());
-                        } catch (RuntimeException ex) {
-                            Native.log(
-                                    SoulCore.log_level.WARN,
-                                    "Unspawned prop " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
-                        }
-                    }
-                }
-                if (!state.deferredAttributes.isEmpty()) {
-                    for (var entry : state.deferredAttributes.entrySet()) {
-                        try {
-                            v.setAttributeBase(entry.getKey(), entry.getValue());
-                        } catch (RuntimeException ex) {
-                            Native.log(
-                                    SoulCore.log_level.WARN,
-                                    "Unspawned attribute " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
-                        }
-                    }
-                }
-                if (!state.deferredEquipment.isEmpty() && e instanceof org.bukkit.entity.LivingEntity living) {
-                    var eq = living.getEquipment();
-                    if (eq != null) {
-                        for (var entry : state.deferredEquipment.entrySet()) {
-                            try {
-                                eq.setItem(entry.getKey(), entry.getValue());
-                            } catch (RuntimeException ex) {
-                                Native.log(
-                                        SoulCore.log_level.WARN,
-                                        "Unspawned equipment " + entry.getKey() + " failed for " + e.getType() + ": " + ex);
-                            }
-                        }
-                    }
-                }
+                v.spawned(target, data);
+                state.afterSpawn.forEach((p, value) -> v.setProp(p, value, "Entity property " + p));
+                v.addUnsavedModifiers();
                 return e;
             } finally {
-                if (!state.deferredSpawn && state.prepared != 0) state.discard();
+                if (state.prepared != 0) state.discard();
                 state.busy = false;
             }
         }
@@ -400,7 +429,8 @@ interface VWorldGaps extends World {
 
     /**
      * {@code BlockState.getFluidState}: a liquid by its level (0 a source, 1 to 7 flowing with
-     * 8 - level, 8 and up falling with 8), waterlogged blocks and bubble columns a water source.
+     * 8 - level, 8 and up falling with 8; one fluid type for both since 26.4), waterlogged blocks
+     * and bubble columns a water source.
      */
     static io.papermc.paper.block.fluid.FluidData fluid(BlockData data) {
         String id = data.getMaterial().getKey().toString();
@@ -410,7 +440,7 @@ interface VWorldGaps extends World {
             if (level == 0) {
                 return new Fluids(water ? Fluid.WATER : Fluid.LAVA, 8, false);
             }
-            Fluid flowing = water ? Fluid.FLOWING_WATER : Fluid.FLOWING_LAVA;
+            Fluid flowing = water ? Fluid.WATER : Fluid.LAVA;
             return level >= 8 ? new Flowing(flowing, 8, true) : new Flowing(flowing, 8 - level, false);
         }
         if (data instanceof Waterlogged w && w.isWaterlogged() || id.equals("minecraft:bubble_column")) {
@@ -471,11 +501,11 @@ interface VWorldGaps extends World {
 
         @Override
         public boolean isSource() {
-            return fluid == Fluid.WATER || fluid == Fluid.LAVA;
+            return fluid != Fluid.EMPTY && !(this instanceof Flowing);
         }
 
         private boolean water() {
-            return fluid == Fluid.WATER || fluid == Fluid.FLOWING_WATER;
+            return fluid == Fluid.WATER;
         }
 
         private boolean same(Fluids other) {
@@ -567,19 +597,19 @@ interface VWorldGaps extends World {
 
     // ----- Biomes and chunk viewers
 
-    /** The stored biome at a block ({@code getNoiseBiome} of its quarter cell). */
+    /** The stored biome of a block. */
     @Override
     default org.bukkit.block.Biome getBiome(int x, int y, int z) {
         return self().getBlockAt(x, y, z).getBiome();
     }
 
-    /** {@code Level.getBiome}: as blocks see it, with Vanilla's seeded jitter between cells. */
+    /** {@code Level.getBiome}: the stored biome of the block. */
     @Override
     default org.bukkit.block.Biome getComputedBiome(int x, int y, int z) {
         return self().getBlockAt(x, y, z).getComputedBiome();
     }
 
-    /** The biome of the quarter cell holding the block. */
+    /** The biome of the block. */
     @Override
     default void setBiome(int x, int y, int z, org.bukkit.block.Biome biome) {
         VEntityKinds.notNull(biome, "Biome");
@@ -654,21 +684,18 @@ interface VWorldGaps extends World {
     private static int category(org.bukkit.entity.SpawnCategory c) {
         VEntityKinds.notNull(c, "SpawnCategory");
         return switch (c) {
-            case MONSTER -> SoulWorlds.spawn_category.MONSTER;
-            case ANIMAL -> SoulWorlds.spawn_category.CREATURE;
-            case AMBIENT -> SoulWorlds.spawn_category.AMBIENT;
-            case AXOLOTL -> SoulWorlds.spawn_category.AXOLOTLS;
-            case WATER_UNDERGROUND_CREATURE -> SoulWorlds.spawn_category.UNDERGROUND_WATER_CREATURE;
-            case WATER_ANIMAL -> SoulWorlds.spawn_category.WATER_CREATURE;
-            case WATER_AMBIENT -> SoulWorlds.spawn_category.WATER_AMBIENT;
+            case MONSTER -> SoulWorlds.SPAWN_CATEGORY_MONSTER;
+            case ANIMAL -> SoulWorlds.SPAWN_CATEGORY_CREATURE;
+            case AMBIENT -> SoulWorlds.SPAWN_CATEGORY_AMBIENT;
+            case AXOLOTL -> SoulWorlds.SPAWN_CATEGORY_AXOLOTLS;
+            case WATER_UNDERGROUND_CREATURE -> SoulWorlds.SPAWN_CATEGORY_UNDERGROUND_WATER_CREATURE;
+            case WATER_ANIMAL -> SoulWorlds.SPAWN_CATEGORY_WATER_CREATURE;
+            case WATER_AMBIENT -> SoulWorlds.SPAWN_CATEGORY_WATER_AMBIENT;
             case MISC -> throw new IllegalArgumentException("SpawnCategory." + c + " are not supported");
         };
     }
 
     private int worldInt(java.util.function.Function<MemorySegment, Integer> call, String what) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(self().id, () -> worldInt(call, what));
-        }
         MemorySegment out = Native.scratch().alloc(4);
         Ctx.check(call.apply(out), what);
         return out.get(JAVA_INT, 0);
@@ -710,8 +737,8 @@ interface VWorldGaps extends World {
 
     @Override
     default void setSpawnFlags(boolean allowMonsters, boolean allowAnimals) {
-        int flags = (allowMonsters ? SoulWorlds.spawn_flag.MONSTERS : 0)
-                | (allowAnimals ? SoulWorlds.spawn_flag.ANIMALS : 0);
+        int flags = (allowMonsters ? SoulWorlds.SPAWN_FLAG_MONSTERS : 0)
+                | (allowAnimals ? SoulWorlds.SPAWN_FLAG_ANIMALS : 0);
         Ctx.check(SoulWorlds.set_spawn_flags(Ctx.current(), Api.world(self().id), flags), "World.setSpawnFlags");
     }
 
@@ -746,6 +773,8 @@ interface VWorldGaps extends World {
 
     /** {@code /locate structure} of an id or {@code #tag}; null when there is none in reach. */
     private StructureResult locate(Location origin, String structure, int radius, boolean findUnexplored) {
+        // Paper's search fires its synchronous StructuresLocateEvent first.
+        PaperRefusals.syncEvent("StructuresLocateEvent");
         var s = Native.scratch();
         MemorySegment from = s.alloc(SoulCore.BlockPos.SIZE);
         from.set(JAVA_INT, SoulCore.BlockPos.x, origin.getBlockX());
@@ -755,7 +784,7 @@ interface VWorldGaps extends World {
         out.set(JAVA_INT, SoulWorlds.StructureHit.size, (int) SoulWorlds.StructureHit.SIZE);
         int status = SoulWorlds.locate_structure(
                 Ctx.current(), Api.world(self().id), from, s.str(structure), radius, findUnexplored ? 1 : 0, out);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "World.locateNearestStructure");
@@ -811,7 +840,7 @@ interface VWorldGaps extends World {
         MemorySegment out = s.alloc(SoulWorlds.BiomeHit.SIZE);
         out.set(JAVA_INT, SoulWorlds.BiomeHit.size, (int) SoulWorlds.BiomeHit.SIZE);
         int status = SoulWorlds.locate_biome(Ctx.current(), Api.world(self().id), search, out);
-        if (status == SoulCore.status.NOT_FOUND) {
+        if (status == SoulCore.STATUS_NOT_FOUND) {
             return null;
         }
         Ctx.check(status, "World.locateNearestBiome");
@@ -904,9 +933,6 @@ interface VWorldGaps extends World {
     /** The structures whose starts reach into a loaded chunk, each with the box around its pieces. */
     @Override
     default Collection<org.bukkit.generator.structure.GeneratedStructure> getStructures(int x, int z) {
-        if (Ctx.asyncTask()) {
-            return Layer.server.scheduler.onWorldAndWait(self().id, () -> getStructures(x, z));
-        }
         NativeAccess.requireChunk(this, x, z);
         List<org.bukkit.generator.structure.GeneratedStructure> out = new ArrayList<>();
         int status =
@@ -976,22 +1002,15 @@ interface VWorldGaps extends World {
 
     /** The loaded (full) chunks, as {@code chunks.loaded} packs them. */
     default long[] loadedChunkKeys() {
-        if (Layer.server != null && Layer.server.stopping) {
-            return new long[0];
-        }
-        List<Long> keys = new ArrayList<>();
-        int status = Native.forEach(
-                sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink),
-                item -> keys.add(item.reinterpret(8).get(JAVA_LONG, 0)));
-        if (status == SoulCore.status.WRONG_OWNER && !Ctx.mine()) {
-            return new long[0];
-        }
-        Ctx.check(status, "World.getLoadedChunks");
-        long[] out = new long[keys.size()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = keys.get(i);
-        }
-        return out;
+        long[][] keys = {new long[256]};
+        int[] n = {0};
+        Ctx.check(
+                Native.forEach(sink -> SoulChunks.loaded(Ctx.current(), Api.world(self().id), sink), item -> {
+                    if (n[0] == keys[0].length) keys[0] = java.util.Arrays.copyOf(keys[0], n[0] * 2);
+                    keys[0][n[0]++] = item.get(JAVA_LONG, 0);
+                }),
+                "World.getLoadedChunks");
+        return java.util.Arrays.copyOf(keys[0], n[0]);
     }
 
     @Override

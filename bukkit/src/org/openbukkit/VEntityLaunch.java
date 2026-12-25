@@ -49,7 +49,7 @@ public interface VEntityLaunch extends LivingEntity {
     @SuppressWarnings("unchecked")
     default <T extends Projectile> T launchProjectile(
             Class<? extends T> projectile, Vector velocity, Consumer<? super T> function) {
-        VEntityKinds.notNull(projectile, "Projectile class");
+        java.util.Objects.requireNonNull(projectile, "projectile"); // as Paper: a NullPointerException
         Location eye = getEyeLocation();
         float yaw = eye.getYaw();
         float pitch = eye.getPitch();

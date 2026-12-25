@@ -1,0 +1,6 @@
+# The native side of scripts/plugin-apis-test.sh.
+id = "apis-native"
+name = "Apis Native"
+version = "1.0.0"
+api = "1.0"
+library = "apis_native"

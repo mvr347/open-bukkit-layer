@@ -3,85 +3,76 @@
 package org.openbukkit.abi;
 
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.WaitGuard;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.data 1.8: its constants, records and functions. */
+/** Interface soulshale.data 1.10: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulData {
     private SoulData() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 8;
+    public static final int VERSION_MINOR = 10;
 
-    /** Constants block_type_flag. */
-    public static final class block_type_flag {
-        private block_type_flag() {}
-        public static final int AIR = 1;
-        public static final int SOLID = 2;
-        public static final int OCCLUDING = 4;
-        public static final int FLAMMABLE = 8;
-        public static final int BURNABLE = 16;
-        public static final int GRAVITY = 32;
-        public static final int BLOCK_ENTITY = 64;
-        public static final int REPLACEABLE = 128;
-        public static final int LIQUID = 256;
-        public static final int ITEM = 512;
-        public static final int COLLISION = 1024;
-        public static final int INTERACTABLE = 2048;
-    }
+    // Constants block_type_flag.
+    public static final int BLOCK_TYPE_FLAG_AIR = 1;
+    public static final int BLOCK_TYPE_FLAG_SOLID = 2;
+    public static final int BLOCK_TYPE_FLAG_OCCLUDING = 4;
+    public static final int BLOCK_TYPE_FLAG_FLAMMABLE = 8;
+    public static final int BLOCK_TYPE_FLAG_BURNABLE = 16;
+    public static final int BLOCK_TYPE_FLAG_GRAVITY = 32;
+    public static final int BLOCK_TYPE_FLAG_BLOCK_ENTITY = 64;
+    public static final int BLOCK_TYPE_FLAG_REPLACEABLE = 128;
+    public static final int BLOCK_TYPE_FLAG_LIQUID = 256;
+    public static final int BLOCK_TYPE_FLAG_ITEM = 512;
+    public static final int BLOCK_TYPE_FLAG_COLLISION = 1024;
+    public static final int BLOCK_TYPE_FLAG_INTERACTABLE = 2048;
 
-    /** Constants item_type_flag. */
-    public static final class item_type_flag {
-        private item_type_flag() {}
-        public static final int EDIBLE = 1;
-        public static final int RECORD = 2;
-        public static final int COMPOSTABLE = 4;
-    }
+    // Constants item_type_flag.
+    public static final int ITEM_TYPE_FLAG_EDIBLE = 1;
+    public static final int ITEM_TYPE_FLAG_RECORD = 2;
+    public static final int ITEM_TYPE_FLAG_COMPOSTABLE = 4;
 
-    /** Constants block_state_flag. */
-    public static final class block_state_flag {
-        private block_state_flag() {}
-        public static final int RANDOM_TICKS = 1;
-        public static final int REQUIRES_TOOL = 2;
-        public static final int OCCLUDING = 4;
-        public static final int SIGNAL_SOURCE = 8;
-        public static final int ANALOG_OUTPUT = 16;
-        public static final int REDSTONE_CONDUCTOR = 32;
-    }
+    // Constants block_state_flag.
+    public static final int BLOCK_STATE_FLAG_RANDOM_TICKS = 1;
+    public static final int BLOCK_STATE_FLAG_REQUIRES_TOOL = 2;
+    public static final int BLOCK_STATE_FLAG_OCCLUDING = 4;
+    public static final int BLOCK_STATE_FLAG_SIGNAL_SOURCE = 8;
+    public static final int BLOCK_STATE_FLAG_ANALOG_OUTPUT = 16;
+    public static final int BLOCK_STATE_FLAG_REDSTONE_CONDUCTOR = 32;
 
-    /** Constants push_reaction. */
-    public static final class push_reaction {
-        private push_reaction() {}
-        public static final int NORMAL = 0;
-        public static final int DESTROY = 1;
-        public static final int BLOCK = 2;
-        public static final int PUSH_ONLY = 3;
-    }
+    // Constants push_reaction.
+    public static final int PUSH_REACTION_NORMAL = 0;
+    public static final int PUSH_REACTION_DESTROY = 1;
+    public static final int PUSH_REACTION_BLOCK = 2;
+    public static final int PUSH_REACTION_PUSH_ONLY = 3;
 
-    /** Constants mob_category. */
-    public static final class mob_category {
-        private mob_category() {}
-        public static final int MONSTER = 0;
-        public static final int CREATURE = 1;
-        public static final int AMBIENT = 2;
-        public static final int AXOLOTLS = 3;
-        public static final int UNDERGROUND_WATER_CREATURE = 4;
-        public static final int WATER_CREATURE = 5;
-        public static final int WATER_AMBIENT = 6;
-        public static final int MISC = 7;
-    }
+    // Constants mob_category.
+    public static final int MOB_CATEGORY_MONSTER = 0;
+    public static final int MOB_CATEGORY_CREATURE = 1;
+    public static final int MOB_CATEGORY_AMBIENT = 2;
+    public static final int MOB_CATEGORY_AXOLOTLS = 3;
+    public static final int MOB_CATEGORY_UNDERGROUND_WATER_CREATURE = 4;
+    public static final int MOB_CATEGORY_WATER_CREATURE = 5;
+    public static final int MOB_CATEGORY_WATER_AMBIENT = 6;
+    public static final int MOB_CATEGORY_MISC = 7;
 
-    /** Constants entity_type_flag. */
-    public static final class entity_type_flag {
-        private entity_type_flag() {}
-        public static final int FIRE_IMMUNE = 1;
-        public static final int SUMMONABLE = 2;
-        public static final int FIXED_SIZE = 4;
-        public static final int SPAWNS_FAR = 8;
-    }
+    // Constants upgrade_kind.
+    public static final int UPGRADE_KIND_ENTITY = 0;
+    public static final int UPGRADE_KIND_BLOCK_ENTITY = 1;
+    public static final int UPGRADE_KIND_ITEM = 2;
+
+    // Constants upgrade_limits.
+    public static final int UPGRADE_LIMITS_MAX_NBT = 2097152;
+
+    // Constants entity_type_flag.
+    public static final int ENTITY_TYPE_FLAG_FIRE_IMMUNE = 1;
+    public static final int ENTITY_TYPE_FLAG_SUMMONABLE = 2;
+    public static final int ENTITY_TYPE_FLAG_FIXED_SIZE = 4;
+    public static final int ENTITY_TYPE_FLAG_SPAWNS_FAR = 8;
 
     /** Record RegistryModifierSpec: layout, size and field offsets. */
     public static final class RegistryModifierSpec {
@@ -249,7 +240,7 @@ public final class SoulData {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.data";
     public static final int MAJOR = 1;
-    public static final int MINOR = 8;
+    public static final int MINOR = 10;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -619,6 +610,51 @@ public final class SoulData {
         Native.bump();
         try {
             return (int) H_game.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_upgrade_nbt {
+        static final MethodHandle H = Native.link(T.TABLE, "data.upgrade_nbt", 200, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, SoulCore.Bytes.LAYOUT, ADDRESS), false);
+    }
+    /** data.upgrade_nbt [global] -> Bytes (normal). */
+    public static int upgrade_nbt(int plugin, int kind, int data_version, MemorySegment nbt, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_upgrade_nbt.H.invokeExact(plugin, kind, data_version, nbt, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_upgrade_biome {
+        static final MethodHandle H = Native.link(T.TABLE, "data.upgrade_biome", 208, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** data.upgrade_biome [global] -> Str (normal). */
+    public static int upgrade_biome(int plugin, int data_version, MemorySegment biome, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_upgrade_biome.H.invokeExact(plugin, data_version, biome, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_defer_data_pack {
+        static final MethodHandle H = Native.link(T.TABLE, "data.defer_data_pack", 216, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT), false);
+    }
+    /** data.defer_data_pack [host] (normal). */
+    public static int defer_data_pack(int plugin, MemorySegment name) {
+        Native.bump();
+        try {
+            return (int) H_defer_data_pack.H.invokeExact(plugin, name);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
