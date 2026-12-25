@@ -63,6 +63,7 @@ final class CompatCheck {
         String msg = t.getMessage();
         info.lastError = t.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : ": " + msg);
         info.lastFrame = topFrame(t);
+        PerfMonitor.recordError(plugin, context, t);
     }
 
     static void recordCircular(String plugin) {

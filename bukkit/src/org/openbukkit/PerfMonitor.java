@@ -62,6 +62,19 @@ final class PerfMonitor {
     private static final Map<String, Throttle> THROTTLES = new ConcurrentHashMap<>();
     private static final Map<String, PluginStats> SESSION_PLUGINS = new ConcurrentHashMap<>();
     private static final Map<String, AtomicInteger> WRONG_OWNER_DEFERS = new ConcurrentHashMap<>();
+    private static final Map<String, ErrorSummary> SESSION_ERRORS = new ConcurrentHashMap<>();
+    private static final AtomicInteger LAG_SPIKES = new AtomicInteger();
+    private static final AtomicInteger GC_PAUSES = new AtomicInteger();
+    private static final AtomicInteger MEM_HIGH_EVENTS = new AtomicInteger();
+    private static final AtomicInteger LEAK_SUSPECTS = new AtomicInteger();
+    private static final AtomicInteger RESOURCE_GROWTH_EVENTS = new AtomicInteger();
+    private static volatile double minTps = 20.0;
+    private static volatile double maxMspt;
+    private static volatile String worstLagAt = "";
+    private static volatile long maxGcPauseMs;
+    private static volatile String lastLeakDetail = "";
+    private static volatile String lastResourceDetail = "";
+    private static volatile long startedAtMs;
     static volatile boolean ffiCounters;
     private static volatile long ffiStartAtMs;
     private static final LongAdder FFI_SLOT = new LongAdder();
@@ -75,6 +88,14 @@ final class PerfMonitor {
     private static Thread worker;
     private static Path logPath;
     private static Path rotatedPath;
+    private static Path reportPath;
+
+    private static final class ErrorSummary {
+        final AtomicInteger count = new AtomicInteger();
+        volatile String lastWhere = "";
+        volatile String lastMessage = "";
+        volatile String lastAt = "";
+    }
 
     private static final class Throttle {
         long windowStart = System.currentTimeMillis();
@@ -120,9 +141,24 @@ final class PerfMonitor {
         Path logsDir = resolveLogsDir();
         logPath = logsDir.resolve("openbukkit-perf.log");
         rotatedPath = logsDir.resolve("openbukkit-perf.1.log");
+        reportPath = logsDir.resolve("openbukkit-report.md");
         QUEUE.clear();
         THROTTLES.clear();
         SESSION_PLUGINS.clear();
+        SESSION_ERRORS.clear();
+        WRONG_OWNER_DEFERS.clear();
+        LAG_SPIKES.set(0);
+        GC_PAUSES.set(0);
+        MEM_HIGH_EVENTS.set(0);
+        LEAK_SUSPECTS.set(0);
+        RESOURCE_GROWTH_EVENTS.set(0);
+        minTps = 20.0;
+        maxMspt = 0.0;
+        worstLagAt = "";
+        maxGcPauseMs = 0L;
+        lastLeakDetail = "";
+        lastResourceDetail = "";
+        startedAtMs = System.currentTimeMillis();
         FFI_SLOT.reset();
         FFI_PROP.reset();
         FFI_PDC_LOAD.reset();
@@ -157,6 +193,7 @@ final class PerfMonitor {
         enqueue("STOP", formatSnapshot(finalSnap));
         enqueue("SUMMARY", String.join(" | ", topOffenders(5)));
         flushQueue();
+        writeReport(finalSnap, true);
     }
 
     static void recordTask(String plugin, String taskName, long tookMs, boolean sync) {
@@ -263,6 +300,223 @@ final class PerfMonitor {
     private static String formatFfiLine(String name, long count, double sec) {
         double perSec = count / sec;
         return String.format("  %-24s total=%d  %.1f/s  %.2f/tick", name, count, perSec, perSec / 20.0);
+    }
+
+    /** Records a plugin/task error for inclusion in the single rolling summary report. */
+    static void recordError(String plugin, String context, Throwable t) {
+        if (!running || plugin == null || t == null) return;
+        ErrorSummary s = SESSION_ERRORS.computeIfAbsent(plugin, k -> new ErrorSummary());
+        s.count.incrementAndGet();
+        s.lastWhere = context == null ? "" : context;
+        String msg = t.getMessage();
+        s.lastMessage = t.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : ": " + msg);
+        s.lastAt = LocalDateTime.now().format(TS);
+    }
+
+    /** Writes the single rolling report ({@code logs/openbukkit-report.md}) and returns a concise summary for chat/console. */
+    static List<String> reportNow() {
+        Snapshot snap = sample(0L, 0L);
+        Path target = writeReport(snap, false);
+        List<String> out = new ArrayList<>();
+        out.add("report: " + (target != null ? target : resolveLogsDir().resolve("openbukkit-report.md")));
+        out.add(String.format("status: %s | tps=%.2f mspt=%.2f maxMspt=%.2f lagSpikes=%d errors=%d",
+                hasIssues() ? "ISSUES" : "OK",
+                snap.tps,
+                snap.mspt,
+                maxMspt,
+                LAG_SPIKES.get(),
+                totalErrors()));
+        List<String> problems = issueBullets();
+        if (problems.isEmpty()) {
+            out.add("просадок, утечек и ошибок не обнаружено");
+        } else {
+            for (int i = 0; i < Math.min(6, problems.size()); i++) {
+                out.add("  - " + problems.get(i));
+            }
+        }
+        return out;
+    }
+
+    private static int totalErrors() {
+        int sum = 0;
+        for (ErrorSummary e : SESSION_ERRORS.values()) sum += e.count.get();
+        return sum;
+    }
+
+    private static boolean hasIssues() {
+        if (LAG_SPIKES.get() > 0 || GC_PAUSES.get() > 0 || MEM_HIGH_EVENTS.get() > 0
+                || LEAK_SUSPECTS.get() > 0 || RESOURCE_GROWTH_EVENTS.get() > 0 || totalErrors() > 0) {
+            return true;
+        }
+        for (PluginStats ps : SESSION_PLUGINS.values()) {
+            if (ps.maxExclusiveMs >= SLOW_SYNC_TASK_MS || ps.slowEvents.get() > 0 || ps.slowTasks.get() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> issueBullets() {
+        List<String> items = new ArrayList<>();
+        if (LAG_SPIKES.get() > 0) {
+            items.add(String.format("Просадки тика: %d раз (мин TPS=%.2f, макс MSPT=%.2f, пик в %s)",
+                    LAG_SPIKES.get(), minTps, maxMspt, worstLagAt));
+        }
+        if (GC_PAUSES.get() > 0) {
+            items.add(String.format("Паузы GC >= %dms: %d раз (макс=%dms)",
+                    GC_PAUSE_WARN_MS, GC_PAUSES.get(), maxGcPauseMs));
+        }
+        if (MEM_HIGH_EVENTS.get() > 0) {
+            items.add("Высокое использование памяти (heap/direct): " + MEM_HIGH_EVENTS.get() + " раз");
+        }
+        if (LEAK_SUSPECTS.get() > 0) {
+            items.add("Подозрение на утечку памяти: " + LEAK_SUSPECTS.get() + " раз (" + lastLeakDetail + ")");
+        }
+        if (RESOURCE_GROWTH_EVENTS.get() > 0) {
+            items.add("Рост задач/потоков: " + RESOURCE_GROWTH_EVENTS.get() + " раз (" + lastResourceDetail + ")");
+        }
+        int errs = totalErrors();
+        if (errs > 0) {
+            items.add("Ошибки плагинов: " + errs + " шт. (см. раздел «Ошибки» ниже)");
+        }
+        for (var e : topExclusive(3)) {
+            PluginStats ps = e.getValue();
+            if (ps.maxExclusiveMs >= SLOW_SYNC_TASK_MS) {
+                items.add(String.format("Тяжёлая EXCLUSIVE-задача: %s max=%dms (%s)",
+                        e.getKey(), ps.maxExclusiveMs, ps.worstExclusiveSource));
+            }
+        }
+        return items;
+    }
+
+    private static List<Map.Entry<String, PluginStats>> topExclusive(int limit) {
+        List<Map.Entry<String, PluginStats>> list = new ArrayList<>(SESSION_PLUGINS.entrySet());
+        list.removeIf(e -> e.getValue().exclusiveCount.get() == 0);
+        list.sort(Comparator.<Map.Entry<String, PluginStats>>comparingLong(e -> e.getValue().totalExclusiveNs.get())
+                .reversed());
+        return list.size() > limit ? list.subList(0, limit) : list;
+    }
+
+    private static Path writeReport(Snapshot snap, boolean stopping) {
+        Path path = reportPath != null ? reportPath : resolveLogsDir().resolve("openbukkit-report.md");
+        String now = LocalDateTime.now().format(TS);
+        long uptimeMin = Math.max(0L, (System.currentTimeMillis() - startedAtMs) / 60_000L);
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append("# Отчёт производительности и ошибок (Open Bukkit Layer)\n\n");
+        sb.append("- **Обновлено:** ").append(now).append(stopping ? " (остановка сервера)" : "").append('\n');
+        sb.append("- **Аптайм сессии:** ").append(uptimeMin).append(" мин\n");
+        sb.append("- **Текущее состояние:** `").append(formatSnapshot(snap)).append("`\n");
+        sb.append(String.format("- **Пики за сессию:** мин TPS `%.2f`, макс MSPT `%.2f`%s\n\n",
+                minTps, maxMspt, worstLagAt.isEmpty() ? "" : " (в " + worstLagAt + ")"));
+
+        List<String> problems = issueBullets();
+        if (problems.isEmpty()) {
+            sb.append("## Статус: OK\n\nПросадок MSPT, пауз GC, утечек памяти и ошибок плагинов не обнаружено.\n\n");
+        } else {
+            sb.append("## Статус: найдены проблемы\n\n");
+            for (String p : problems) sb.append("- ").append(p).append('\n');
+            sb.append('\n');
+        }
+
+        sb.append("## Топ EXCLUSIVE-задач (останавливают все миры)\n\n");
+        List<Map.Entry<String, PluginStats>> excl = topExclusive(8);
+        if (excl.isEmpty()) {
+            sb.append("Данных пока нет.\n\n");
+        } else {
+            sb.append("| Плагин | Суммарно | Вызовов | Среднее | Макс | Худший класс |\n");
+            sb.append("|---|---:|---:|---:|---:|---|\n");
+            for (var e : excl) {
+                PluginStats ps = e.getValue();
+                int count = ps.exclusiveCount.get();
+                double totalMs = ps.totalExclusiveNs.get() / 1_000_000.0;
+                double avgMs = count == 0 ? 0.0 : totalMs / count;
+                sb.append(String.format("| `%s` | %.1f ms | %d | %.2f ms | %d ms | `%s` |\n",
+                        e.getKey(), totalMs, count, avgMs, ps.maxExclusiveMs, ps.worstExclusiveSource));
+            }
+            sb.append('\n');
+        }
+
+        sb.append("## Медленные задачи и события (sync ≥50ms, async ≥500ms, event ≥30ms)\n\n");
+        List<Map.Entry<String, PluginStats>> slow = new ArrayList<>(SESSION_PLUGINS.entrySet());
+        slow.removeIf(e -> e.getValue().slowTasks.get() == 0 && e.getValue().slowEvents.get() == 0);
+        slow.sort(Comparator.<Map.Entry<String, PluginStats>>comparingLong(e -> e.getValue().totalSlowMs.get())
+                .reversed());
+        if (slow.isEmpty()) {
+            sb.append("Медленных задач и событий не зафиксировано.\n\n");
+        } else {
+            sb.append("| Плагин | Медл. задач | Медл. событий | Суммарно | Макс | Худшее место |\n");
+            sb.append("|---|---:|---:|---:|---:|---|\n");
+            for (int i = 0; i < Math.min(8, slow.size()); i++) {
+                var e = slow.get(i);
+                PluginStats ps = e.getValue();
+                sb.append(String.format("| `%s` | %d | %d | %d ms | %d ms | `%s` |\n",
+                        e.getKey(), ps.slowTasks.get(), ps.slowEvents.get(),
+                        ps.totalSlowMs.get(), ps.maxMs, ps.worstSource));
+            }
+            sb.append('\n');
+        }
+
+        sb.append("## Ошибки плагинов\n\n");
+        if (SESSION_ERRORS.isEmpty()) {
+            sb.append("Ошибок не было.\n\n");
+        } else {
+            List<Map.Entry<String, ErrorSummary>> errs = new ArrayList<>(SESSION_ERRORS.entrySet());
+            errs.sort(Comparator.<Map.Entry<String, ErrorSummary>>comparingInt(e -> e.getValue().count.get())
+                    .reversed());
+            sb.append("| Плагин | Кол-во | Последнее время | Где | Последняя ошибка |\n");
+            sb.append("|---|---:|---|---|---|\n");
+            for (var e : errs) {
+                ErrorSummary es = e.getValue();
+                String cleanMsg = es.lastMessage.replace('|', '/').replace('\n', ' ').replace('\r', ' ');
+                if (cleanMsg.length() > 140) cleanMsg = cleanMsg.substring(0, 140) + "...";
+                sb.append(String.format("| `%s` | %d | %s | `%s` | `%s` |\n",
+                        e.getKey(), es.count.get(), es.lastAt, es.lastWhere, cleanMsg));
+            }
+            sb.append('\n');
+        }
+
+        sb.append("## WRONG_OWNER переносы\n\n");
+        if (WRONG_OWNER_DEFERS.isEmpty()) {
+            sb.append("Нет.\n\n");
+        } else {
+            sb.append('`').append(wrongOwnerSummary()).append("`\n\n");
+        }
+
+        sb.append("## Что проверить\n\n");
+        if (problems.isEmpty()) {
+            sb.append("- Ничего делать не нужно — сервер работает штатно.\n");
+        } else {
+            if (!excl.isEmpty() && excl.get(0).getValue().maxExclusiveMs >= SLOW_SYNC_TASK_MS) {
+                var top = excl.get(0);
+                sb.append("- Вынести тяжёлую работу (БД, I/O, обход чанков) из `")
+                        .append(top.getKey()).append("` (`").append(top.getValue().worstExclusiveSource)
+                        .append("`) в async или разбить по тикам.\n");
+            }
+            if (LEAK_SUSPECTS.get() > 0) {
+                sb.append("- Снять JFR (`jcmd <PID> JFR.start duration=300s filename=profile.jfr settings=profile`) и проверить рост OldGen.\n");
+            }
+            if (GC_PAUSES.get() > 0) {
+                sb.append("- Проверить `[jvm]` в `plugins/openbukkit/config.toml` (`gc = \"g1\"`, запас `max-heap`).\n");
+            }
+            if (totalErrors() > 0) {
+                sb.append("- Разобрать ошибки из таблицы выше (самые частые — сверху).\n");
+            }
+        }
+        sb.append("\n_Этот файл перезаписывается автоматически раз в 5 мин, при остановке и по `/vjvm report`._\n");
+
+        try {
+            Files.createDirectories(path.getParent());
+            Path tmp = path.resolveSibling(path.getFileName().toString() + ".tmp");
+            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            try {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException ignored) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException ignored) {
+        }
+        return path;
     }
 
     /** Records a WRONG_OWNER fallback or deferral so hidden contention stays observable. */
@@ -372,7 +626,15 @@ final class PerfMonitor {
 
             Snapshot snap = sample(dGcCount, dGcTimeMs);
 
+            if (snap.mspt > maxMspt) {
+                maxMspt = snap.mspt;
+                worstLagAt = LocalDateTime.now().format(TS);
+            }
+            if (snap.tps < minTps) {
+                minTps = snap.tps;
+            }
             if (snap.tps < LAG_TPS_THRESHOLD || snap.mspt >= LAG_MSPT_THRESHOLD) {
+                LAG_SPIKES.incrementAndGet();
                 enqueue("LAG_SPIKE", formatSnapshot(snap));
             }
             if (ffiCounters && now - lastFfiLogAt >= FFI_LOG_INTERVAL_MS) {
@@ -397,17 +659,23 @@ final class PerfMonitor {
                 prevFfiMenu = s6;
             }
             if (dGcTimeMs >= GC_PAUSE_WARN_MS) {
+                GC_PAUSES.incrementAndGet();
+                if (dGcTimeMs > maxGcPauseMs) maxGcPauseMs = dGcTimeMs;
                 enqueue("GC_PAUSE", "gcCount+" + dGcCount + " gcTime+" + dGcTimeMs + "ms | " + formatSnapshot(snap));
             }
 
             if (snap.heapMax > 0 && ((double) snap.heapUsed / snap.heapMax) >= HEAP_WARN_RATIO) {
+                MEM_HIGH_EVENTS.incrementAndGet();
                 enqueue("MEM_HIGH", "heapUsage=" + String.format("%.1f%%", 100.0 * snap.heapUsed / snap.heapMax)
                         + " | " + formatSnapshot(snap));
             }
             if (snap.directBytes >= DIRECT_WARN_BYTES) {
+                MEM_HIGH_EVENTS.incrementAndGet();
                 enqueue("MEM_HIGH_DIRECT", "direct=" + mibStr(snap.directBytes) + " | " + formatSnapshot(snap));
             }
             if (snap.activeTasks >= TASKS_WARN_COUNT || snap.threads >= THREADS_WARN_COUNT) {
+                RESOURCE_GROWTH_EVENTS.incrementAndGet();
+                lastResourceDetail = "tasks=" + snap.activeTasks + " threads=" + snap.threads + " " + topActiveTasks(3);
                 enqueue("RESOURCE_GROWTH", "tasks=" + snap.activeTasks + " threads=" + snap.threads
                         + " topTasks=" + topActiveTasks(5));
             }
@@ -427,6 +695,9 @@ final class PerfMonitor {
                 boolean steadyStreak = monotonicOldGrowth >= LEAK_CONSECUTIVE_STREAK;
                 boolean bigDelta = baselinePostGcOld >= 0 && (snap.oldGenPostGcBytes - baselinePostGcOld) >= LEAK_GROWTH_BYTES;
                 if (steadyStreak || bigDelta) {
+                    LEAK_SUSPECTS.incrementAndGet();
+                    lastLeakDetail = "postGcOld=" + mibStr(snap.oldGenPostGcBytes)
+                            + " baseline=" + (baselinePostGcOld >= 0 ? mibStr(baselinePostGcOld) : "n/a");
                     enqueue("MEM_LEAK_SUSPECT",
                             "oldGenPostGc=" + mibStr(snap.oldGenPostGcBytes)
                                     + " baseline=" + (baselinePostGcOld >= 0 ? mibStr(baselinePostGcOld) : "n/a")
@@ -441,6 +712,7 @@ final class PerfMonitor {
             if (now - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
                 lastHeartbeatAt = now;
                 enqueue("SNAPSHOT", formatSnapshot(snap));
+                writeReport(snap, false);
             }
         }
     }

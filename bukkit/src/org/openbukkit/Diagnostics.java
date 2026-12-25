@@ -58,7 +58,8 @@ final class Diagnostics {
             case "perf" -> report(sender, PerfMonitor.diagnosticsSnapshot());
             case "lag" -> report(sender, PerfMonitor.lagReport());
             case "ffi" -> report(sender, PerfMonitor.ffiReport());
-            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf | lag | ffi");
+            case "report" -> report(sender, PerfMonitor.reportNow());
+            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf | lag | ffi | report");
         }
         return true;
     }
