@@ -150,6 +150,16 @@ public final class Layer implements JvmPlugin {
         return out.get(java.lang.foreign.ValueLayout.JAVA_LONG, 0);
     }
 
+    /** A boolean of {@code plugins/openbukkit/config.toml}; {@code fallback} when missing or not a boolean. */
+    private static boolean settingBool(String key, boolean fallback) {
+        var s = Native.scratch();
+        java.lang.foreign.MemorySegment out = s.alloc(1);
+        if (org.openbukkit.abi.SoulData.config_bool(Native.plugin, s.str(key), out) != SoulCore.STATUS_OK) {
+            return fallback;
+        }
+        return out.get(java.lang.foreign.ValueLayout.JAVA_BYTE, 0) != 0;
+    }
+
     /** A plugin jar and its description; a Paper plugin's {@code bootstrapper} and {@code loader} classes (null when none). */
     record Candidate(File file, PluginDescriptionFile description, boolean paper, String bootstrapper, String loader) {
         Candidate(File file, PluginDescriptionFile description, boolean paper) {
@@ -1232,6 +1242,10 @@ public final class Layer implements JvmPlugin {
                             : org.bukkit.event.server.ServerLoadEvent.LoadType.STARTUP));
             // Also lists the plugins that did not load (red in /plugins) when none enabled.
             server.pluginManager.reportHosted();
+            CompatCheck.registerCommand(server);
+            CompatCheck.scheduleStartupReport(server);
+            PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
+            PerfMonitor.start();
             // As Paper's bundled spark: the server starts ticking.
             SparkStats.enableAfterPlugins(server.pluginManager);
             if (reload) {
@@ -1327,6 +1341,7 @@ public final class Layer implements JvmPlugin {
         MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
         try {
+            PerfMonitor.stop();
             server.stopping = true;
             server.pluginManager.disablePlugins();
             SparkStats.disable();

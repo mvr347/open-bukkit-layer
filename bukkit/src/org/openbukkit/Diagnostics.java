@@ -55,7 +55,10 @@ final class Diagnostics {
             case "bench" -> server().scheduler.runTask(null, () -> report(sender, bench()));
             case "mem" -> report(sender, memory());
             case "gc" -> gc(sender, args.length > 1 ? Integer.parseInt(args[1]) : 30);
-            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds>");
+            case "perf" -> report(sender, PerfMonitor.diagnosticsSnapshot());
+            case "lag" -> report(sender, PerfMonitor.lagReport());
+            case "ffi" -> report(sender, PerfMonitor.ffiReport());
+            default -> sender.sendMessage("/vjvm bench | mem | gc <seconds> | perf | lag | ffi");
         }
         return true;
     }
