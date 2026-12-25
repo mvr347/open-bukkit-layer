@@ -365,21 +365,24 @@ final class CompatCheck {
                 if (scale != null) {
                     scale.setBaseValue(1.25);
                 }
-                e.setPose(org.bukkit.entity.Pose.STANDING, true);
+                e.setPose(org.bukkit.entity.Pose.SLEEPING, true);
                 if (e.getEquipment() != null) {
                     e.getEquipment().setItem(
                             org.bukkit.inventory.EquipmentSlot.HAND,
-                            new ItemStack(org.bukkit.Material.AIR));
+                            new ItemStack(org.bukkit.Material.STICK));
                 }
             });
             String pdc = m.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
             var scaleAfter = m.getAttribute(org.bukkit.attribute.Attribute.SCALE);
             double scaleVal = scaleAfter != null ? scaleAfter.getBaseValue() : -1.0;
             boolean vis = m.isVisibleByDefault();
+            org.bukkit.entity.Pose pose = m.getPose();
+            var held = m.getEquipment().getItem(org.bukkit.inventory.EquipmentSlot.HAND).getType();
             boolean pers = m.isPersistent();
             m.remove();
-            mannequinResult = (!pers ? "ok" : "FAIL")
-                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ")";
+            boolean kept = pose == org.bukkit.entity.Pose.SLEEPING && held == org.bukkit.Material.STICK;
+            mannequinResult = (!pers && kept ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ",pose=" + pose + ",hand=" + held + ")";
         } catch (Throwable t) {
             mannequinResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
         }
