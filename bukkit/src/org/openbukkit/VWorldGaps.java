@@ -215,7 +215,10 @@ interface VWorldGaps extends World {
                         || property == SoulEntities.PROP_SITTING
                         || property == SoulEntities.PROP_COLLIDABLE
                         || property == SoulEntities.PROP_TICKS_LIVED
-                        || property == SoulEntities.PROP_NO_DAMAGE_TICKS;
+                        || property == SoulEntities.PROP_NO_DAMAGE_TICKS
+                        // setPose reads the pose first, and a new entity has none yet
+                        || property == SoulEntities.PROP_POSE
+                        || property == SoulEntities.PROP_SNEAKING;
             }
 
             private static String key(int property) {
