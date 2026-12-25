@@ -5,8 +5,11 @@ import org.openbukkit.jvm.Native;
 import org.openbukkit.abi.SoulCore;
 import java.io.File;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -105,8 +108,8 @@ final class CompatCheck {
         }
 
         // Targeted deep probes for complex plugins
-        checkItemsAdder(server, out);
-        checkNativePackets(server, out);
+        checkLoveCoreContent(server, out);
+        checkVesuvio(server, out);
         checkDeluxeCombat(server, out);
         checkDeluxeMenus(server, out);
         checkProtocolLib(server, out);
@@ -119,86 +122,72 @@ final class CompatCheck {
         return out;
     }
 
-    private static void checkItemsAdder(VServer server, List<Entry> out) {
-        Plugin ia = server.pluginManager.getPlugin("ItemsAdder");
-        if (ia == null) {
+    private static void checkLoveCoreContent(VServer server, List<Entry> out) {
+        Plugin lc = server.pluginManager.getPlugin("LoveCore");
+        if (lc == null || !lc.isEnabled()) {
             return;
         }
-        boolean hasLibField = false;
-        try {
-            VPluginClassLoader.class.getDeclaredField("libraryLoader");
-            hasLibField = true;
-        } catch (NoSuchFieldException ignored) {
-        }
-        File pack = new File(ia.getDataFolder(), "output/generated.zip");
-        Plugin np = server.pluginManager.getPlugin("NativePackets");
-        boolean npOk = np != null && np.isEnabled();
-        boolean itemsLoaded = false;
-        int registryItems = -1;
-        String apiError = null;
-        if (ia.isEnabled()) {
-            try {
-                ClassLoader cl = ia.getClass().getClassLoader();
-                Class<?> iaApi = Class.forName("dev.lone.itemsadder.api.ItemsAdder", false, cl);
-                Class<?> csApi = Class.forName("dev.lone.itemsadder.api.CustomStack", false, cl);
-                itemsLoaded = (boolean) iaApi.getMethod("areItemsLoaded").invoke(null);
-                Set<?> ids = (Set<?>) csApi.getMethod("getNamespacedIdsInRegistry").invoke(null);
-                registryItems = ids == null ? 0 : ids.size();
-            } catch (Throwable t) {
-                Throwable cause = t.getCause() != null ? t.getCause() : t;
-                apiError = cause.getClass().getSimpleName();
+        Object content = null;
+        for (Class<?> svc : server.getServicesManager().getKnownServices()) {
+            if (svc.getName().equals("dev.lovelace.lovecore.api.content.ContentService")) {
+                content = server.getServicesManager().load(svc);
             }
         }
-        int errs = errorCount("ItemsAdder");
-        Status st = !ia.isEnabled() || errs > 0 || !hasLibField || !npOk
-                || apiError != null || (itemsLoaded && registryItems == 0) ? Status.FAIL
-                : (!itemsLoaded || !pack.isFile() ? Status.WARN : Status.OK);
-        String detail = "enabled=" + ia.isEnabled() + ", libraryLoader=" + hasLibField
-                + ", itemsLoaded=" + itemsLoaded + ", registryItems=" + registryItems
-                + ", packZip=" + pack.isFile() + ", NativePackets=" + npOk + ", errors=" + errs
-                + (apiError == null ? "" : ", apiError=" + apiError);
-        out.add(new Entry(st, "Probe:ItemsAdder", detail));
+        if (content == null) {
+            out.add(new Entry(Status.FAIL, "Probe:LoveCoreContent", "ContentService not registered"));
+            return;
+        }
+        try {
+            Object mode = call(content, "mode");
+            int items = ((Set<?>) call(content, "itemIds")).size();
+            // The pack is built off the main thread: at startup it may not be there yet.
+            File pack = new File(lc.getDataFolder(), "content/output/pack.zip");
+            String sha1 = pack.isFile() ? HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(pack.toPath()))) : "none";
+            Status st = items == 0 ? Status.FAIL : (pack.isFile() ? Status.OK : Status.WARN);
+            out.add(new Entry(st, "Probe:LoveCoreContent",
+                    "mode=" + mode + ", items=" + items + ", packSha1=" + sha1));
+        } catch (Throwable t) {
+            out.add(new Entry(Status.FAIL, "Probe:LoveCoreContent", rootCause(t)));
+        }
     }
 
-    private static void checkNativePackets(VServer server, List<Entry> out) {
-        Plugin np = server.pluginManager.getPlugin("NativePackets");
-        if (np == null) {
+    /** Whether Vesuvio's shaded PacketEvents started, and which server version and protocol it sees. */
+    private static void checkVesuvio(VServer server, List<Entry> out) {
+        Plugin v = server.pluginManager.getPlugin("Vesuvio");
+        if (v == null) {
             return;
         }
-        int errs = errorCount("NativePackets");
-        if (!np.isEnabled()) {
-            out.add(new Entry(Status.FAIL, "Probe:NativePackets", "disabled"));
+        int errs = errorCount("Vesuvio");
+        if (!v.isEnabled()) {
+            out.add(new Entry(Status.FAIL, "Probe:Vesuvio", "disabled"));
             return;
         }
-        Collection<? extends Player> players = server.getOnlinePlayers();
-        if (players.isEmpty()) {
-            out.add(new Entry(errs > 0 ? Status.FAIL : Status.OK, "Probe:NativePackets",
-                    "enabled, 0 players online (join to test channel injection), errors=" + errs));
-            return;
-        }
-        List<String> details = new ArrayList<>();
-        boolean anyFail = errs > 0;
         try {
-            Method connMethod = np.getClass().getMethod("connection", Object.class);
-            for (Player p : players) {
-                try {
-                    Object handle = connMethod.invoke(np, p);
-                    details.add(p.getName() + "=" + (handle != null ? "injected" : "null"));
-                    if (handle == null) {
-                        anyFail = true;
-                    }
-                } catch (Throwable t) {
-                    Throwable cause = t.getCause() != null ? t.getCause() : t;
-                    details.add(p.getName() + "=FAIL(" + cause.getClass().getSimpleName() + ": " + cause.getMessage() + ")");
-                    anyFail = true;
-                }
-            }
+            Class<?> packetEvents = Class.forName("net.lovelace.vesuvio.libs.packetevents.api.PacketEvents",
+                    false, v.getClass().getClassLoader());
+            Object api = packetEvents.getMethod("getAPI").invoke(null);
+            boolean initialized = (boolean) call(api, "isInitialized");
+            Object version = call(call(api, "getServerManager"), "getVersion");
+            Object protocol = call(version, "getProtocolVersion");
+            out.add(new Entry(initialized && errs == 0 ? Status.OK : Status.FAIL, "Probe:Vesuvio",
+                    "packetEvents=" + initialized + ", version=" + version + ", protocol=" + protocol
+                            + ", errors=" + errs));
         } catch (Throwable t) {
-            details.add("probeError=" + t.getMessage());
-            anyFail = true;
+            out.add(new Entry(Status.FAIL, "Probe:Vesuvio", rootCause(t)));
         }
-        out.add(new Entry(anyFail ? Status.FAIL : Status.OK, "Probe:NativePackets",
-                String.join(", ", details)));
+    }
+
+    /** Calls a public no-argument method through an interface or public class that declares it. */
+    private static Object call(Object target, String name) throws ReflectiveOperationException {
+        Method m = target.getClass().getMethod(name);
+        m.trySetAccessible();
+        return m.invoke(target);
+    }
+
+    private static String rootCause(Throwable t) {
+        Throwable cause = t.getCause() != null ? t.getCause() : t;
+        return cause.getClass().getSimpleName() + ": " + cause.getMessage();
     }
 
     private static void checkDeluxeCombat(VServer server, List<Entry> out) {
@@ -376,21 +365,24 @@ final class CompatCheck {
                 if (scale != null) {
                     scale.setBaseValue(1.25);
                 }
-                e.setPose(org.bukkit.entity.Pose.STANDING, true);
+                e.setPose(org.bukkit.entity.Pose.SLEEPING, true);
                 if (e.getEquipment() != null) {
                     e.getEquipment().setItem(
                             org.bukkit.inventory.EquipmentSlot.HAND,
-                            new ItemStack(org.bukkit.Material.AIR));
+                            new ItemStack(org.bukkit.Material.STICK));
                 }
             });
             String pdc = m.getPersistentDataContainer().get(testKey, org.bukkit.persistence.PersistentDataType.STRING);
             var scaleAfter = m.getAttribute(org.bukkit.attribute.Attribute.SCALE);
             double scaleVal = scaleAfter != null ? scaleAfter.getBaseValue() : -1.0;
             boolean vis = m.isVisibleByDefault();
+            org.bukkit.entity.Pose pose = m.getPose();
+            var held = m.getEquipment().getItem(org.bukkit.inventory.EquipmentSlot.HAND).getType();
             boolean pers = m.isPersistent();
             m.remove();
-            mannequinResult = (!pers ? "ok" : "FAIL")
-                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ")";
+            boolean kept = pose == org.bukkit.entity.Pose.SLEEPING && held == org.bukkit.Material.STICK;
+            mannequinResult = (!pers && kept ? "ok" : "FAIL")
+                    + "(pdc=" + pdc + ",scale=" + scaleVal + ",vis=" + vis + ",pers=" + pers + ",pose=" + pose + ",hand=" + held + ")";
         } catch (Throwable t) {
             mannequinResult = "FAIL(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
         }
