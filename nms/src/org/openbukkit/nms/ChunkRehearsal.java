@@ -297,6 +297,12 @@ final class ChunkRehearsal {
         }
 
         @Override
+        public void updateNeighbors(String dimension, int x, int y, int z, int source, int skip) {}
+
+        @Override
+        public void neighborChanged(String dimension, int x, int y, int z, int source, int state, boolean moved) {}
+
+        @Override
         public void tickLater(
                 String dimension, int x, int y, int z, boolean fluid, long delay, BooleanSupplier still) {}
     }

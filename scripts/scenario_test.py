@@ -345,8 +345,8 @@ class Side:
                 else:
                     shutil.copy2(src, layer)
             with open(os.path.join(self.work, "soulshale.toml"), "w") as fh:
-                # Paper's rules (the default of new servers), the local layer as it is.
-                fh.write('profile = "paper"\n\n[plugins.openbukkit]\nauto-update = false\n')
+                # Paper's rules (the default of new servers).
+                fh.write('profile = "paper"\n')
         shutil.copy2(self.args.probe, plugins)
         for j in jars:
             if j.endswith(".soul"):
@@ -373,12 +373,7 @@ class Side:
             cmd = [os.path.join(self.args.java_home, "bin", "java"), "-Xmx1G", "-jar", "paper.jar", "--nogui"]
         else:
             cmd = shlex.split(self.args.server)
-        self.server = pt.Server.__new__(pt.Server)
-        self.server.workdir, self.server.port = self.work, self.port
-        self.server.logpath = os.path.join(self.work, "server.log")
-        self.server.logfile = open(self.server.logpath, "w")
-        self.server.proc = subprocess.Popen(cmd, cwd=self.work, stdin=subprocess.PIPE, stdout=self.server.logfile,
-                                            stderr=subprocess.STDOUT, text=True)
+        self.server = pt.Server(cmd, self.work, self.port, pt.layer_env())
 
     def ready(self):
         if not self.server.wait_for(self.args.ready if self.kind != "paper" else pt.READY, self.args.start_timeout):

@@ -15,7 +15,8 @@ flowchart LR
 ```
 
 - **You write plugins:** [Set it up](#set-it-up), [Offer a function](#offer-a-function),
-  [Open or restricted?](#open-or-restricted), [Call a function](#call-a-function), [Events](#events)
+  [Open or restricted?](#open-or-restricted), [Call a function](#call-a-function), [Events](#events),
+  [Ask protection plugins](#ask-protection-plugins)
 - **You run a server:** [For server owners](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#for-server-owners)
 
 Your other Java plugins do not notice any of this: Bukkit's services, events and plugin list stay as they
@@ -161,6 +162,72 @@ apis.on("shop:sold", event -> count(event.data().text("item")));
 Only events that `shop` really published arrive, and never your own ones. A listener may cancel an event;
 the plugin that published it decides what that means. These are not Bukkit events: a Java plugin that
 should hear them needs this library too.
+
+Some plugins publish plain text or bytes instead of named fields. `event.bytes()` gives you what they
+published, as it is. `event.data()` is for fields and fails with `INVALID_ARGUMENT` when there are none.
+If you write a native plugin: publish fields if Java plugins should read your event easily.
+
+## Ask protection plugins
+
+Does your plugin change blocks by itself, like a tree cutter, an area mining tool or a spell? Then ask
+first whether the player may do it. One question reaches every protection plugin of the server, whether it
+is a Java plugin (WorldGuard), a native one or a WebAssembly one.
+
+```java
+Protection protection = PluginApis.of(this).protection();   // keep it in a field
+
+if (protection.available()) {
+    boolean allowed = protection.may(
+            player.getUniqueId(), Protection.Action.BREAK, block.getLocation(), block.getBlockData());
+}
+```
+
+| Question | Method |
+|---|---|
+| A block | `may(player, action, location, blockData)`, or without `blockData` if you do not know the block |
+| An entity | `may(player, action, location, entityType, entityUuid)`, for `DAMAGE` and `INTERACT` |
+| Many blocks | `mayArea(player, areaAction, corner, oppositeCorner)`, both corners belong to the box |
+
+- The actions are `PLACE`, `BREAK`, `INTERACT`, `DAMAGE` and `ENTER`, for a box `PLACE`, `BREAK` and `EDIT`
+  (replace: breaking and placing). The player may be `null`, for example for a machine.
+- **Name the block or the entity if you know it.** Some plugins have other rules for chests, doors or
+  animals. To place a block, name the new one.
+- The plugins are asked one after the other until one allows or refuses. When none of them decides, it is
+  allowed. A protection plugin that fails counts as a no; you cannot tell the two apart.
+- An answer reserves nothing: ask right before you change something.
+
+### Many blocks
+
+```java
+Protection.Area area = protection.mayArea(
+        player.getUniqueId(), Protection.AreaAction.BREAK, corner, oppositeCorner);
+
+if (area.allows(x, y, z)) {   // false outside the box
+    // ...
+}
+```
+
+`area.allowed()` says whether the whole box is allowed, `area.refusedCount()` how many blocks are not. A box
+has at most 131,072 blocks (`Protection.MAX_AREA`, a chunk 512 blocks high); a larger one fails with `LIMIT`,
+so ask for its parts. Some protection plugins are asked for each block, so ask for large boxes on another
+thread. A plugin may be stricter for a box than for a single block, or more lenient for players with a
+permission for such tools: do not ask `may` for the same blocks as well.
+
+### When there is no answer
+
+Then the question throws a `PluginCallException`. **It never says "allowed".** Take it as a no, or ask again:
+a question changes nothing.
+
+| Code | Why | What to do |
+|---|---|---|
+| `NOT_AVAILABLE` | The server cannot do it, for example Paper; `protection.available()` is `false` | Ask the protection plugins you know, as you do on Paper |
+| `BUSY` | You asked on another thread, and a protection plugin would have to wait | Ask again later, or on the main thread |
+| `WRONG_PHASE` | Too early | Ask from `onEnable` on |
+| `DISABLED` | Your plugin is disabled | Stop |
+| `LIMIT`, `INVALID_ARGUMENT` | The box is too large, or the question is wrong | Change your question |
+
+You may ask on every thread. Off the main thread a question never waits for another thread, so the server
+does not hang when the main thread waits for yours.
 
 ## What you can send
 

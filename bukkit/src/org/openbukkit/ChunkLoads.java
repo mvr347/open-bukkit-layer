@@ -34,7 +34,8 @@ import org.openbukkit.abi.*;
  * plugin holds, and a plugin removing its ticket never ends a load.
  */
 final class ChunkLoads {
-    private static final Map<Integer, ChunkLoads> WORLDS = new ConcurrentHashMap<>();
+    /** By world handle: a world that is loaded again, or another one in its place, starts without tickets. */
+    private static final Map<Long, ChunkLoads> WORLDS = new ConcurrentHashMap<>();
     /** Completes chunk captures off the worlds' owners (the host may wait for storage there). */
     static final java.util.concurrent.Executor CHUNK_READS = java.util.concurrent.Executors.newFixedThreadPool(
             Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)), r -> {
@@ -52,6 +53,7 @@ final class ChunkLoads {
     private record StateCheck(VWorld world, int x, int z, CompletableFuture<ChunkGenerationState> result) {}
 
     private final int world;
+    private final long handle;
     private final ConcurrentLinkedQueue<Request> inbox = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<StateCheck> checks = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean scheduled = new AtomicBoolean();
@@ -60,12 +62,18 @@ final class ChunkLoads {
     /** Chunks with plugin tickets and the plugins holding them (the global owner, or the world while it ticks). */
     private final Map<Long, Set<org.bukkit.plugin.Plugin>> pluginTickets = new HashMap<>();
 
-    private ChunkLoads(int world) {
-        this.world = world;
+    private ChunkLoads(VWorld world) {
+        this.world = world.id;
+        this.handle = world.handle;
     }
 
-    private static ChunkLoads of(int world) {
-        return WORLDS.computeIfAbsent(world, ChunkLoads::new);
+    private static ChunkLoads of(VWorld world) {
+        return WORLDS.computeIfAbsent(world.handle, h -> new ChunkLoads(world));
+    }
+
+    /** The server unloaded a world: its tickets went with it. */
+    static void forget(VWorld world) {
+        WORLDS.remove(world.handle);
     }
 
     private static long key(int x, int z) {
@@ -93,7 +101,7 @@ final class ChunkLoads {
     }
 
     static void enqueue(VWorld world, int x, int z, boolean generate, CompletableFuture<org.bukkit.Chunk> result) {
-        ChunkLoads loads = of(world.id);
+        ChunkLoads loads = of(world);
         loads.inbox.add(new Request(world, x, z, generate, result));
         loads.schedule();
     }
@@ -109,7 +117,7 @@ final class ChunkLoads {
             throw new IllegalArgumentException("null plugin");
         }
         java.util.Objects.requireNonNull(plugin, "plugin");
-        ChunkLoads loads = of(world.id);
+        ChunkLoads loads = of(world);
         long key = key(x, z);
         Set<org.bukkit.plugin.Plugin> holders = loads.pluginTickets.get(key);
         if (add) {
@@ -122,6 +130,9 @@ final class ChunkLoads {
             holders = new HashSet<>(2);
             holders.add(plugin);
             loads.pluginTickets.put(key, holders);
+            // As on Paper the chunk is there when the call returns; where an event cannot wait for
+            // it, the ticket loads it.
+            if (!world.isChunkLoaded(x, z)) NativeAccess.loadChunk(world.id, x, z);
             return true;
         }
         if (!loads.release(key, holders, plugin)) return false;
@@ -141,14 +152,14 @@ final class ChunkLoads {
 
     /** The plugins holding a ticket on a chunk. */
     static Set<org.bukkit.plugin.Plugin> pluginTickets(VWorld world, int x, int z) {
-        Set<org.bukkit.plugin.Plugin> holders = of(world.id).pluginTickets.get(key(x, z));
+        Set<org.bukkit.plugin.Plugin> holders = of(world).pluginTickets.get(key(x, z));
         return holders == null ? Set.of() : Set.copyOf(holders);
     }
 
     /** The chunks of a world each plugin holds a ticket on, as Paper's {@code World.getPluginChunkTickets}. */
     static Map<org.bukkit.plugin.Plugin, java.util.Collection<org.bukkit.Chunk>> pluginTickets(VWorld world) {
         Map<org.bukkit.plugin.Plugin, java.util.Collection<org.bukkit.Chunk>> out = new HashMap<>();
-        for (var e : of(world.id).pluginTickets.entrySet()) {
+        for (var e : of(world).pluginTickets.entrySet()) {
             org.bukkit.Chunk chunk = VChunk.create(world, (int) (e.getKey() >> 32), (int) (long) e.getKey());
             for (org.bukkit.plugin.Plugin p : e.getValue()) {
                 out.computeIfAbsent(p, k -> new ArrayList<>()).add(chunk);
@@ -160,7 +171,8 @@ final class ChunkLoads {
     /** Removes every ticket a plugin holds in a world (all worlds for {@code world == null}), as when it is disabled. */
     static void dropPlugin(VWorld world, org.bukkit.plugin.Plugin plugin) {
         for (ChunkLoads loads : WORLDS.values()) {
-            if (world != null && loads.world != world.id) {
+            // Tickets of an unloaded world went with it.
+            if ((world != null && loads.handle != world.handle) || WorldApi.gone(loads.handle)) {
                 continue;
             }
             for (Iterator<Map.Entry<Long, Set<org.bukkit.plugin.Plugin>>> it =
@@ -177,6 +189,23 @@ final class ChunkLoads {
         }
     }
 
+    /** The ticks a chunk stays loaded after a plugin loaded it: Paper's {@code plugin-loaded-chunk-timeout}. */
+    private static final int KEPT_TICKS = 600;
+
+    /** A plugin loaded the chunk ({@code World.loadChunk}): nothing else has to keep it for a while. */
+    static void keep(VWorld world, int x, int z) {
+        if (SoulChunks.hostMinor() < 13 || !Ctx.mine()) return;
+        org.openbukkit.jvm.Native.scratch();
+        int status = SoulChunks.keep_loaded(Ctx.current(), Api.world(world.id), x, z, KEPT_TICKS);
+        if (status == SoulCore.STATUS_WRONG_OWNER) {
+            // An event that only reads its world: once it is over.
+            Layer.server.scheduler.onMain(() -> {
+                org.openbukkit.jvm.Native.scratch();
+                SoulChunks.keep_loaded(Ctx.current(), Api.world(world.id), x, z, KEPT_TICKS);
+            });
+        }
+    }
+
     private static int ticket(int world, int x, int z, boolean add) {
         org.openbukkit.jvm.Native.scratch();
         return SoulChunks.set_ticket(Ctx.current(), Api.world(world), x, z, add ? 1 : 0);
@@ -188,15 +217,33 @@ final class ChunkLoads {
                 ((VServer) org.bukkit.Bukkit.getServer()).scheduler.onMain(this::pump);
             } catch (RuntimeException e) {
                 scheduled.set(false);
-                for (Request r; (r = inbox.poll()) != null; ) r.result.completeExceptionally(e);
-                for (StateCheck c; (c = checks.poll()) != null; ) c.result.completeExceptionally(e);
+                failNew(e);
             }
         }
+    }
+
+    private void failNew(RuntimeException e) {
+        for (Request r; (r = inbox.poll()) != null; ) r.result.completeExceptionally(e);
+        for (StateCheck c; (c = checks.poll()) != null; ) c.result.completeExceptionally(e);
+    }
+
+    /** Ends every load that waits. */
+    private void fail(RuntimeException e) {
+        List<List<Request>> ended = new ArrayList<>(waiting.values());
+        waiting.clear();
+        for (List<Request> requests : ended) {
+            for (Request r : requests) r.result.completeExceptionally(e);
+        }
+        failNew(e);
     }
 
     /** Runs on the global owner once per tick while loads wait. */
     private void pump() {
         scheduled.set(false);
+        if (WorldApi.gone(handle)) {
+            fail(new IllegalStateException("The world was unloaded"));
+            return;
+        }
         finishLoaded();
         for (StateCheck c; (c = checks.poll()) != null; ) {
             try {
@@ -293,7 +340,7 @@ final class ChunkLoads {
      */
     static CompletableFuture<ChunkGenerationState> generationState(VWorld world, int x, int z) {
         var result = new CompletableFuture<ChunkGenerationState>();
-        ChunkLoads loads = of(world.id);
+        ChunkLoads loads = of(world);
         loads.checks.add(new StateCheck(world, x, z, result));
         loads.schedule();
         return result;

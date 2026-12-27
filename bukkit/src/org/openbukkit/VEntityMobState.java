@@ -1010,7 +1010,7 @@ final class VEntityMobState {
                 setCustomName(name);
                 return;
             }
-            String json = name == null || name.isEmpty() ? null : Texts.json(Texts.legacy(name));
+            String json = name == null || name.isEmpty() ? null : Texts.json(Texts.fromString(name));
             NativeProps.act(
                     this, SoulEntities.ENTITY_ACTION_COMMAND_BLOCK_NAME, 0, null, json, "CommandMinecart.setName");
         }

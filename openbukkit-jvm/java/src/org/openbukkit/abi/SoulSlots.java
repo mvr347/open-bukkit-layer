@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.slots 1.15: its constants, records and functions. */
+/** Interface soulshale.slots 1.16: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulSlots {
     private SoulSlots() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 15;
+    public static final int VERSION_MINOR = 16;
 
     // Constants gen_stage.
     public static final int GEN_STAGE_AFTER_SURFACE = 1;
@@ -134,7 +134,7 @@ public final class SoulSlots {
     /** Record GeneratorSpec: layout, size and field offsets. */
     public static final class GeneratorSpec {
         private GeneratorSpec() {}
-        public static final long SIZE = 136;
+        public static final long SIZE = 144;
         public static final long size = 0;
         public static final long name = 8;
         public static final long flags = 24;
@@ -151,6 +151,7 @@ public final class SoulSlots {
         public static final long spawn = 112;
         public static final long feature_factors = 120;
         public static final long carvers = 128;
+        public static final long populates = 136;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -169,7 +170,8 @@ public final class SoulSlots {
             ADDRESS.withName("features"),
             ADDRESS.withName("spawn"),
             ADDRESS.withName("feature_factors"),
-            ADDRESS.withName("carvers")).withName("GeneratorSpec");
+            ADDRESS.withName("carvers"),
+            ADDRESS.withName("populates")).withName("GeneratorSpec");
     }
 
     /** Record GenCarverRule: layout, size and field offsets. */
@@ -364,12 +366,13 @@ public final class SoulSlots {
         public static final FunctionDescriptor GeneratorFeaturesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
         public static final FunctionDescriptor GeneratorFeatureFactorsFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT);
         public static final FunctionDescriptor GeneratorCarversFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor GeneratorPopulatesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.slots";
     public static final int MAJOR = 1;
-    public static final int MINOR = 15;
+    public static final int MINOR = 16;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

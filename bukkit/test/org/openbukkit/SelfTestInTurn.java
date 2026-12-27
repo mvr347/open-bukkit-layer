@@ -71,6 +71,7 @@ final class SelfTestInTurn {
     }
 
     static void run() {
+        SelfTestEventStacks.run();
         var plugin = (org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(
                 SelfTestInTurn.class.getClassLoader(),
                 new Class<?>[] {org.bukkit.plugin.Plugin.class},

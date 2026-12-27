@@ -26,7 +26,7 @@ nms_self_test() {
     cd "$run"
     "$JAVA" --enable-native-access=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED \
         -cp "$boot:$CLASSPATH_LIBS" org.openbukkit.nms.boot.TestLaunch \
-        "$BUILD/classes/bukkit:$BUILD/classes/jvm" \
+        "$BUILD/classes/bukkit:$BUILD/classes/jvm:$BUILD/classes/compat/protocollib" \
         "$BUILD/classes/nms:$BUILD/classes/nms-test:$CLASSPATH_MC"
 }
 
@@ -37,7 +37,13 @@ step test-classes "jvm nms bukkit plugin-apis" compile_java "$BUILD/classes/test
 step self-test "test-classes dist" "$ROOT/scripts/self-test.sh" --no-build
 step nms-test-classes "nms" compile_java "$BUILD/classes/nms-test" \
     "$BUILD/classes/nms:$CLASSPATH_LIBS:$CLASSPATH_MC" nms/test
-step nms-self-test "nms-test-classes bukkit jvm" nms_self_test
+step nms-self-test "nms-test-classes bukkit jvm compat-protocollib" nms_self_test
+# The flags WorldGuard's answers to native plugins depend on.
+fetch_compat worldguard
+WORLDGUARD_CP="$BUILD/classes/compat/worldguard:$CLASSPATH_LIBS:$CLASSPATH_COMPAT"
+step worldguard-test-classes "compat-worldguard" compile_java "$BUILD/classes/worldguard-test" "$WORLDGUARD_CP" compat/worldguard/test
+step worldguard-test "worldguard-test-classes" "$JAVA" -cp "$BUILD/classes/worldguard-test:compat/worldguard/test:$WORLDGUARD_CP" \
+    org.openbukkit.compat.worldguard.UseFlagsTest
 # Hosts in other languages: bindings generated from the C header, every example host runs.
 step embedding "" "$ROOT/scripts/embedding.sh"
 run_steps

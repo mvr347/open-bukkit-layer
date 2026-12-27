@@ -205,63 +205,65 @@ final class ActionEventsMore {
                 : fire.follows(JAVA_INT, SoulEvents.ActionEvent.value, v -> change.setNewCooldown((int) v));
     }
 
+    /**
+     * What Paper fires before it pushes: Bukkit's event, then Paper's. For a hit both name the
+     * attacker; for an explosion Bukkit's names what exploded and Paper's who caused it, and only
+     * living entities have them; the smash of a mace has Paper's event of a push alone.
+     */
     private static Events.State knockback(ActionEvents.A a) {
         Vector push = a.vector();
-        float strength = (float) a.amount();
+        if (a.cause() == SoulEvents.KNOCKBACK_CAUSE_PUSH) {
+            if (a.other() == null || !Events.listens(io.papermc.paper.event.entity.EntityKnockbackEvent.class)) {
+                return null;
+            }
+            var event = new io.papermc.paper.event.entity.EntityPushedByEntityAttackEvent(
+                    a.entity(), io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.PUSH, a.other(), push.clone());
+            return EventStates.Fire.of(a.e(), event, () -> a.to(event.getKnockback()));
+        }
+        boolean explosion = a.cause() == SoulEvents.KNOCKBACK_CAUSE_EXPLOSION;
+        LivingEntity living = a.entity() instanceof LivingEntity l ? l : null;
+        if (explosion && living == null) {
+            return null;
+        }
+        Entity pusher = a.other();
+        Entity attacker = pusher;
+        if (explosion && EntityEvents.entity(a.e(), SoulEvents.ActionEvent.holder) instanceof Entity causer) {
+            attacker = causer;
+        }
         // Bukkit's final knockback is the velocity the entity ends with: its current one plus the push.
         // Since events 1.20 the server tells the velocity the push starts from.
         Vector velocity =
                 NativeProps.hasEvents20() ? a.from().toVector() : a.entity().getVelocity();
         Vector after = velocity.clone().add(push);
+        io.papermc.paper.event.entity.EntityKnockbackEvent.Cause cause = explosion
+                ? io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.EXPLOSION
+                : pusher != null && living != null
+                        ? io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.ENTITY_ATTACK
+                        : a.cause() == SoulEvents.KNOCKBACK_CAUSE_DAMAGE
+                                ? io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.DAMAGE
+                                : io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.UNKNOWN;
+        org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause legacy = explosion
+                ? org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.EXPLOSION
+                : pusher != null
+                        ? org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.ENTITY_ATTACK
+                        : org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.DAMAGE;
         List<Event> events = new ArrayList<>();
         io.papermc.paper.event.entity.EntityKnockbackEvent paper = null;
         org.bukkit.event.entity.EntityKnockbackEvent bukkit = null;
-        if (a.other() != null && a.entity() instanceof LivingEntity l) {
-            if (EventStates.listens(
-                    com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent.class,
-                    io.papermc.paper.event.entity.EntityPushedByEntityAttackEvent.class,
-                    io.papermc.paper.event.entity.EntityKnockbackEvent.class)) {
-                paper = new com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent(
-                        l,
-                        a.other(),
-                        io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.ENTITY_ATTACK,
-                        strength,
-                        push.clone());
-            }
-            if (EventStates.listens(
-                    org.bukkit.event.entity.EntityKnockbackByEntityEvent.class,
-                    org.bukkit.event.entity.EntityKnockbackEvent.class)) {
-                bukkit = new org.bukkit.event.entity.EntityKnockbackByEntityEvent(
-                        l,
-                        a.other(),
-                        org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.ENTITY_ATTACK,
-                        strength,
-                        push.clone(),
-                        after.clone());
-            }
-        } else {
-            io.papermc.paper.event.entity.EntityKnockbackEvent.Cause cause =
-                    a.cause() == SoulEvents.KNOCKBACK_CAUSE_DAMAGE
-                            ? io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.DAMAGE
-                            : io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.UNKNOWN;
-            if (Events.listens(io.papermc.paper.event.entity.EntityKnockbackEvent.class)) {
-                paper = new io.papermc.paper.event.entity.EntityKnockbackEvent(a.entity(), cause, push.clone());
-            }
-            if (Events.listens(org.bukkit.event.entity.EntityKnockbackEvent.class)
-                    && a.entity() instanceof LivingEntity l) {
-                bukkit = new org.bukkit.event.entity.EntityKnockbackEvent(
-                        l,
-                        org.bukkit.event.entity.EntityKnockbackEvent.KnockbackCause.DAMAGE,
-                        strength,
-                        push.clone(),
-                        after.clone());
-            }
-        }
         // Bukkit's event first, then Paper's (as Paper fires them).
-        if (bukkit != null) {
+        if (living != null && Events.listens(org.bukkit.event.entity.EntityKnockbackEvent.class)) {
+            bukkit = pusher != null
+                    ? new org.bukkit.event.entity.EntityKnockbackByEntityEvent(
+                            living, pusher, legacy, a.amount(), push.clone(), after.clone())
+                    : new org.bukkit.event.entity.EntityKnockbackEvent(
+                            living, legacy, a.amount(), push.clone(), after.clone());
             events.add(bukkit);
         }
-        if (paper != null) {
+        if (Events.listens(io.papermc.paper.event.entity.EntityKnockbackEvent.class)) {
+            paper = attacker != null && living != null
+                    ? new com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent(
+                            living, attacker, cause, (float) a.amount(), push.clone())
+                    : new io.papermc.paper.event.entity.EntityKnockbackEvent(a.entity(), cause, push.clone());
             events.add(paper);
         }
         if (events.isEmpty()) {
@@ -306,10 +308,7 @@ final class ActionEventsMore {
         if (!again) {
             VEntityBody.removed(a.entity(), a.cause());
         }
-        List<Event> events = new ArrayList<>();
-        if (!again && Events.listens(EntityRemoveFromWorldEvent.class)) {
-            events.add(new EntityRemoveFromWorldEvent(a.entity(), a.entity().getWorld()));
-        }
+        List<Event> events = new ArrayList<>(2);
         // Paper's ArmorStand.kill removes the stand without a cause: no EntityRemoveEvent.
         boolean standKilled =
                 a.cause() == SoulEvents.REMOVE_CAUSE_DEATH && a.entity() instanceof org.bukkit.entity.ArmorStand;
@@ -339,14 +338,28 @@ final class ActionEventsMore {
             };
             events.add(new EntityRemoveEvent(a.entity(), cause));
         }
+        // As Paper: after the removal event, and the entity is in no world while it runs.
+        boolean leaves = !again && Events.listens(EntityRemoveFromWorldEvent.class);
+        if (leaves) {
+            events.add(new EntityRemoveFromWorldEvent(a.entity(), a.entity().getWorld()));
+        }
         if (events.isEmpty()) {
             if (kept != null && a.held()) keep(kept, a.cause());
             return null;
         }
-        var fire = new EventStates.Fire(a.e(), events, null);
+        var fire = new EventStates.Fire(a.e(), events, null).inTurn();
         VEntity last = kept;
         int cause = a.cause();
-        return last == null ? fire : fire.then(() -> keep(last, cause));
+        if (!leaves || !(a.entity() instanceof VEntityBase leaving)) {
+            return last == null ? fire : fire.then(() -> keep(last, cause));
+        }
+        // A single event has no beginning.
+        leaving.outside = events.size() == 1;
+        return fire.beginning(event -> leaving.outside = event instanceof EntityRemoveFromWorldEvent)
+                .then(() -> {
+                    leaving.outside = false;
+                    if (last != null) keep(last, cause);
+                });
     }
 
     private static Events.State dragon(ActionEvents.A a) {
@@ -399,14 +412,14 @@ final class ActionEventsMore {
     }
 
     /** Paper's lightning events of a conversion ({@code ENTITY_TRANSFORM} with {@code LIGHTNING}). */
-    static Event zap(Entity from, Entity to) {
-        if (from instanceof org.bukkit.entity.Pig pig
-                && to instanceof org.bukkit.entity.PigZombie z
-                && Events.listens(org.bukkit.event.entity.PigZapEvent.class)) {
-            return new org.bukkit.event.entity.PigZapEvent(pig, null, z);
+    static Event zap(Entity from, org.bukkit.entity.LightningStrike bolt, Entity to) {
+        if (from instanceof org.bukkit.entity.Pig pig && to instanceof org.bukkit.entity.PigZombie z) {
+            return Events.listens(org.bukkit.event.entity.PigZapEvent.class)
+                    ? new org.bukkit.event.entity.PigZapEvent(pig, bolt, z)
+                    : null;
         }
         if (Events.listens(com.destroystokyo.paper.event.entity.EntityZapEvent.class)) {
-            return new com.destroystokyo.paper.event.entity.EntityZapEvent(from, null, to);
+            return new com.destroystokyo.paper.event.entity.EntityZapEvent(from, bolt, to);
         }
         return null;
     }

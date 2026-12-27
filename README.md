@@ -37,6 +37,9 @@ layer. Servers for older versions can run plugins that use only the API, see
 ### A plugin does not work?
 
 - Look at the [list of tested plugins](https://openbukkit.org/plugins).
+- **The server does not start and lists missing libraries:** the layer downloads the libraries it needs once,
+  at the first start, and the server stops when that fails, as it would run without any plugin. Check the
+  internet connection, or put the files at the paths the console names.
 - Something the layer cannot do yet fails with a message that names the missing method.
 - Report it [here](https://github.com/hthoene/open-bukkit-layer/issues), not to the author of the plugin. Some
   plugins run with an adapter of ours (`openbukkit-compat-<plugin>.jar`).

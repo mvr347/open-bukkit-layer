@@ -59,6 +59,13 @@ final class WorldApi {
         return status == SoulCore.STATUS_OK ? loaded[0] : status != SoulCore.STATUS_NOT_FOUND;
     }
 
+    /** Whether the server no longer knows a handle: its world was unloaded. */
+    static boolean gone(long handle) {
+        var s = Native.scratch();
+        return Native.forEach(sink -> SoulWorlds.info(Native.plugin, s.world(handle), sink), item -> {})
+                == SoulCore.STATUS_NOT_FOUND;
+    }
+
     /** The handle of the world of a dimension key. */
     static long find(String dimension) {
         var s = Native.scratch();

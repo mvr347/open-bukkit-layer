@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.boot.LibraryDownload;
 import org.openbukkit.jvm.Native;
 
 /**
@@ -49,59 +41,26 @@ final class VoicechatApiJar {
         }
         Path file =
                 Path.of(System.getProperty("openbukkit.jvm.dir"), "libraries").resolve(PATH);
-        try {
-            if (!Files.isRegularFile(file) || !sha256(file).equals(SHA256)) {
-                download(file);
-            }
-            jar = file;
-            return true;
-        } catch (Exception e) {
+        LibraryDownload.Result result = LibraryDownload.fetch(
+                List.of(new LibraryDownload.Library(file, SHA256, List.of(URL))), LibraryDownload.LIMITS);
+        if (!result.missing().isEmpty()) {
             Native.log(
                     SoulCore.LOG_LEVEL_WARN,
                     "Simple Voice Chat's plugin API for the server's voice chat is off: cannot download " + URL + " ("
-                            + e.getMessage() + "); plugins that need the voicechat plugin do not load");
+                            + result.missing().getFirst().reason()
+                            + "); plugins that need the voicechat plugin do not load. Check the server's internet"
+                            + " connection, or place the file at " + file);
             return false;
         }
+        if (result.downloaded() > 0) {
+            Native.log(SoulCore.LOG_LEVEL_INFO, "Downloaded Simple Voice Chat's plugin API into " + file + " (once)");
+        }
+        jar = file;
+        return true;
     }
 
     /** The API's jar for the class path of the layer's {@code voicechat} plugin; null when it is not loaded. */
     static java.net.URL url() throws java.net.MalformedURLException {
         return jar != null ? jar.toUri().toURL() : null;
-    }
-
-    private static void download(Path file) throws Exception {
-        Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".part");
-        HttpClient http = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(java.time.Duration.ofSeconds(10))
-                .build();
-        HttpRequest request = HttpRequest.newBuilder(URI.create(URL))
-                .timeout(java.time.Duration.ofMinutes(1))
-                .build();
-        try {
-            HttpResponse<Path> response = http.send(request, HttpResponse.BodyHandlers.ofFile(tmp));
-            if (response.statusCode() != 200) {
-                throw new IOException("HTTP " + response.statusCode());
-            }
-            if (!sha256(tmp).equals(SHA256)) {
-                throw new IOException("another file than the checked one");
-            }
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            Native.log(SoulCore.LOG_LEVEL_INFO, "Downloaded Simple Voice Chat's plugin API into " + file + " (once)");
-        } finally {
-            Files.deleteIfExists(tmp);
-        }
-    }
-
-    private static String sha256(Path file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buf = new byte[64 * 1024];
-            for (int n; (n = in.read(buf)) > 0; ) {
-                digest.update(buf, 0, n);
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
     }
 }

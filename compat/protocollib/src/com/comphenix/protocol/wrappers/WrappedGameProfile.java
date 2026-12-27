@@ -3,10 +3,14 @@ package com.comphenix.protocol.wrappers;
 
 import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.openbukkit.MojangValues;
+import org.openbukkit.compat.protocollib.Handles;
 
 /** A game profile: id, name and properties. */
 public class WrappedGameProfile extends AbstractWrapper {
@@ -44,7 +48,33 @@ public class WrappedGameProfile extends AbstractWrapper {
     }
 
     public static WrappedGameProfile fromHandle(Object handle) {
-        return (WrappedGameProfile) handle;
+        if (!Handles.is(handle, MojangValues.Kind.PROFILE)) {
+            return (WrappedGameProfile) handle;
+        }
+        MojangValues.Profile profile = MojangValues.readProfile(handle);
+        WrappedGameProfile p = new WrappedGameProfile(profile.id(), profile.name());
+        for (MojangValues.Property v : profile.properties()) {
+            p.properties.put(v.name(), new WrappedSignedProperty(v.name(), v.value(), v.signature()));
+        }
+        return p;
+    }
+
+    /** Mojang's profile in NMS mode, as this one is now. */
+    @Override
+    public Object getHandle() {
+        if (!MojangValues.ready()) {
+            return handle;
+        }
+        List<MojangValues.Property> own = new ArrayList<>();
+        for (WrappedSignedProperty v : properties.values()) {
+            own.add(new MojangValues.Property(v.getName(), v.getValue(), v.getSignature()));
+        }
+        return Handles.or(MojangValues.profile(new MojangValues.Profile(id, name, own)), handle);
+    }
+
+    @Override
+    public Class<?> getHandleType() {
+        return Handles.type(MojangValues.Kind.PROFILE, handleType);
     }
 
     public UUID getUUID() {

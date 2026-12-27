@@ -29,6 +29,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
      */
     volatile Object shadow;
 
+    /** Its Vanilla goals as plugins got them, by the server's number or key ({@link VMobGoals}); null for none. */
+    java.util.Map<Integer, List<com.destroystokyo.paper.entity.ai.Goal<?>>> vanillaGoals;
     /** The item of its durability event that runs now, null for none. */
     volatile WornItem worn;
     /** What a handler made of the item that breaks now ({@link WornItem#settle}); null when it breaks as it was. */
@@ -134,8 +136,14 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (health < 0 || health > getMaxHealth() || Double.isNaN(health)) {
             throw new IllegalArgumentException("Health value (" + health + ") must be between 0 and " + getMaxHealth());
         }
+        setCheckedHealth(health);
+    }
+
+    /** {@link #setHealth} of a value already known to be between 0 and the maximum. */
+    final void setCheckedHealth(double health) {
         if (health == 0 && Ctx.offMain() && isValid()) PaperRefusals.syncEvent("EntityDeathEvent");
         setProp(SoulEntities.PROP_HEALTH, health, "Damageable.setHealth");
+        if (health > 0) revived();
     }
 
     /** The base of the {@code max_health} attribute; the health is capped to it. */
@@ -177,6 +185,9 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             // as on a live entity: no more than its max_absorption attribute (0 unless set)
             keep(SoulEntities.PROP_ABSORPTION, Math.min(amount, removedBase("minecraft:max_absorption")));
             return;
+        }
+        if (undrafted() != null) {
+            amount = Math.min(amount, attribute(org.bukkit.attribute.Attribute.MAX_ABSORPTION)[1]);
         }
         setProp(SoulEntities.PROP_ABSORPTION, amount, "LivingEntity.setAbsorptionAmount");
     }
@@ -242,6 +253,13 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public void setRemainingAir(int ticks) {
+        // Paper makes its event only for a listener, and for a change of an entity in a world
+        if (Ctx.offMain()
+                && Events.listens(org.bukkit.event.entity.EntityAirChangeEvent.class)
+                && ticks != getRemainingAir()
+                && inWorld()) {
+            PaperRefusals.syncEvent("EntityAirChangeEvent");
+        }
         setProp(SoulEntities.PROP_AIR, ticks, "LivingEntity.setRemainingAir");
     }
 
@@ -269,12 +287,12 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
 
     /** {@code soulshale.entities} 1.6 {@code LEASH}: false for an entity that takes no lead or a dead holder. */
     static boolean leash(org.bukkit.entity.Entity e, org.bukkit.entity.Entity holder) {
-        if (e instanceof VEntity v && v.removedData != null) {
-            // Paper's removed mob takes a lead like a live one (no wither)
+        if (e instanceof VEntity v && (v.removedData != null || v.draft != null)) {
+            // Paper's removed mob takes a lead like a live one (no wither), and so does one not added yet
             if (!(e instanceof org.bukkit.entity.Mob) || e instanceof org.bukkit.entity.Wither) {
                 return false;
             }
-            return editRemoved(e, d -> {
+            return VEntityKinds.changedHere(e, d -> {
                 if (holder == null) {
                     d.remove("leash");
                 } else {
@@ -357,7 +375,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             return false;
         }
         org.bukkit.potion.PotionEffect after = getPotionEffect(effect.getType());
-        return after != null && !after.equals(before);
+        return after != null && !PotionEffects.sameShown(after, before);
     }
 
     public boolean addPotionEffects(java.util.Collection<org.bukkit.potion.PotionEffect> effects) {
@@ -378,7 +396,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (Ctx.offMain() && getPotionEffect(type) != null) {
             PaperRefusals.syncEvent("EntityPotionEffectEvent");
         }
-        if (key == 0 || !ApiEvents.potionRemoved(this, getPotionEffect(type))) {
+        if (key == 0 || ApiEvents.asksPotionRemoval(this) && !ApiEvents.potionRemoved(this, getPotionEffect(type))) {
             return;
         }
         java.util.function.IntSupplier remove =
@@ -405,42 +423,30 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public java.util.Collection<org.bukkit.potion.PotionEffect> getActivePotionEffects() {
-        return effects(nbt().get("active_effects"));
+        List<org.bukkit.potion.PotionEffect> live = liveEffects(0);
+        return live != null ? live : PotionEffects.saved(nbt().get("active_effects"));
     }
 
-    /** The {@code MobEffectInstance} list {@code effects} (NBT) as Bukkit effects. */
-    private static List<org.bukkit.potion.PotionEffect> effects(Object effects) {
-        List<org.bukkit.potion.PotionEffect> out = new ArrayList<>();
-        if (effects instanceof List<?> list) {
-            for (Object o : list) {
-                if (o instanceof java.util.Map<?, ?> m) {
-                    NamespacedKey key = NamespacedKey.fromString(String.valueOf(m.get("id")));
-                    org.bukkit.potion.PotionEffectType type = key == null ? null : org.bukkit.Registry.EFFECT.get(key);
-                    if (type == null) {
-                        continue;
-                    }
-                    int duration = (int) number(m.get("duration"));
-                    out.add(new org.bukkit.potion.PotionEffect(
-                            type,
-                            duration,
-                            (int) number(m.get("amplifier")),
-                            flag(m.get("ambient"), false),
-                            flag(m.get("show_particles"), true),
-                            flag(m.get("show_icon"), true)));
-                }
-            }
+    /**
+     * The effects the server has for the entity, only that of {@code key} unless it is 0; null when
+     * the entity's data answers (one in no world, a player whose state is kept, an older server).
+     */
+    private List<org.bukkit.potion.PotionEffect> liveEffects(int key) {
+        if (SoulEntities.hostMinor() < 34
+                || shadow != null
+                || removedData != null
+                || answersKept()
+                || VEntityKinds.detached(this) != null) {
+            return null;
         }
-        return out;
-    }
-
-    private static boolean flag(Object o, boolean fallback) {
-        if (o instanceof Boolean b) {
-            return b;
-        }
-        return o instanceof Number n ? n.intValue() != 0 : fallback;
+        checkReadable();
+        return PotionEffects.read(uuid, key);
     }
 
     public org.bukkit.potion.PotionEffect getPotionEffect(org.bukkit.potion.PotionEffectType type) {
+        int key = type == null ? 0 : Api.key(type.getKey().toString());
+        List<org.bukkit.potion.PotionEffect> live = key == 0 ? null : liveEffects(key);
+        if (live != null) return live.isEmpty() ? null : live.getFirst();
         for (org.bukkit.potion.PotionEffect e : getActivePotionEffects()) {
             if (e.getType().equals(type)) {
                 return e;
@@ -484,7 +490,9 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public List<org.bukkit.potion.PotionEffect> getCustomEffects() {
-        return potionContents() instanceof java.util.Map<?, ?> m ? effects(m.get("custom_effects")) : List.of();
+        return potionContents() instanceof java.util.Map<?, ?> m
+                ? PotionEffects.saved(m.get("custom_effects"))
+                : List.of();
     }
 
     /**
@@ -728,7 +736,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     /** The entry of an attribute in saved entity data ({@code attributes}), null without one. */
-    private static Object savedAttribute(java.util.Map<String, Object> data, String attribute) {
+    static Object savedAttribute(java.util.Map<String, Object> data, String attribute) {
         if (data.get("attributes") instanceof List<?> list) {
             for (Object o : list) {
                 if (o instanceof java.util.Map<?, ?> m && attribute.equals(m.get("id"))) return m;
@@ -762,6 +770,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     void setAttributeBase(org.bukkit.attribute.Attribute attribute, double value) {
+        NmsMode.syncAttributeMaxima();
         var unspawned = undrafted();
         if (unspawned != null) {
             // kept in its data: the server reads the base when it adds the entity
@@ -870,6 +879,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     void addAttributeModifier(org.bukkit.attribute.Attribute attribute, Modifier m) {
+        NmsMode.syncAttributeMaxima();
         String what = "AttributeInstance.addModifier";
         int key = EntityApi.key(attribute.getKey().toString(), what);
         if (this instanceof VPlayerProps p
@@ -937,6 +947,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     void removeAttributeModifier(org.bukkit.attribute.Attribute attribute, String id) {
+        NmsMode.syncAttributeMaxima();
         String what = "AttributeInstance.removeModifier";
         int key = EntityApi.key(attribute.getKey().toString(), what);
         if (this instanceof VPlayerProps p
@@ -1002,6 +1013,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     // ----- Target of mobs (Mob.getTarget/setTarget: ai.target/ai.set_target)
 
     public org.bukkit.entity.LivingEntity getTarget() {
+        var outside = draft;
+        if (outside != null) return DraftProps.target(outside);
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
         int status = SoulAi.target(Ctx.current(), s.uuid(uuid), out);
@@ -1019,11 +1032,20 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             // as Paper's removed mob: it targets nothing (getTarget stays null)
             return;
         }
+        var outside = draft;
+        if (outside != null) {
+            outside.target = target;
+            return;
+        }
         UUID to = target == null ? new UUID(0, 0) : target.getUniqueId();
         write(
                 () -> {
                     var s = Native.scratch();
-                    return SoulAi.set_target(Ctx.current(), s.uuid(uuid), s.uuid(to));
+                    int status = SoulAi.set_target(Ctx.current(), s.uuid(uuid), s.uuid(to));
+                    // as Paper: a target the mob may not attack (a creative player, a dead mob) leaves it without one
+                    return status == SoulCore.STATUS_INVALID_ARGUMENT
+                            ? SoulAi.set_target(Ctx.current(), s.uuid(uuid), s.uuid(new UUID(0, 0)))
+                            : status;
                 },
                 "Mob.setTarget");
     }
@@ -1040,7 +1062,11 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public void setSize(int size) {
-        String snbt = nbt().containsKey("size")
+        boolean phantom = nbt().containsKey("size");
+        // (Vanilla moves none that is higher or wider than 4 blocks)
+        if (Ctx.offMain() && size > getSize() && size < (phantom ? 23 : 8))
+            growing((size + 1.0) / Math.max(1, getSize()));
+        String snbt = phantom
                 ? "{size:" + Math.max(0, Math.min(64, size)) + "}"
                 : "{Size:" + Math.max(0, Math.min(126, size - 1)) + "}";
         mergeNbt(snbt);
@@ -1141,10 +1167,11 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     }
 
     public void startUsingItem(org.bukkit.inventory.EquipmentSlot hand) {
+        if (hand == null) throw new IllegalArgumentException("hand must not be null");
         int code = switch (hand) {
             case HAND -> SoulCore.HAND_MAIN;
             case OFF_HAND -> SoulCore.HAND_OFF;
-            default -> throw new IllegalArgumentException(hand + " is not a hand");
+            default -> throw new IllegalArgumentException("EquipmentSlot." + hand + " is not a hand");
         };
         // Vanilla sets the remaining ticks anew (and stopUsingItem to 0): a kept value is gone
         keep(KEPT_ITEM_USE_TICKS, 0);

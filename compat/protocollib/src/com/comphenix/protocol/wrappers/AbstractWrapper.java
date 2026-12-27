@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.comphenix.protocol.wrappers;
 
-/** A wrapper of a value; on Soulshale the handle is the wrapper's own value object. */
+/**
+ * A wrapper of a value. In NMS mode {@link #getHandle} of the wrappers whose value Mojang has a class
+ * for gives Mojang's object, else the handle is the wrapper's own value object.
+ */
 public abstract class AbstractWrapper {
     protected Object handle;
     protected final Class<?> handleType;

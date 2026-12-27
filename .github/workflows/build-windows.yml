@@ -1,4 +1,4 @@
-name: Build Windows (OBL v0.1.54, znver4)
+name: Build Windows (znver4)
 
 on:
   push:

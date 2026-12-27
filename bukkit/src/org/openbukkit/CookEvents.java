@@ -127,8 +127,8 @@ final class CookEvents {
         ItemStack result = WorldEvents.stack(e, SoulEvents.SmeltEvent.result);
         BlockCookEvent event =
                 new BlockCookEvent(block, WorldEvents.stack(e, SoulEvents.SmeltEvent.input), result, cooking(e));
-        return EventStates.Fire.of(
-                e, event, ContainerEvents.stackBack(e, SoulEvents.SmeltEvent.result, event::getResult, result));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(e, SoulEvents.SmeltEvent.result, event::getResult, event::setResult, result));
     }
 
     private static Events.State fuel(MemorySegment e) {
@@ -228,7 +228,8 @@ final class CookEvents {
         Block block = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.CrafterCraftEvent.pos));
         ItemStack result = WorldEvents.stack(e, SoulEvents.CrafterCraftEvent.result);
         CrafterCraftEvent event = new CrafterCraftEvent(block, recipe, result);
-        return EventStates.Fire.of(
-                e, event, ContainerEvents.stackBack(e, SoulEvents.CrafterCraftEvent.result, event::getResult, result));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(
+                        e, SoulEvents.CrafterCraftEvent.result, event::getResult, event::setResult, result));
     }
 }

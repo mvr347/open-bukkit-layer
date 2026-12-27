@@ -5,6 +5,7 @@ soulshale.lifecycle.provide_service
 soulshale.lifecycle.withdraw_service
 soulshale.lifecycle.find_service
 soulshale.lifecycle.keep_awake
+soulshale.lifecycle.plugin_id
 soulshale.data.*
 soulshale.events.*
 soulshale.commands.*

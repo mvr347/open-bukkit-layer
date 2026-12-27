@@ -58,6 +58,13 @@ public class PacketContainer extends AbstractStructure implements Serializable {
     private transient RuntimeException failure;
 
     private transient boolean dirty;
+    /** Mojang's packet object {@link #getHandle} gave out; null before. */
+    private transient Object packet;
+    /** The wire body {@link #packet} was decoded from. */
+    private transient byte[] packetSource;
+    /** {@link #packet}'s own wire body: another one later means a plugin changed the object. */
+    private transient byte[] packetBody;
+
     private final transient Map<String, Object> meta = new ConcurrentHashMap<>();
 
     private final transient StructureModifier.Fields fields = new StructureModifier.Fields() {
@@ -102,7 +109,7 @@ public class PacketContainer extends AbstractStructure implements Serializable {
 
         @Override
         public Object target() {
-            return PacketContainer.this;
+            return getHandle();
         }
 
         @Override
@@ -148,6 +155,7 @@ public class PacketContainer extends AbstractStructure implements Serializable {
         this.type = type;
         this.codec = codecOf(type);
         if (handle instanceof PacketContainer other) {
+            other.adopt();
             other.decodeAll();
             this.body = other.body;
             this.values = other.values.clone();
@@ -202,6 +210,7 @@ public class PacketContainer extends AbstractStructure implements Serializable {
 
     /** The value of a field, decoding the packet up to its part. */
     private Object value(int slot) {
+        adopt();
         decodeTo(codec.partOf(slot));
         return values[slot];
     }
@@ -242,6 +251,7 @@ public class PacketContainer extends AbstractStructure implements Serializable {
 
     /** Whether a field may have changed since the packet was read. */
     public boolean isChanged() {
+        adopt();
         return dirty;
     }
 
@@ -250,6 +260,7 @@ public class PacketContainer extends AbstractStructure implements Serializable {
      * parts encoded again and the bytes after them as they were.
      */
     public byte[] encode() {
+        adopt();
         if (!dirty && body != null) {
             return body;
         }
@@ -295,9 +306,51 @@ public class PacketContainer extends AbstractStructure implements Serializable {
         return Arrays.copyOf(out, n);
     }
 
+    /**
+     * Mojang's packet object in NMS mode, as ProtocolLib's; what a plugin changes in it goes into
+     * this packet. The same object until a field changes. Without NMS mode, and for a packet
+     * Mojang's play protocol does not decode, this container.
+     */
     @Override
     public Object getHandle() {
-        return this;
+        if (type == null || type.getProtocol() != PacketType.Protocol.PLAY || !org.openbukkit.NmsMode.attached()) {
+            return this;
+        }
+        byte[] source;
+        try {
+            source = encode();
+        } catch (RuntimeException e) {
+            return this; // a new packet whose fields are not mapped or not filled in yet
+        }
+        if (packet == null || !Arrays.equals(source, packetSource)) {
+            Object decoded = org.openbukkit.NmsMode.packet(type.isServer(), source);
+            org.openbukkit.NmsMode.WirePacket own = org.openbukkit.NmsMode.wire(decoded);
+            if (own == null) {
+                return this;
+            }
+            packet = decoded;
+            packetSource = source;
+            packetBody = own.body();
+        }
+        return packet;
+    }
+
+    /** Takes over what a plugin changed in Mojang's packet object ({@link #getHandle}). */
+    private void adopt() {
+        if (packet == null) {
+            return;
+        }
+        org.openbukkit.NmsMode.WirePacket now = org.openbukkit.NmsMode.wire(packet);
+        if (now == null || Arrays.equals(now.body(), packetBody)) {
+            return;
+        }
+        body = packetSource = packetBody = now.body();
+        in = new Wire.In(body, 0);
+        in.varInt();
+        values = new Object[codec != null ? codec.size() : 0];
+        decoded = 0;
+        failure = null;
+        dirty = true;
     }
 
     @Override

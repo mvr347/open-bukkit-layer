@@ -2,15 +2,15 @@
 package org.bukkit.craftbukkit.util;
 
 import io.papermc.paper.adventure.PaperAdventure;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.openbukkit.NmsMode;
+import org.openbukkit.Texts;
 
 /** Compatibility name: texts between legacy strings, JSON and Mojang's {@code Component} (NMS mode). */
 public final class CraftChatMessage {
     private CraftChatMessage() {}
 
     public static net.minecraft.network.chat.Component fromStringOrNull(String text) {
-        return text == null || text.isEmpty() ? null : fromString(text)[0];
+        return fromStringOrNull(text, false);
     }
 
     public static net.minecraft.network.chat.Component fromStringOrNull(String text, boolean keepNewlines) {
@@ -22,21 +22,19 @@ public final class CraftChatMessage {
     }
 
     public static net.minecraft.network.chat.Component[] fromString(String text) {
-        NmsMode.require("CraftChatMessage.fromString");
-        return new net.minecraft.network.chat.Component[] {
-            PaperAdventure.asVanilla(LegacyComponentSerializer.legacySection().deserialize(text))
-        };
+        return fromString(text, false);
     }
 
     /** Legacy text as one component with its new lines, or without them as one component per line. */
     public static net.minecraft.network.chat.Component[] fromString(String text, boolean keepNewlines) {
+        NmsMode.require("CraftChatMessage.fromString");
         if (keepNewlines) {
-            return fromString(text);
+            return new net.minecraft.network.chat.Component[] {PaperAdventure.asVanilla(Texts.fromText(text))};
         }
-        String[] lines = text.split("\n");
+        String[] lines = text.split("\n", -1);
         var out = new net.minecraft.network.chat.Component[lines.length];
         for (int i = 0; i < lines.length; i++) {
-            out[i] = fromString(lines[i])[0];
+            out[i] = PaperAdventure.asVanilla(Texts.fromString(lines[i]));
         }
         return out;
     }
@@ -59,8 +57,6 @@ public final class CraftChatMessage {
     }
 
     public static String fromComponent(net.minecraft.network.chat.Component text) {
-        return text == null
-                ? ""
-                : LegacyComponentSerializer.legacySection().serialize(PaperAdventure.asAdventure(text));
+        return text == null ? "" : Texts.toLegacy(PaperAdventure.asAdventure(text));
     }
 }

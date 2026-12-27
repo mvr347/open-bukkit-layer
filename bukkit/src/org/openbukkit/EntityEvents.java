@@ -4,6 +4,7 @@ package org.openbukkit;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.openbukkit.Events.uuid;
 
+import io.papermc.paper.event.entity.EntityFertilizeEggEvent;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +16,6 @@ import java.util.function.BooleanSupplier;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.PortalType;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.Entity;
@@ -60,6 +60,7 @@ final class EntityEvents {
         m.put(legacyPickupClass(), SoulEvents.EVENT_ENTITY_PICKUP_ITEM);
         m.put(EntityTameEvent.class, SoulEvents.EVENT_ENTITY_TAME);
         m.put(EntityBreedEvent.class, SoulEvents.EVENT_ENTITY_BREED);
+        m.put(EntityFertilizeEggEvent.class, SoulEvents.EVENT_ENTITY_BREED);
         m.put(EntityPortalEvent.class, SoulEvents.EVENT_ENTITY_PORTAL);
         m.put(PlayerPortalEvent.class, SoulEvents.EVENT_ENTITY_PORTAL);
         m.put(EntityTransformEvent.class, SoulEvents.EVENT_ENTITY_TRANSFORM);
@@ -150,6 +151,7 @@ final class EntityEvents {
                 entity(e, SoulEvents.PickupEvent.entity),
                 uuid(e, SoulEvents.PickupEvent.item_entity),
                 true,
+                amount,
                 Math.max(0, amount - count),
                 animated ? SoulEvents.PickupEvent.animation : -1);
     }
@@ -163,12 +165,14 @@ final class EntityEvents {
         if (fits == 0 ? !Events.listens(org.bukkit.event.player.PlayerAttemptPickupItemEvent.class) : !pickupHeard()) {
             return null;
         }
+        int amount = e.get(JAVA_INT, SoulEvents.PickupAttemptEvent.amount);
         return pickup(
                 e,
                 entity(e, SoulEvents.PickupAttemptEvent.player),
                 uuid(e, SoulEvents.PickupAttemptEvent.item_entity),
                 fits > 0,
-                Math.max(0, e.get(JAVA_INT, SoulEvents.PickupAttemptEvent.amount) - fits),
+                amount,
+                Math.max(0, amount - fits),
                 SoulEvents.PickupAttemptEvent.animation);
     }
 
@@ -186,10 +190,11 @@ final class EntityEvents {
      * The pickup events of {@code picker} in Paper's order.
      *
      * @param fits whether some of the item fits: else only the attempt is called
+     * @param total how many items the entity holds, {@code remaining} of which do not fit
      * @param animation where the record holds the animation, negative if it has none
      */
     private static Events.State pickup(
-            MemorySegment e, Entity picker, UUID itemId, boolean fits, int remaining, long animation) {
+            MemorySegment e, Entity picker, UUID itemId, boolean fits, int total, int remaining, long animation) {
         boolean attempt = Events.listens(org.bukkit.event.player.PlayerAttemptPickupItemEvent.class);
         @SuppressWarnings("deprecation")
         boolean legacy = Events.listens(org.bukkit.event.player.PlayerPickupItemEvent.class);
@@ -227,11 +232,17 @@ final class EntityEvents {
         // the attempt start cancelled for a player that may not pick up items when they are called.
         // A delay the attempt sets ends the pickup, one the others set does nothing.
         int delays = PICKUP_DELAYS.get();
+        ItemMirror.Pickup shown = who instanceof Player ? new ItemMirror.Pickup(item, total) : null;
         BooleanSupplier delayed = () -> PICKUP_DELAYS.get() != delays && item.isValid() && item.getPickupDelay() > 0;
         return new EventStates.Fire(e, events, null)
                 .chain()
                 .inTurn()
                 .beginning(event -> {
+                    if (event instanceof org.bukkit.event.player.PlayerAttemptPickupItemEvent) {
+                        shown.attempt();
+                    } else if (shown != null) {
+                        shown.fix();
+                    }
                     if (pickupsBlocked
                             && who instanceof Player p
                             && !p.getCanPickupItems()
@@ -242,6 +253,7 @@ final class EntityEvents {
                 .stopping(event ->
                         event instanceof org.bukkit.event.player.PlayerAttemptPickupItemEvent && delayed.getAsBoolean())
                 .then(() -> {
+                    if (shown != null) shown.end();
                     animate(e, events, animation);
                     if (fits && e.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 0 && delayed.getAsBoolean()) {
                         item.setPickupDelay(0);
@@ -298,6 +310,9 @@ final class EntityEvents {
     }
 
     private static Events.State breed(MemorySegment e) {
+        if (uuid(e, SoulEvents.BreedEvent.child).equals(WorldEvents.NIL)) {
+            return fertilize(e);
+        }
         if (!Events.listens(EntityBreedEvent.class)
                 || !(entity(e, SoulEvents.BreedEvent.child) instanceof LivingEntity child)
                 || !(entity(e, SoulEvents.BreedEvent.mother) instanceof LivingEntity mother)
@@ -314,7 +329,22 @@ final class EntityEvents {
                 .follows(JAVA_INT, SoulEvents.BreedEvent.experience, v -> event.setExperience((int) v));
     }
 
-    private static Events.State portal(MemorySegment e) {
+    /** Turtles, frogs and sniffers get an egg instead of a child: Paper has an event of its own for them. */
+    private static Events.State fertilize(MemorySegment e) {
+        if (!Events.listens(EntityFertilizeEggEvent.class)
+                || !(entity(e, SoulEvents.BreedEvent.mother) instanceof LivingEntity mother)
+                || !(entity(e, SoulEvents.BreedEvent.father) instanceof LivingEntity father)) {
+            return null;
+        }
+        Player breeder = entity(e, SoulEvents.BreedEvent.breeder) instanceof Player p ? p : null;
+        var event = new EntityFertilizeEggEvent(
+                mother, father, breeder, null, e.get(JAVA_INT, SoulEvents.BreedEvent.experience));
+        return EventStates.Fire.of(
+                        e, event, () -> e.set(JAVA_INT, SoulEvents.BreedEvent.experience, event.getExperience()))
+                .follows(JAVA_INT, SoulEvents.BreedEvent.experience, v -> event.setExperience((int) v));
+    }
+
+    static Events.State portal(MemorySegment e) {
         Entity who = entity(e, SoulEvents.PortalEvent.entity);
         if (who == null) {
             return null;
@@ -322,50 +352,79 @@ final class EntityEvents {
         Location from = Events.location(e, SoulEvents.PortalEvent.from);
         Location to = Events.location(e, SoulEvents.PortalEvent.to);
         int portal = e.get(JAVA_INT, SoulEvents.PortalEvent.portal);
-        EntityPortalEvent event;
+        if (portal == SoulEvents.PORTAL_KIND_END_GATEWAY) {
+            return null; // as Paper: a gateway only teleports
+        }
         if (who instanceof Player p) {
             // as Paper: a player leaves the End by a respawn, which has PlayerRespawnEvent
             if (!Events.listens(PlayerPortalEvent.class)
                     || portal == SoulEvents.PORTAL_KIND_END && RespawnEvents.isEnd(from)) {
                 return null;
             }
-            PlayerTeleportEvent.TeleportCause cause = switch (portal) {
-                case SoulEvents.PORTAL_KIND_END -> PlayerTeleportEvent.TeleportCause.END_PORTAL;
-                case SoulEvents.PORTAL_KIND_END_GATEWAY -> PlayerTeleportEvent.TeleportCause.END_GATEWAY;
-                default -> PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
-            };
-            PlayerPortalEvent pe = portal == SoulEvents.PORTAL_KIND_END || portal == SoulEvents.PORTAL_KIND_END_GATEWAY
-                    ? new PlayerPortalEvent(p, from, to, cause)
-                    : new PlayerPortalEvent(p, from, to, cause, netherSearchRadius(to), true, 16);
-            return EventStates.Fire.of(e, pe, () -> {
-                if (pe.getTo() != null) {
-                    Events.writeLocation(e, SoulEvents.PortalEvent.to, pe.getTo());
-                }
-            });
+            return playerPortal(e, p, portal, from, to);
         }
-        if (!Events.listens(EntityPortalEvent.class)) {
-            return null;
-        }
-        PortalType type = switch (portal) {
-            case SoulEvents.PORTAL_KIND_END -> PortalType.ENDER;
-            case SoulEvents.PORTAL_KIND_END_GATEWAY -> PortalType.END_GATEWAY;
-            default -> PortalType.NETHER;
-        };
-        event = new EntityPortalEvent(
-                who, from, to, type == PortalType.NETHER ? netherSearchRadius(to) : 128, true, 16, type);
-        EntityPortalEvent ev = event;
-        return EventStates.Fire.of(e, ev, () -> {
-            if (ev.getTo() != null) {
-                Events.writeLocation(e, SoulEvents.PortalEvent.to, ev.getTo());
-            }
-        });
+        return Events.listens(EntityPortalEvent.class) ? entityPortal(e, who, portal, from, to) : null;
     }
 
-    /** The exit portal search of a nether portal: 16 blocks into the Nether, 128 out of it. */
-    private static int netherSearchRadius(Location to) {
-        return to != null && to.getWorld() != null && to.getWorld().getEnvironment() == World.Environment.NETHER
-                ? 16
-                : 128;
+    /** {@code CraftEventFactory.callPlayerPortalEvent}. */
+    static Events.State playerPortal(MemorySegment e, Player player, int portal, Location from, Location to) {
+        PlayerTeleportEvent.TeleportCause cause = portal == SoulEvents.PORTAL_KIND_END
+                ? PlayerTeleportEvent.TeleportCause.END_PORTAL
+                : PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
+        var event = new PlayerPortalEvent(
+                player,
+                from,
+                to,
+                cause,
+                e.get(JAVA_INT, SoulEvents.PortalEvent.search_radius),
+                e.get(JAVA_INT, SoulEvents.PortalEvent.may_create) != 0,
+                e.get(JAVA_INT, SoulEvents.PortalEvent.creation_radius));
+        return EventStates.Fire.of(e, event, () -> {
+                    writeDestination(e, event.getTo());
+                    writeExit(e, event.getSearchRadius(), event.getCanCreatePortal(), event.getCreationRadius());
+                })
+                .stopping(ev -> nowhere(event.getTo()))
+                .follows(JAVA_INT, SoulEvents.PortalEvent.search_radius, v -> event.setSearchRadius((int) v))
+                .followsFlag(SoulEvents.PortalEvent.may_create, event::setCanCreatePortal)
+                .follows(JAVA_INT, SoulEvents.PortalEvent.creation_radius, v -> event.setCreationRadius((int) v));
+    }
+
+    /** {@code CraftEventFactory.callEntityPortalEvent}. */
+    static Events.State entityPortal(MemorySegment e, Entity entity, int portal, Location from, Location to) {
+        PortalType type = portal == SoulEvents.PORTAL_KIND_END ? PortalType.ENDER : PortalType.NETHER;
+        var event = new EntityPortalEvent(
+                entity,
+                from,
+                to,
+                e.get(JAVA_INT, SoulEvents.PortalEvent.search_radius),
+                e.get(JAVA_INT, SoulEvents.PortalEvent.may_create) != 0,
+                e.get(JAVA_INT, SoulEvents.PortalEvent.creation_radius),
+                type);
+        return EventStates.Fire.of(e, event, () -> {
+                    writeDestination(e, event.getTo());
+                    writeExit(e, event.getSearchRadius(), event.getCanCreatePortal(), event.getCreationRadius());
+                })
+                .stopping(ev -> nowhere(event.getTo()))
+                .follows(JAVA_INT, SoulEvents.PortalEvent.search_radius, v -> event.setSearchRadius((int) v))
+                .followsFlag(SoulEvents.PortalEvent.may_create, event::setCanCreatePortal)
+                .follows(JAVA_INT, SoulEvents.PortalEvent.creation_radius, v -> event.setCreationRadius((int) v));
+    }
+
+    /** As Paper: without a destination or its world the traveller stays. */
+    private static boolean nowhere(Location to) {
+        return to == null || to.getWorld() == null;
+    }
+
+    private static void writeDestination(MemorySegment e, Location to) {
+        if (!nowhere(to)) {
+            Events.writeLocation(e, SoulEvents.PortalEvent.to, to);
+        }
+    }
+
+    private static void writeExit(MemorySegment e, int search, boolean create, int creation) {
+        e.set(JAVA_INT, SoulEvents.PortalEvent.search_radius, search);
+        e.set(JAVA_INT, SoulEvents.PortalEvent.may_create, create ? 1 : 0);
+        e.set(JAVA_INT, SoulEvents.PortalEvent.creation_radius, creation);
     }
 
     private static Events.State transform(MemorySegment e) {
@@ -382,9 +441,11 @@ final class EntityEvents {
         boolean fresh = !made(toId);
         // Paper's zap events come first for a lightning conversion.
         Event zap = e.get(JAVA_INT, SoulEvents.TransformEvent.reason) == SoulEvents.TRANSFORM_REASON_LIGHTNING
-                ? ActionEventsMore.zap(from, to)
+                ? ActionEventsMore.zap(from, bolt(e), to)
                 : null;
-        if (!Events.listens(EntityTransformEvent.class)) {
+        boolean pig = from instanceof org.bukkit.entity.Pig && to instanceof org.bukkit.entity.PigZombie;
+        // Paper asks for a pig with its own event only.
+        if (pig || !Events.listens(EntityTransformEvent.class)) {
             return zap == null ? null : ((VEntity) to).announcedBy(EventStates.Fire.of(e, zap), fresh);
         }
         EntityTransformEvent.TransformReason reason = switch (e.get(JAVA_INT, SoulEvents.TransformEvent.reason)) {
@@ -407,6 +468,14 @@ final class EntityEvents {
                                 ? EventStates.Fire.of(e, transform)
                                 : new EventStates.Fire(e, List.of(zap, transform), null),
                         fresh);
+    }
+
+    /** The bolt of a transformation by lightning; null from servers before events 1.75. */
+    private static org.bukkit.entity.LightningStrike bolt(MemorySegment e) {
+        return NativeProps.hasEvents75()
+                        && entity(e, SoulEvents.TransformEvent.lightning) instanceof org.bukkit.entity.LightningStrike l
+                ? l
+                : null;
     }
 
     /** Whether the server has the entity with this id (made, maybe not added to its world yet). */

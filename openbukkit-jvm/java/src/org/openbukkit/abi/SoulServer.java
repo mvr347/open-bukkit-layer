@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.server 1.12: its constants, records and functions. */
+/** Interface soulshale.server 1.15: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServer {
     private SoulServer() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 12;
+    public static final int VERSION_MINOR = 15;
 
     // Constants tick_flag.
     public static final int TICK_FLAG_FROZEN = 1;
@@ -30,6 +30,13 @@ public final class SoulServer {
     public static final int ACCESS_LIST_BAN = 2;
     public static final int ACCESS_LIST_IP_BAN = 3;
     public static final int ACCESS_LIST_WHITELIST_ON = 4;
+
+    // Constants server_setting.
+    public static final int SERVER_SETTING_WHITELIST = 0;
+    public static final int SERVER_SETTING_WHITELIST_ENFORCED = 1;
+    public static final int SERVER_SETTING_IDLE_TIMEOUT = 2;
+    public static final int SERVER_SETTING_MAX_PLAYERS = 3;
+    public static final int SERVER_SETTING_DEFAULT_GAME_MODE = 4;
 
     /** Record ServerStats: layout, size and field offsets. */
     public static final class ServerStats {
@@ -133,7 +140,7 @@ public final class SoulServer {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.server";
     public static final int MAJOR = 1;
-    public static final int MINOR = 12;
+    public static final int MINOR = 15;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -700,6 +707,81 @@ public final class SoulServer {
         Native.bump();
         try {
             return (int) H_resources.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_setting {
+        static final MethodHandle H = Native.link(T.TABLE, "server.set_setting", 304, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), false);
+    }
+    /** server.set_setting [global] (normal). */
+    public static int set_setting(int plugin, int setting, int value) {
+        Native.bump();
+        try {
+            return (int) H_set_setting.H.invokeExact(plugin, setting, value);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_access_write {
+        static final MethodHandle H = Native.link(T.TABLE, "server.access_write", 312, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+    }
+    /** server.access_write [global] (normal). */
+    public static int access_write(int plugin, MemorySegment entry, int add) {
+        Native.bump();
+        try {
+            return (int) H_access_write.H.invokeExact(plugin, entry, add);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_reload_whitelist {
+        static final MethodHandle H = Native.link(T.TABLE, "server.reload_whitelist", 320, FunctionDescriptor.of(JAVA_INT, JAVA_INT), false);
+    }
+    /** server.reload_whitelist [global] (normal). */
+    public static int reload_whitelist(int plugin) {
+        Native.bump();
+        try {
+            return (int) H_reload_whitelist.H.invokeExact(plugin);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_utc_offset {
+        static final MethodHandle H = Native.link(T.TABLE, "server.utc_offset", 328, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), false);
+    }
+    /** server.utc_offset [global] -> i32 (normal). */
+    public static int utc_offset(int plugin, long unix_ms, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_utc_offset.H.invokeExact(plugin, unix_ms, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_uptime {
+        static final MethodHandle H = Native.link(T.TABLE, "server.uptime", 336, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.uptime [global] -> u64 (normal). */
+    public static int uptime(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_uptime.H.invokeExact(plugin, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

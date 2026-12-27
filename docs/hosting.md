@@ -123,6 +123,9 @@ do not count.
   thread's stack like its own (the `java` launcher leaves it for the same reason).
 - **One JVM per process.** A second instance of the layer in the same process is refused; a
   development reload calls `load` again and reuses the running JVM.
+- **Load it before the worlds exist.** When the layer's own libraries cannot be downloaded, a first `load`
+  ends the process with exit code 1 as long as `soulshale.worlds` lists no world, as Paper's launcher does.
+  With worlds it returns an error and your server goes on.
 
 ## Signals
 

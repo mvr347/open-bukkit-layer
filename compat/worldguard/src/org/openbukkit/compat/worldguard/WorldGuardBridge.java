@@ -17,9 +17,11 @@ import java.util.List;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.openbukkit.NativeServices;
@@ -49,35 +51,43 @@ public final class WorldGuardBridge {
         NativeServices.withdrawProtection();
     }
 
-    private static int check(UUID player, int action, World world, int x, int y, int z, UUID target) {
+    private static int check(
+            UUID player, int action, World world, int x, int y, int z, UUID target, Material block, EntityType type) {
         if (player == null) {
             return ABSTAIN;
         }
         var platform = WorldGuard.getInstance().getPlatform();
         RegionQuery query = platform.getRegionContainer().createQuery();
         var at = BukkitAdapter.adapt(new Location(world, x + 0.5, y, z + 0.5));
-        Entity hit = action == SoulServices.PROTECTION_ACTION_DAMAGE && target != null
+        boolean damage = action == SoulServices.PROTECTION_ACTION_DAMAGE;
+        Entity entity = target != null && (damage || action == SoulServices.PROTECTION_ACTION_INTERACT)
                 ? NativeServices.entity(world, target)
                 : null;
-        if (hit instanceof Player && (target.equals(player) || Entities.isNPC(hit))) {
+        // The entity itself decides, else the type the asking plugin names; null if neither is known.
+        Class<?> kind = entity != null ? entity.getClass() : type == null ? null : type.getEntityClass();
+        boolean npc = entity != null && Entities.isNPC(entity);
+        boolean pvp = damage && UseFlags.isPlayer(kind);
+        if (pvp && (player.equals(target) || npc)) {
             return ABSTAIN;
         }
+        // A question about an entity of an unknown kind is not one about the block there.
+        Material used = target == null && type == null ? block : null;
         Player online = Bukkit.getPlayer(player);
         if (online != null) {
             LocalPlayer who = WorldGuardPlugin.inst().wrapPlayer(online);
-            boolean allowed = hit instanceof Player
+            boolean allowed = pvp
                     ? allowsPvp(query, at, who, NativeServices.location(online))
                     : platform.getSessionManager().hasBypass(who, BukkitAdapter.adapt(world))
-                            || allows(query, at, who, action, hit);
+                            || allows(query, at, who, action, used, kind, npc);
             return allowed ? ABSTAIN : DENY;
         }
         // WorldGuard's bypass check needs the online player, so an offline player has no bypass
         OfflinePlayer offline = Bukkit.getOfflinePlayer(player);
         LocalPlayer who = WorldGuardPlugin.inst().wrapOfflinePlayer(offline);
-        Location left = hit instanceof Player ? offline.getLocation() : null;
+        Location left = pvp ? offline.getLocation() : null;
         for (boolean listed : new boolean[] {false, true}) {
             var as = new OfflineAssociation(who, offline.getName(), listed);
-            if (!(hit instanceof Player ? allowsPvp(query, at, as, left) : allows(query, at, as, action, hit))) {
+            if (!(pvp ? allowsPvp(query, at, as, left) : allows(query, at, as, action, used, kind, npc))) {
                 return DENY;
             }
         }
@@ -98,36 +108,23 @@ public final class WorldGuardBridge {
     }
 
     private static boolean allows(
-            RegionQuery query, com.sk89q.worldedit.util.Location at, RegionAssociable who, int action, Entity hit) {
+            RegionQuery query,
+            com.sk89q.worldedit.util.Location at,
+            RegionAssociable who,
+            int action,
+            Material block,
+            Class<?> kind,
+            boolean npc) {
+        UseFlags.Build build = flags -> query.testBuild(at, who, flags);
         return switch (action) {
-            case SoulServices.PROTECTION_ACTION_PLACE -> query.testBuild(at, who, Flags.BLOCK_PLACE);
-            case SoulServices.PROTECTION_ACTION_BREAK -> query.testBuild(at, who, Flags.BLOCK_BREAK);
-            case SoulServices.PROTECTION_ACTION_INTERACT -> query.testBuild(at, who, Flags.INTERACT);
-            case SoulServices.PROTECTION_ACTION_DAMAGE -> allowsDamage(query, at, who, hit);
+            case SoulServices.PROTECTION_ACTION_PLACE -> build.allows(Flags.BLOCK_PLACE);
+            case SoulServices.PROTECTION_ACTION_BREAK -> build.allows(Flags.BLOCK_BREAK);
+            case SoulServices.PROTECTION_ACTION_INTERACT ->
+                kind != null ? UseFlags.usesEntity(build, kind, npc) : UseFlags.usesBlock(build, block);
+            case SoulServices.PROTECTION_ACTION_DAMAGE -> UseFlags.hurts(build, kind);
             case SoulServices.PROTECTION_ACTION_ENTER -> query.testState(at, who, Flags.ENTRY);
             default -> true;
         };
-    }
-
-    /**
-     * Whether WorldGuard lets a player hurt an entity that is no player: always a hostile or ambient
-     * one, others by the flag of their kind. One the server does not know counts as an animal.
-     */
-    private static boolean allowsDamage(
-            RegionQuery query, com.sk89q.worldedit.util.Location at, RegionAssociable who, Entity hit) {
-        if (hit == null) {
-            return query.testBuild(at, who, Flags.DAMAGE_ANIMALS);
-        }
-        if (Entities.isHostile(hit) || Entities.isAmbient(hit)) {
-            return true;
-        }
-        if (Entities.isVehicle(hit.getType())) {
-            return query.testBuild(at, who, Flags.DESTROY_VEHICLE);
-        }
-        if (Entities.isConsideredBuildingIfUsed(hit)) {
-            return query.testBuild(at, who);
-        }
-        return query.testBuild(at, who, Entities.isNonHostile(hit) ? Flags.DAMAGE_ANIMALS : Flags.INTERACT);
     }
 
     /**

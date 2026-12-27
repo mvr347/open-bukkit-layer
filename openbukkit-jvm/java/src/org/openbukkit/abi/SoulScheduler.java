@@ -8,17 +8,18 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.scheduler 1.2: its constants, records and functions. */
+/** Interface soulshale.scheduler 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulScheduler {
     private SoulScheduler() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 2;
+    public static final int VERSION_MINOR = 3;
 
     // Constants task_flag.
     public static final int TASK_FLAG_BETWEEN_TICKS = 1;
+    public static final int TASK_FLAG_CONCURRENT = 2;
 
     /** Record TaskSpec: layout, size and field offsets. */
     public static final class TaskSpec {
@@ -56,7 +57,7 @@ public final class SoulScheduler {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.scheduler";
     public static final int MAJOR = 1;
-    public static final int MINOR = 2;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

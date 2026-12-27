@@ -138,6 +138,7 @@ final class SelfTest844 {
             check(maps.height(1, 500, 20, 0) == Integer.MIN_VALUE, "a chunk that is not loaded goes to the server");
             w.loaded = true;
             handedOver(w);
+            identityOnlyReads();
         } finally {
             Native.epoch = saved;
         }
@@ -176,6 +177,26 @@ final class SelfTest844 {
             check(
                     cache.again(1, -2, 4, 20) == -1,
                     "a thread that handed the callback over never reads what another owner changed");
+        } finally {
+            Ctx.set(before);
+        }
+    }
+
+    /**
+     * Asking whether a container's block entity is still the same one, as every slot of a chest a
+     * plugin opened does, keeps the read epoch: the slots read before stay valid.
+     */
+    private static void identityOnlyReads() {
+        java.lang.foreign.MemorySegment before = Ctx.callback();
+        try {
+            Ctx.set(java.lang.foreign.MemorySegment.ofAddress(8));
+            long epoch = Native.epoch;
+            try {
+                VMenuTarget.original(new VirtualStorage.Block(0, 1, 2, 3, 4));
+            } catch (UnsupportedOperationException e) {
+                // the self test runs without a server
+            }
+            check(Native.epoch == epoch, "the identity of a block entity is read without a new epoch");
         } finally {
             Ctx.set(before);
         }

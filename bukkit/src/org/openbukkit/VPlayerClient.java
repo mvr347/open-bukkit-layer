@@ -442,11 +442,6 @@ public interface VPlayerClient extends Player, VPlayerProgress {
         SoulPlayers.transfer(Native.plugin, s.uuid(getUniqueId()), s.str(host), port);
     }
 
-    @Override
-    default void kick(Component reason, org.bukkit.event.player.PlayerKickEvent.Cause cause) {
-        kick(reason);
-    }
-
     /** Points a level takes to fill, as Vanilla counts them. */
     static int pointsForLevel(int level) {
         return level >= 30 ? 112 + (level - 30) * 9 : level >= 15 ? 37 + (level - 15) * 5 : 7 + level * 2;

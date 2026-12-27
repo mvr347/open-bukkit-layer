@@ -477,6 +477,9 @@ public interface NmsHost {
         return vanilla;
     }
 
+    /** The folder of a world's dimension, which has its {@code data} folder. */
+    java.nio.file.Path dimensionFolder(String dimension);
+
     /** A world's seed. */
     default long seed(String dimension) {
         return 0;
@@ -662,6 +665,16 @@ public interface NmsHost {
         return false;
     }
 
+    /** How far a chunk is loaded, what ticks in it included; never loads it, from any thread. */
+    default net.minecraft.server.level.FullChunkStatus chunkStatus(String dimension, int chunkX, int chunkZ) {
+        return net.minecraft.server.level.FullChunkStatus.INACCESSIBLE;
+    }
+
+    /** Whether a loaded chunk's stored entities are in the world ({@code Chunk.isEntitiesLoaded}). */
+    default boolean entitiesLoaded(String dimension, int chunkX, int chunkZ) {
+        return false;
+    }
+
     /** Sends a block as it is now to the players who see its chunk ({@code ServerChunkCache.blockChanged}). */
     default void resendBlock(String dimension, int x, int y, int z) {}
 
@@ -686,6 +699,19 @@ public interface NmsHost {
      * (MythicMobs): the entity gets it in Soulshale too ({@code Attributable.registerAttribute}).
      */
     default void registerAttribute(UUID entity, String attribute) {}
+
+    /** The highest value of an attribute on the server; NaN when the server does not say it. */
+    default double attributeMax(String attribute) {
+        return Double.NaN;
+    }
+
+    /**
+     * Sets the highest value of an attribute for the whole server ({@link AttributeMaxima}, any
+     * thread); false when the server cannot or does not take it.
+     */
+    default boolean attributeMax(String attribute, double max) {
+        return false;
+    }
 
     /**
      * A recipe a plugin adds to Mojang's recipe manager ({@code RecipeManager.addRecipe},

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.openbukkit.apis;
 
-/** A failed call of another plugin's function. {@link #code} says whether the function ran. */
+/**
+ * A failed call of another plugin's function. {@link #code} says whether the function ran. Also a question
+ * of {@link Protection} without an answer, which changed nothing: you may ask it again.
+ */
 public final class PluginCallException extends RuntimeException {
     private static final long serialVersionUID = 1;
 

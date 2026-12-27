@@ -4,6 +4,8 @@ package com.comphenix.protocol.wrappers;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.openbukkit.MojangValues;
+import org.openbukkit.compat.protocollib.Handles;
 import org.openbukkit.compat.protocollib.Nbt;
 
 /**
@@ -13,6 +15,8 @@ import org.openbukkit.compat.protocollib.Nbt;
 public class WrappedChatComponent extends AbstractWrapper implements ClonableWrapper {
     private String json;
     private byte[] nbt;
+    /** Mojang's component once a plugin has it: it may append to it, so it holds the text from then on. */
+    private Object mojang;
 
     private WrappedChatComponent(String json, byte[] nbt) {
         super(WrappedChatComponent.class);
@@ -28,6 +32,9 @@ public class WrappedChatComponent extends AbstractWrapper implements ClonableWra
 
     /** The component as network NBT. */
     public byte[] toNbt() {
+        if (mojang != null) {
+            return MojangValues.componentNbt(mojang);
+        }
         if (nbt == null) {
             nbt = Nbt.fromJson(getJson());
         }
@@ -43,6 +50,11 @@ public class WrappedChatComponent extends AbstractWrapper implements ClonableWra
         }
         if (handle instanceof String s) {
             return fromJson(s);
+        }
+        if (Handles.is(handle, MojangValues.Kind.COMPONENT)) {
+            WrappedChatComponent w = new WrappedChatComponent(null, null);
+            w.mojang = handle;
+            return w;
         }
         throw new IllegalArgumentException("Open Bukkit Layer: not a chat component: " + handle);
     }
@@ -64,7 +76,24 @@ public class WrappedChatComponent extends AbstractWrapper implements ClonableWra
                 .serialize(LegacyComponentSerializer.legacySection().deserialize(message)));
     }
 
+    /** Mojang's component in NMS mode. */
+    @Override
+    public Object getHandle() {
+        if (mojang == null && MojangValues.ready()) {
+            mojang = MojangValues.component(toNbt());
+        }
+        return Handles.or(mojang, handle);
+    }
+
+    @Override
+    public Class<?> getHandleType() {
+        return Handles.type(MojangValues.Kind.COMPONENT, handleType);
+    }
+
     public String getJson() {
+        if (mojang != null) {
+            return Nbt.toJson(toNbt());
+        }
         if (json == null) {
             json = Nbt.toJson(nbt);
         }
@@ -74,11 +103,12 @@ public class WrappedChatComponent extends AbstractWrapper implements ClonableWra
     public void setJson(String json) {
         this.json = json;
         this.nbt = null;
+        this.mojang = null;
     }
 
     @Override
     public WrappedChatComponent deepClone() {
-        return new WrappedChatComponent(json, nbt);
+        return mojang != null ? fromNbt(toNbt()) : new WrappedChatComponent(json, nbt);
     }
 
     @Override

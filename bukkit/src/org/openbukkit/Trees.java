@@ -108,6 +108,15 @@ final class Trees {
      */
     private static List<Placed> place(
             VWorld world, Location at, java.util.Random random, TreeType type, boolean capture) {
+        // The server grows nothing beside a chunk that is not loaded; on Paper the tree loads it.
+        int cx = at.getBlockX() >> 4, cz = at.getBlockZ() >> 4;
+        for (int x = cx - 1; x <= cx + 1; x++) {
+            for (int z = cz - 1; z <= cz + 1; z++) {
+                if (!world.isChunkLoaded(x, z)) {
+                    NativeAccess.loadChunk(world.id, x, z);
+                }
+            }
+        }
         return plan(world, at, random, type, capture, null, 0, 0, 0);
     }
 

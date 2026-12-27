@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.openbukkit.nms;
+
+import static org.openbukkit.nms.SelfTest.check;
+
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.papermc.paper.network.ChannelInitializeListenerHolder;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * What plugins' handlers see of a connection's end: never on the server thread, where Paper refuses
+ * the asynchronous events they fire there (GrimAC's quit event).
+ */
+final class TapCloseSelfTest {
+    private TapCloseSelfTest() {}
+
+    private static final byte[] KEEP =
+            Nms.encode(new net.minecraft.network.protocol.game.ServerboundChatCommandPacket("keep"));
+    /** Each channel's end as its handlers saw it: "listener" or "inactive", and the server thread if it was that. */
+    private static final List<String> SEEN = new CopyOnWriteArrayList<>();
+
+    private static volatile CountDownLatch blocked = new CountDownLatch(0);
+
+    static void run(FakeHost host) throws Exception {
+        var key = net.kyori.adventure.key.Key.key("selftest", "close");
+        ChannelInitializeListenerHolder.addListener(key, channel -> {
+            channel.closeFuture().addListener(f -> {
+                blocked.await();
+                see("listener");
+            });
+            channel.pipeline().addBefore("decoder", "selftest-close", new ChannelInboundHandlerAdapter() {
+                @Override
+                public void channelInactive(ChannelHandlerContext ctx) {
+                    see("inactive");
+                    ctx.fireChannelInactive();
+                }
+            });
+        });
+        Taps.check();
+        quitAndStop(host);
+        kickedByAPlugin(host);
+        rejoin();
+        tasks();
+        ChannelInitializeListenerHolder.removeListener(key);
+        check(InlineLoop.shutdownThreads(1000), "the handlers' threads end");
+    }
+
+    private static void see(String what) {
+        SEEN.add(Nms.host().isServerThread() ? what + " on the server thread" : what);
+    }
+
+    private static TapChannel play(long connection, UUID player) {
+        byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 2};
+        Taps.packet(
+                Taps.SERVERBOUND,
+                Taps.HANDSHAKE,
+                connection,
+                null,
+                "127.0.0.1:" + (5100 + connection),
+                handshake,
+                null);
+        Taps.packet(Taps.SERVERBOUND, Taps.PLAY, connection, player, null, KEEP, null);
+        return Taps.channel(player);
+    }
+
+    /** A quit does not wait for the handlers; the layer's stop does. */
+    private static void quitAndStop(FakeHost host) {
+        UUID player = UUID.randomUUID();
+        TapChannel c = play(40, player);
+        blocked = new CountDownLatch(1);
+        Nms.quit(player);
+        check(SEEN.isEmpty() && Taps.channel(player) == null, "a quit does not wait for a handler that blocks");
+        CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS).execute(() -> blocked.countDown());
+        Nms.awaitCloses();
+        check(
+                SEEN.equals(List.of("listener", "inactive")) && !c.isOpen() && !host.kicked.contains(player),
+                "the stop waits until the handlers saw a quit, off the server thread " + SEEN);
+        SEEN.clear();
+    }
+
+    /** A plugin closes the channel on the server thread: the player is kicked, then quits. */
+    private static void kickedByAPlugin(FakeHost host) throws Exception {
+        UUID player = UUID.randomUUID();
+        TapChannel c = play(41, player);
+        check(c.close().awaitUninterruptibly(5000), "a plugin's close on the server thread ends");
+        for (int i = 0; i < 500 && !host.kicked.contains(player); i++) {
+            Thread.sleep(10);
+        }
+        boolean kicked = host.kicked.contains(player);
+        Nms.quit(player);
+        Nms.awaitCloses();
+        check(
+                SEEN.equals(List.of("listener", "inactive")) && kicked,
+                "the handlers see a kick off the server thread " + SEEN);
+        SEEN.clear();
+    }
+
+    /** The same player is back while a handler still sees the old connection's end. */
+    private static void rejoin() throws Exception {
+        UUID player = UUID.randomUUID();
+        TapChannel old = play(42, player);
+        blocked = new CountDownLatch(1);
+        Nms.quit(player);
+        CompletableFuture<TapChannel> joined = new CompletableFuture<>();
+        Thread network = new Thread(
+                () -> {
+                    try {
+                        TapChannel c = play(43, player);
+                        SEEN.add("back");
+                        joined.complete(c);
+                    } catch (Throwable t) {
+                        joined.completeExceptionally(t);
+                    }
+                },
+                "selftest-network");
+        network.setDaemon(true);
+        network.start();
+        Thread.sleep(100);
+        blocked.countDown();
+        TapChannel c = joined.get(5, TimeUnit.SECONDS);
+        Nms.awaitCloses();
+        check(
+                SEEN.equals(List.of("listener", "inactive", "back"))
+                        && c != old
+                        && !old.isOpen()
+                        && c.isActive()
+                        && c.pipeline().get("selftest-close") != null
+                        && Taps.channel(player) == c,
+                "a player who is back at once keeps the new connection, its handlers see the old one's end first "
+                        + SEEN);
+        SEEN.clear();
+        // A handler that never returns does not keep the player out.
+        blocked = new CountDownLatch(1);
+        Nms.quit(player);
+        TapChannel again = CompletableFuture.supplyAsync(() -> play(44, player)).get(5, TimeUnit.SECONDS);
+        blocked.countDown();
+        Nms.awaitCloses();
+        check(
+                again.isActive() && Taps.channel(player) == again && SEEN.equals(List.of("listener", "inactive")),
+                "a handler that blocks does not keep a player from joining " + SEEN);
+        Nms.quit(player);
+        Nms.awaitCloses();
+        SEEN.clear();
+    }
+
+    /** Plugins' tasks queued on the server thread run off it, in order with what follows them. */
+    private static void tasks() throws Exception {
+        UUID player = UUID.randomUUID();
+        TapChannel c = play(45, player);
+        CountDownLatch ran = new CountDownLatch(1);
+        c.eventLoop().execute(task(() -> see("task")));
+        c.eventLoop().execute(task(() -> {
+            see("after");
+            ran.countDown();
+        }));
+        check(
+                ran.await(5, TimeUnit.SECONDS) && SEEN.equals(List.of("task", "after")),
+                "a plugin's tasks of the server thread run off it, in order " + SEEN);
+        check(
+                c.eventLoop().submit(() -> Nms.host().isServerThread()).get(5, TimeUnit.SECONDS),
+                "a submitted one, whose result the server thread may wait for, runs at once");
+        Nms.quit(player);
+        Nms.awaitCloses();
+        SEEN.clear();
+    }
+
+    /** A task whose class is none of the layer's, whose own tasks may run on the server thread. */
+    private static Runnable task(Runnable run) {
+        return (Runnable) java.lang.reflect.Proxy.newProxyInstance(
+                TapCloseSelfTest.class.getClassLoader(), new Class<?>[] {Runnable.class}, (proxy, method, args) -> {
+                    run.run();
+                    return null;
+                });
+    }
+}

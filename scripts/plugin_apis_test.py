@@ -89,6 +89,8 @@ def main():
         shutil.copytree(args.wasm_layer, os.path.join(plugins, "wasm"))
         shutil.copy2(os.path.join(args.out, "kinds", "apis-rust.soul"), plugins)
         shutil.copy2(os.path.join(args.out, "kinds", "apis-wasm.wasm"), os.path.join(plugins, "wasm"))
+        if args.costs:
+            shutil.copy2(os.path.join(args.out, "kinds-2", "apis-wasm-2.wasm"), os.path.join(plugins, "wasm"))
     with open(os.path.join(work, "server.properties"), "w") as fh:
         fh.write(pt.PROPERTIES.format(port=args.port))
     with open(os.path.join(work, "eula.txt"), "w") as fh:

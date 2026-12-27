@@ -5,6 +5,8 @@ import java.lang.reflect.Type;
 import java.util.Optional;
 import java.util.UUID;
 import org.bukkit.inventory.ItemStack;
+import org.openbukkit.MojangValues;
+import org.openbukkit.compat.protocollib.Handles;
 
 /**
  * Entity metadata types. On Soulshale only the serializer registry is used: metadata travels as
@@ -16,7 +18,7 @@ public class WrappedDataWatcher {
                 "Open Bukkit Layer: WrappedDataWatcher is not supported; use WrappedDataValue lists (ENTITY_METADATA)");
     }
 
-    /** The type of a metadata value; its handle is the serializer's network id. */
+    /** The type of a metadata value; outside NMS mode its handle is the serializer's network id. */
     public static class Serializer extends AbstractWrapper {
         private final Type type;
         private final boolean optional;
@@ -29,7 +31,24 @@ public class WrappedDataWatcher {
             super(Integer.class);
             this.type = type;
             this.optional = optional;
-            this.handle = handle;
+            this.handle = networkId(handle);
+        }
+
+        /** Mojang's serializer in NMS mode. */
+        @Override
+        public Object getHandle() {
+            return handle instanceof Integer id ? Handles.or(MojangValues.serializer(id), handle) : handle;
+        }
+
+        @Override
+        public Class<?> getHandleType() {
+            return Handles.type(MojangValues.Kind.SERIALIZER, handleType);
+        }
+
+        private static Object networkId(Object handle) {
+            return Handles.is(handle, MojangValues.Kind.SERIALIZER)
+                    ? (Object) MojangValues.serializerId(handle)
+                    : handle;
         }
 
         /** The serializer's network id. */
@@ -138,7 +157,7 @@ public class WrappedDataWatcher {
         }
 
         public static Serializer fromHandle(Object handle) {
-            Serializer s = handle instanceof Integer id ? byId(id) : null;
+            Serializer s = Serializer.networkId(handle) instanceof Integer id ? byId(id) : null;
             if (s == null) {
                 throw new IllegalArgumentException("Unknown serializer " + handle);
             }
@@ -184,7 +203,12 @@ public class WrappedDataWatcher {
         private final Serializer serializer;
 
         public WrappedDataWatcherObject(Object handle) {
-            throw new UnsupportedOperationException("Open Bukkit Layer: data watcher objects have no handle");
+            if (!Handles.is(handle, MojangValues.Kind.ACCESSOR)) {
+                throw new UnsupportedOperationException("Open Bukkit Layer: data watcher objects have no handle");
+            }
+            int[] accessor = MojangValues.readAccessor(handle);
+            this.index = accessor[0];
+            this.serializer = Registry.byId(accessor[1]);
         }
 
         public WrappedDataWatcherObject(int index, Serializer serializer) {
@@ -206,12 +230,13 @@ public class WrappedDataWatcher {
             }
         }
 
+        /** Mojang's accessor in NMS mode. */
         public Object getHandle() {
-            return this;
+            return serializer == null ? this : Handles.or(MojangValues.accessor(index, serializer.id()), this);
         }
 
         public Class<?> getHandleType() {
-            return WrappedDataWatcherObject.class;
+            return Handles.type(MojangValues.Kind.ACCESSOR, WrappedDataWatcherObject.class);
         }
 
         @Override

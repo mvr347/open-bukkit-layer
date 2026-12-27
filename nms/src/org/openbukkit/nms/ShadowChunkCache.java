@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.openbukkit.nms;
 
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ChunkResult;
@@ -8,6 +9,8 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.SavedDataStorage;
 
 /**
  * The chunk source of a shadow level: a shell without Mojang's chunk system ({@link
@@ -25,6 +28,33 @@ final class ShadowChunkCache extends ServerChunkCache {
 
     private ShadowLevel shadow() {
         return (ShadowLevel) Fields.get(this, ServerChunkCache.class, "level");
+    }
+
+    private PluginDataStorage dataStorage;
+
+    /** Saved data of plugins' own types in the {@code data} folder of the world's dimension. */
+    @Override
+    public synchronized SavedDataStorage getDataStorage() {
+        if (dataStorage == null) {
+            Path folder = Nms.host().dimensionFolder(shadow().dimensionName()).resolve(LevelResource.DATA.id());
+            if (folder.toAbsolutePath()
+                    .normalize()
+                    .equals(Nms.dataDir().toAbsolutePath().normalize())) {
+                // one writer for a folder
+                return Nms.server().getDataStorage();
+            }
+            dataStorage = new PluginDataStorage(folder, shadow().registryAccess());
+        }
+        return dataStorage;
+    }
+
+    /** {@link #getDataStorage} when a plugin used it, else null; {@code forget}: the next use reads the files anew. */
+    synchronized PluginDataStorage openedDataStorage(boolean forget) {
+        PluginDataStorage opened = dataStorage;
+        if (forget) {
+            dataStorage = null;
+        }
+        return opened;
     }
 
     /** Soulshale's chunk when it is loaded, else (and on a Netty event loop) null. */

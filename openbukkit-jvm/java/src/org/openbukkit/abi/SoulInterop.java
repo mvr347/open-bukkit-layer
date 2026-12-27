@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.interop 1.1: its constants, records and functions. */
+/** Interface soulshale.interop 1.2: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulInterop {
     private SoulInterop() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 1;
+    public static final int VERSION_MINOR = 2;
 
     // Constants interop_status.
     public static final int INTEROP_STATUS_BUSY = 13;
@@ -149,6 +149,20 @@ public final class SoulInterop {
             ADDRESS.withName("user")).withName("ReplySpec");
     }
 
+    /** Record NoWaitCall: layout, size and field offsets. */
+    public static final class NoWaitCall {
+        private NoWaitCall() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long run = 8;
+        public static final long user = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("run"),
+            ADDRESS.withName("user")).withName("NoWaitCall");
+    }
+
     /** Record CallReply: layout, size and field offsets. */
     public static final class CallReply {
         private CallReply() {}
@@ -208,12 +222,13 @@ public final class SoulInterop {
         private Fn() {}
         public static final FunctionDescriptor FunctionFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
         public static final FunctionDescriptor ReplyFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor NoWaitFn = FunctionDescriptor.ofVoid(ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.interop";
     public static final int MAJOR = 1;
-    public static final int MINOR = 1;
+    public static final int MINOR = 2;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -334,6 +349,36 @@ public final class SoulInterop {
         Native.bump();
         try {
             return (int) H_apis.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_no_wait {
+        static final MethodHandle H = Native.link(T.TABLE, "interop.no_wait", 64, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** interop.no_wait [host] (normal). */
+    public static int no_wait(int plugin, MemorySegment call) {
+        Native.bump();
+        try {
+            return (int) H_no_wait.H.invokeExact(plugin, call);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_must_not_wait {
+        static final MethodHandle H = Native.link(T.TABLE, "interop.must_not_wait", 72, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** interop.must_not_wait [host] -> Bool (normal). */
+    public static int must_not_wait(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_must_not_wait.H.invokeExact(plugin, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

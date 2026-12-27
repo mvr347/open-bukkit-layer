@@ -17,6 +17,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -24,15 +25,21 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongFunction;
+import org.bukkit.World;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.Plugin;
 import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
 import org.openbukkit.abi.SoulHosting;
 import org.openbukkit.abi.SoulInterop;
+import org.openbukkit.abi.SoulServices;
 import org.openbukkit.jvm.Native;
 
 /**
- * Calls between plugins of every kind ({@code soulshale.interop}) for the library Java plugins
+ * Calls between plugins of every kind ({@code soulshale.interop}) and questions to protection plugins
+ * ({@code soulshale.services}) for the library Java plugins
  * bring along ({@code plugin-apis/}, {@code org.openbukkit.apis.PluginApis}). The library finds this
  * class by its name and calls these methods, so they take and give only the JDK's and Bukkit's
  * types, and none may change once a layer with it is released; new ones may come.
@@ -51,6 +58,8 @@ public final class PluginCalls {
 
     private static final int EVENTS_WITH_PUBLISH = 65;
     private static final int HOSTING_WITH_IDENTITIES = 5;
+    private static final int INTEROP_WITH_NO_WAIT = 2;
+    private static final int SERVICES_WITH_SUBJECTS = 3;
 
     /** A plugin's identity; {@code number} 0 when another plugin has its id. */
     private record Identity(int number, String id) {}
@@ -97,11 +106,15 @@ public final class PluginCalls {
     private static final ThreadLocal<ArrayDeque<ByteArrayOutputStream>> ANSWERS =
             ThreadLocal.withInitial(ArrayDeque::new);
 
+    /** What this thread's {@code interop.no_wait} is about to run. */
+    private static final ThreadLocal<Runnable> NO_WAIT = new ThreadLocal<>();
+
     /** The callbacks, made at the first use. */
     private static final class Stubs {
         static final MemorySegment FUNCTION = stub("function", SoulInterop.Fn.FunctionFn);
         static final MemorySegment REPLY = stub("reply", SoulInterop.Fn.ReplyFn);
         static final MemorySegment EVENT = stub("event", SoulEvents.Fn.EventFn);
+        static final MemorySegment NO_WAIT = stub("noWait", SoulInterop.Fn.NoWaitFn);
         static final MemorySegment ANSWER =
                 stub("answerBytes", FunctionDescriptor.ofVoid(ADDRESS, SoulCore.Bytes.LAYOUT));
 
@@ -629,6 +642,186 @@ public final class PluginCalls {
             Ctx.set(previous);
         }
         return SoulCore.STATUS_OK;
+    }
+
+    // ----- Protection
+
+    /** Whether the server's protection plugins of every kind can be asked. */
+    public static boolean protection() {
+        return available()
+                && SoulInterop.hostMinor() >= INTEROP_WITH_NO_WAIT
+                && SoulServices.hostMinor() >= SERVICES_WITH_SUBJECTS;
+    }
+
+    /**
+     * Whether a player (null: none) may do {@code action} ({@code SoulServices.protection_action})
+     * at a block, a {@code Boolean}. {@code block}, {@code type} and {@code entity} name what it is
+     * about, each null when it is not known.
+     */
+    public static Object[] may(
+            Plugin plugin,
+            UUID player,
+            int action,
+            World world,
+            int x,
+            int y,
+            int z,
+            BlockData block,
+            EntityType type,
+            UUID entity) {
+        return ask(plugin, world, handle -> {
+            int state = block == null ? SoulCore.BLOCK_STATE_NONE : VLimitedRegion.stateId(block);
+            int kind = type == null || type == EntityType.UNKNOWN
+                    ? 0
+                    : Api.key(type.getKey().toString());
+            var s = Native.scratch();
+            MemorySegment query = s.alloc(SoulServices.ProtectionQuery.SIZE);
+            query.fill((byte) 0);
+            query.set(JAVA_INT, SoulServices.ProtectionQuery.size, (int) SoulServices.ProtectionQuery.SIZE);
+            query.set(JAVA_INT, SoulServices.ProtectionQuery.action, action);
+            put(query, SoulServices.ProtectionQuery.player, player);
+            query.asSlice(SoulServices.ProtectionQuery.world, SoulCore.WorldHandle.SIZE)
+                    .copyFrom(s.world(handle));
+            query.asSlice(SoulServices.ProtectionQuery.pos, SoulCore.BlockPos.SIZE)
+                    .copyFrom(s.pos(x, y, z));
+            put(query, SoulServices.ProtectionQuery.target, entity);
+            query.set(JAVA_INT, SoulServices.ProtectionQuery.state, state);
+            query.set(JAVA_INT, SoulServices.ProtectionQuery.entity_type, kind);
+            MemorySegment out = s.alloc(4);
+            int status = SoulServices.may(Native.plugin, query, out);
+            return status == SoulCore.STATUS_OK ? ok(out.get(JAVA_INT, 0) != 0) : hostFailed(status);
+        });
+    }
+
+    /**
+     * The same for a box, both corners inclusive; the value is {@code {Integer answer, long[]
+     * refused}}: one of {@code SoulServices.protection_answer} for the whole box, and one bit per
+     * block, the lowest of the first word first, x before z before y.
+     */
+    public static Object[] mayArea(
+            Plugin plugin,
+            UUID player,
+            int action,
+            World world,
+            int minX,
+            int minY,
+            int minZ,
+            int maxX,
+            int maxY,
+            int maxZ) {
+        return ask(plugin, world, handle -> {
+            double volume = (maxX - (double) minX + 1) * (maxY - (double) minY + 1) * (maxZ - (double) minZ + 1);
+            // One word for a box that cannot have a mask: the server says why.
+            int words = volume >= 1 && volume <= SoulServices.PROTECTION_LIMITS_MAX_MASK_VOLUME
+                    ? ((int) volume + Long.SIZE - 1) / Long.SIZE
+                    : 1;
+            var s = Native.scratch();
+            MemorySegment query = s.alloc(SoulServices.ProtectionAreaQuery.SIZE);
+            query.fill((byte) 0);
+            query.set(JAVA_INT, SoulServices.ProtectionAreaQuery.size, (int) SoulServices.ProtectionAreaQuery.SIZE);
+            query.set(JAVA_INT, SoulServices.ProtectionAreaQuery.action, action);
+            put(query, SoulServices.ProtectionAreaQuery.player, player);
+            query.asSlice(SoulServices.ProtectionAreaQuery.world, SoulCore.WorldHandle.SIZE)
+                    .copyFrom(s.world(handle));
+            MemorySegment box = query.asSlice(SoulServices.ProtectionAreaQuery.area, SoulCore.BlockBox.SIZE);
+            box.asSlice(SoulCore.BlockBox.min, SoulCore.BlockPos.SIZE).copyFrom(s.pos(minX, minY, minZ));
+            box.asSlice(SoulCore.BlockBox.max, SoulCore.BlockPos.SIZE).copyFrom(s.pos(maxX, maxY, maxZ));
+            MemorySegment refused = s.alloc((long) words * Long.BYTES);
+            refused.fill((byte) 0);
+            MemorySegment out = s.alloc(4);
+            int status = SoulServices.may_area(Native.plugin, query, s.items(refused, words), out);
+            return status == SoulCore.STATUS_OK
+                    ? ok(new Object[] {out.get(JAVA_INT, 0), refused.toArray(JAVA_LONG)})
+                    : hostFailed(status);
+        });
+    }
+
+    /**
+     * Asks the protection plugins about {@code world}; {@code question} gets its handle. Off the main
+     * thread none of them waits for another thread, as in {@link #call}: {@code
+     * INTEROP_STATUS_BUSY} instead.
+     */
+    private static Object[] ask(Plugin plugin, World world, LongFunction<Object[]> question) {
+        if (!Ctx.mine() && Ctx.primary()) {
+            return failed(SoulCore.STATUS_WRONG_PHASE, "protection plugins are asked from onEnable on");
+        }
+        synchronized (IDENTITIES) {
+            if (!plugin.isEnabled() && CLOSED.contains(plugin.getClass().getClassLoader())) {
+                return failed(SoulCore.STATUS_DISABLED, plugin.getName() + " is disabled");
+            }
+        }
+        if (!(world instanceof VWorld known)) {
+            return failed(SoulCore.STATUS_INVALID_ARGUMENT, "the place is in no world of this server");
+        }
+        long handle;
+        try {
+            handle = Api.handle(known.id);
+        } catch (IllegalStateException e) {
+            return failed(SoulCore.STATUS_INVALID_ARGUMENT, "the world " + known.getName() + " is not loaded");
+        }
+        if (Ctx.mine()) {
+            // Writes that wait are made first: a protection plugin may look at the world.
+            Ctx.callback();
+            return question.apply(handle);
+        }
+        Object[][] result = new Object[1][];
+        Throwable[] thrown = new Throwable[1];
+        int status = withoutWaiting(() -> {
+            try {
+                result[0] = question.apply(handle);
+            } catch (Throwable t) {
+                thrown[0] = t;
+            }
+        });
+        if (thrown[0] != null) {
+            throw Native.rethrow(thrown[0]);
+        }
+        if (result[0] != null) {
+            return result[0];
+        }
+        return status != SoulCore.STATUS_OK
+                ? hostFailed(status)
+                : failed(SoulCore.STATUS_DISABLED, "the Open Bukkit Layer is being reloaded");
+    }
+
+    /** Runs {@code ask} on this thread in {@code interop.no_wait}; the status. {@code ask} must not throw. */
+    private static int withoutWaiting(Runnable ask) {
+        var s = Native.scratch();
+        MemorySegment call = s.alloc(SoulInterop.NoWaitCall.SIZE);
+        call.fill((byte) 0);
+        call.set(JAVA_INT, SoulInterop.NoWaitCall.size, (int) SoulInterop.NoWaitCall.SIZE);
+        call.set(ADDRESS, SoulInterop.NoWaitCall.run, Stubs.NO_WAIT);
+        NO_WAIT.set(ask);
+        try {
+            return SoulInterop.no_wait(Native.plugin, call);
+        } finally {
+            NO_WAIT.remove();
+        }
+    }
+
+    /** The upcall: what {@link #withoutWaiting} runs. */
+    @SuppressWarnings("unused")
+    private static void noWait(MemorySegment user) {
+        Runnable ask = NO_WAIT.get();
+        NO_WAIT.remove();
+        ask.run();
+    }
+
+    /** Whether another thread may be waiting for this one, so that it must not wait for a world. */
+    static boolean mustNotWait() {
+        if (SoulInterop.hostMinor() < INTEROP_WITH_NO_WAIT) {
+            return false;
+        }
+        MemorySegment out = Native.scratch().alloc(4);
+        return SoulInterop.must_not_wait(Native.plugin, out) == SoulCore.STATUS_OK && out.get(JAVA_INT, 0) != 0;
+    }
+
+    /** Writes a UUID into a record of zeros; null: none. */
+    private static void put(MemorySegment record, long offset, UUID id) {
+        if (id != null) {
+            record.set(JAVA_LONG, offset + SoulCore.Uuid.hi, id.getMostSignificantBits());
+            record.set(JAVA_LONG, offset + SoulCore.Uuid.lo, id.getLeastSignificantBits());
+        }
     }
 
     // ----- What there is

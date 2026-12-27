@@ -332,7 +332,7 @@ final class FakePlayers {
         boolean moved = false;
         byte[] body;
         for (int i = 0; i < KEPT_PACKETS && (body = Nms.host().takeFakePacket(uuid)) != null; i++) {
-            net.minecraft.network.protocol.Packet<?> packet = Nms.decodeClientbound(body);
+            net.minecraft.network.protocol.Packet<?> packet = Nms.decode(true, body);
             if (packet instanceof ClientboundSetEntityMotionPacket m && m.id() == p.getId()) {
                 moved = true;
                 if (fake.echoAt == tick) {

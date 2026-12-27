@@ -58,6 +58,7 @@ public final class SelfTest {
                 (heap1 - heap0) >> 20,
                 ManagementFactory.getClassLoadingMXBean().getLoadedClassCount());
 
+        attributeMaxima(host);
         UUID uuid = UUID.randomUUID();
         ServerPlayer player = Nms.player(uuid);
         check(player != null && player.getId() == 42, "player mirror with the server's id");
@@ -117,6 +118,8 @@ public final class SelfTest {
 
         SelfTestChunkViews.run((ShadowLevel) level, host.chunks);
         SelfTestChunkViews.viewers(host, player);
+        host.worldFolder = packs;
+        SelfTestData.run(level);
         valuesAndPaperMembers();
         // Method handles: reflection would resolve every method's types, also getBukkitEntity()'s CraftBukkit ones.
         var lookup = java.lang.invoke.MethodHandles.publicLookup();
@@ -158,12 +161,14 @@ public final class SelfTest {
                 "a forced ride mounts a player as Paper's does, an unforced one does not (sit plugins)");
         onHead.stopRiding();
         levelMembers(level, player);
+        tickingChunks(level);
         worldMembers(level);
         paperChunks(level);
         lateTap(uuid, player);
         channelListeners();
         LoginSelfTest.loginWhileATimerWaits();
         objectHandlers();
+        TapCloseSelfTest.run(host);
         fakePlayers(host, level);
         fakePlayersLater(host, level);
         System.gc();
@@ -241,6 +246,11 @@ public final class SelfTest {
         check(!host.placed.containsKey(id), "PlayerList.remove lets it quit");
         Nms.quit(id);
         check(Nms.server().getPlayerList().getPlayer(id) == null, "out of the player list");
+        for (int i = 0; i < 3; i++) {
+            // The channel closes and tells its connection in tasks of its loop.
+            VirtualChannel.loop().submit(() -> {}).syncUninterruptibly();
+        }
+        check(!host.kicked.contains(id), "its channel's end kicks nobody: the player may be back already");
     }
 
     /**
@@ -401,6 +411,28 @@ public final class SelfTest {
                 "Paper's ServerLoginPacketListenerImpl.startClientVerification");
     }
 
+    /** Mojang's neighbour updates of a level (WorldEdit) reach the server's world. */
+    private static void neighbourUpdates(ServerLevel level) {
+        var updates = ((FakeHost) Nms.host()).chunks.updates;
+        updates.clear();
+        var pos = new net.minecraft.core.BlockPos(1, 64, 2);
+        var stone = net.minecraft.world.level.block.Blocks.STONE;
+        var lamp = net.minecraft.world.level.block.Blocks.REDSTONE_LAMP.defaultBlockState();
+        level.updateNeighborsAt(pos, stone);
+        level.updateNeighborsAt(pos, stone, null);
+        level.updateNeighborsAtExceptFromFacing(pos, stone, net.minecraft.core.Direction.EAST, null);
+        level.neighborChanged(pos, stone, null);
+        level.neighborChanged(lamp, pos, stone, null, true);
+        check(
+                updates.equals(java.util.List.of(
+                        "around 1 64 2 stone -1",
+                        "around 1 64 2 stone -1",
+                        "around 1 64 2 stone 5",
+                        "at 1 64 2 stone - false",
+                        "at 1 64 2 stone redstone_lamp true")),
+                "a level's neighbour updates go to the server: " + updates);
+    }
+
     /** What plugins read of the shadow level and the server around it. */
     private static void levelMembers(ServerLevel level, ServerPlayer player) throws Throwable {
         check(
@@ -412,6 +444,7 @@ public final class SelfTest {
                         net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
                         3),
                 "A refused block write fails in the shadow level");
+        neighbourUpdates(level);
         check(level.getWaypointManager() != null, "the shadow level has a waypoint manager (sit plugins)");
         check(
                 ((net.minecraft.server.dedicated.DedicatedServer) Nms.server()).getProperties() != null,
@@ -493,6 +526,46 @@ public final class SelfTest {
         check(
                 attributes.getClass().getSimpleName().equals("WatchedAttributes"),
                 "attribute map of a mirror is watched (MythicMobs)");
+    }
+
+    /** What ticks in a chunk, asked of the level and of its entity manager (EliteMobs, MythicMobs). */
+    private static void tickingChunks(ServerLevel level) {
+        var manager = level.getEntityManager();
+        List<String> found = new ArrayList<>();
+        for (int x = 0; x < 4; x++) {
+            var chunk = new net.minecraft.world.level.ChunkPos(x, 0);
+            var pos = new net.minecraft.core.BlockPos(x * 16 + 8, 64, 8);
+            boolean entities = level.isPositionEntityTicking(pos);
+            boolean blocks = level.shouldTickBlocksAt(chunk.pack());
+            boolean loaded = level.areEntitiesLoaded(chunk.pack());
+            check(
+                    manager.canPositionTick(pos) == entities
+                            && manager.canPositionTick(chunk) == entities
+                            && manager.isTicking(chunk) == entities
+                            && level.areEntitiesActuallyLoadedAndTicking(chunk) == entities
+                            && level.canSpawnEntitiesInChunk(chunk) == entities
+                            && level.isPositionTickingWithEntitiesLoaded(chunk.pack()) == blocks,
+                    "one answer to what ticks in chunk " + x);
+            found.add((entities ? "entities " : "") + (blocks ? "blocks " : "") + (loaded ? "loaded" : ""));
+        }
+        check(
+                found.equals(List.of("entities blocks loaded", "blocks loaded", "loaded", "")),
+                "a level tells what the server ticks: " + found);
+        check(
+                level.anyPlayerCloseEnoughForSpawning(net.minecraft.core.BlockPos.ZERO)
+                        && !level.anyPlayerCloseEnoughForSpawning(new net.minecraft.core.BlockPos(200, 64, 0)),
+                "players near a chunk are found");
+        var here = new net.minecraft.world.level.ChunkPos(0, 0);
+        var all = new ArrayList<net.minecraft.world.entity.Entity>();
+        level.getAllEntities().forEach(all::add);
+        all.removeIf(e -> !e.chunkPosition().equals(here));
+        check(
+                !all.isEmpty() && all.equals(PaperMembers.entities(manager, here)),
+                "Paper's PersistentEntitySectionManager.getEntities(chunk) lists the chunk's mirrors (FAWE)");
+        var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+        var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        level.sendBlockUpdated(new net.minecraft.core.BlockPos(1, 64, 1), air, stone, 3);
+        check(true, "ServerLevel.sendBlockUpdated (WorldEdit, Nova)");
     }
 
     /**
@@ -1170,6 +1243,38 @@ public final class SelfTest {
                         net.minecraft.network.protocol.configuration.ConfigurationProtocols.CLIENTBOUND.codec())
                 .encode(buf, packet);
         return io.netty.buffer.ByteBufUtil.getBytes(buf);
+    }
+
+    /** A plugin writes {@code RangedAttribute.maxValue} by reflection, as EliteMobs does. */
+    private static void attributeMaxima(FakeHost host) throws ReflectiveOperationException {
+        var health = net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH.value();
+        var damage = net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE.value();
+        check(damage.sanitizeValue(1e9) == 4000, "attributes start with the server's highest values");
+        var field = net.minecraft.world.entity.ai.attributes.RangedAttribute.class.getDeclaredField("maxValue");
+        AttributeMaxima.sync();
+        check(!host.maxima.containsKey("minecraft:max_health"), "an unchanged maximum is not sent");
+        field.setDouble(health, 100_000);
+        AttributeMaxima.sync();
+        check(host.maxima.get("minecraft:max_health") == 100_000, "a plugin's highest health reaches the server");
+        field.setDouble(health, Double.POSITIVE_INFINITY);
+        AttributeMaxima.sync();
+        check(host.maxima.get("minecraft:max_health") == Double.MAX_VALUE, "no limit is the highest number");
+        field.setDouble(health, Double.NaN);
+        AttributeMaxima.sync();
+        check(host.maxima.get("minecraft:max_health") == Double.MAX_VALUE, "a value that is no maximum stays out");
+        host.maxima.put("minecraft:max_health", 1024.0);
+        for (int i = 0; i < 40; i++) {
+            AttributeMaxima.tick();
+        }
+        check(health.sanitizeValue(5000) == 1024, "a maximum changed on the server reaches Java");
+        // written in onLoad, before the bootstrap ended
+        host.maxima.remove("minecraft:max_health");
+        field.setDouble(health, 50_000);
+        AttributeMaxima.start(host);
+        check(
+                health.sanitizeValue(1e9) == 50_000 && host.maxima.get("minecraft:max_health") == 50_000,
+                "a highest value written during the bootstrap stays and reaches the server");
+        check(damage.sanitizeValue(1e9) == 4000, "the others start with the server's");
     }
 
     private static long used() {

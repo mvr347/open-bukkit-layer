@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.chunks 1.8: its constants, records and functions. */
+/** Interface soulshale.chunks 1.13: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulChunks {
     private SoulChunks() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 8;
+    public static final int VERSION_MINOR = 13;
 
     // Constants chunk_state.
     public static final int CHUNK_STATE_UNLOADED = 0;
@@ -31,6 +31,12 @@ public final class SoulChunks {
     // Constants chunk_limits.
     public static final int CHUNK_LIMITS_MAX_CAPTURE_BATCH = 4096;
     public static final int CHUNK_LIMITS_MAX_HOLDS = 512;
+    public static final int CHUNK_LIMITS_MAX_UPDATE_BLOCKS = 65536;
+    public static final int CHUNK_LIMITS_MAX_ON_DISK_BATCH = 1024;
+
+    // Constants block_update_flag.
+    public static final int BLOCK_UPDATE_FLAG_SHAPES = 1;
+    public static final int BLOCK_UPDATE_FLAG_NEIGHBORS = 2;
 
     // Constants chunk_request_flag.
     public static final int CHUNK_REQUEST_FLAG_GENERATE = 1;
@@ -111,10 +117,23 @@ public final class SoulChunks {
             SoulCore.BlockPos.LAYOUT.withName("max")).withName("StructureRef");
     }
 
+    /** Record SectionMask: layout, size and field offsets. */
+    public static final class SectionMask {
+        private SectionMask() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long y = 4;
+        public static final long blocks = 8;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("y"),
+            SoulCore.Items.LAYOUT.withName("blocks")).withName("SectionMask");
+    }
+
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.chunks";
     public static final int MAJOR = 1;
-    public static final int MINOR = 8;
+    public static final int MINOR = 13;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -523,6 +542,91 @@ public final class SoulChunks {
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_update_blocks {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.update_blocks", 200, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** chunks.update_blocks [write(world)] -> u64 (normal). */
+    public static int update_blocks(MemorySegment ctx, MemorySegment world, int x, int z, MemorySegment sections, int flags, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.update_blocks");
+        Native.bump();
+        try {
+            return (int) H_update_blocks.H.invokeExact(ctx, world, x, z, sections, flags, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_on_disk {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.on_disk", 208, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** chunks.on_disk [read(world)] (normal). */
+    public static int on_disk(MemorySegment ctx, MemorySegment world, MemorySegment chunks, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.on_disk");
+        Native.bump();
+        try {
+            return (int) H_on_disk.H.invokeExact(ctx, world, chunks, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_persistent {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.set_persistent", 216, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** chunks.set_persistent [write(world)] -> Bool (normal). */
+    public static int set_persistent(MemorySegment ctx, MemorySegment world, int x, int z, int persistent, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.set_persistent");
+        Native.bump();
+        try {
+            return (int) H_set_persistent.H.invokeExact(ctx, world, x, z, persistent, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_entities_loaded {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.entities_loaded", 224, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** chunks.entities_loaded [read(world)] -> Bool (normal). */
+    public static int entities_loaded(MemorySegment ctx, MemorySegment world, int x, int z, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.entities_loaded");
+        Native.bump();
+        try {
+            return (int) H_entities_loaded.H.invokeExact(ctx, world, x, z, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_keep_loaded {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.keep_loaded", 232, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, JAVA_INT, JAVA_INT, JAVA_INT), false);
+    }
+    /** chunks.keep_loaded [write(world)] (normal). */
+    public static int keep_loaded(MemorySegment ctx, MemorySegment world, int x, int z, int ticks) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.keep_loaded");
+        Native.bump();
+        try {
+            return (int) H_keep_loaded.H.invokeExact(ctx, world, x, z, ticks);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

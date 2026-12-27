@@ -3,6 +3,7 @@ package org.openbukkit;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static org.openbukkit.Events.str;
 import static org.openbukkit.Events.uuid;
 
@@ -168,8 +169,13 @@ final class MenuEvents {
             case "minecraft:grindstone" -> new PrepareGrindstoneEvent(view, result);
             default -> new PrepareResultEvent(view, result);
         };
-        return EventStates.Fire.of(
-                e, event, ContainerEvents.stackBack(e, SoulEvents.ResultPrepareEvent.result, event::getResult, result));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(
+                        e,
+                        SoulEvents.ResultPrepareEvent.result,
+                        event::getResult,
+                        s -> event.setResult(ContainerEvents.result(s)),
+                        result));
     }
 
     /**
@@ -330,9 +336,13 @@ final class MenuEvents {
             CrafterResult shown = open.top.crafterResult();
             if (p.openingMenu && shown != null) {
                 // Asked as the menu was built.
-                ContainerEvents.stackBack(
-                                e, SoulEvents.CraftPrepareEvent.result, () -> shown.opening(open.top, result), result)
-                        .run();
+                Shared.stack(
+                                e,
+                                SoulEvents.CraftPrepareEvent.result,
+                                () -> shown.opening(open.top, result),
+                                s -> {},
+                                result)
+                        .write();
             }
             if (p.openingMenu || shown == null) return null;
         }
@@ -348,8 +358,9 @@ final class MenuEvents {
                 ? crafterView(p, (flags & SoulEvents.CRAFT_PREPARE_OPENING) != 0)
                 : VInventoryView.create(p, grid, table ? open.title : Component.translatable("container.crafting"));
         PrepareItemCraftEvent event = new PrepareItemCraftEvent(grid, view, id.equals(REPAIR));
-        return EventStates.Fire.of(
-                e, event, ContainerEvents.stackBack(e, SoulEvents.CraftPrepareEvent.result, () -> grid.result, result));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(
+                        e, SoulEvents.CraftPrepareEvent.result, () -> grid.result, s -> grid.result = s, result));
     }
 
     // ----- Enchanting
@@ -461,14 +472,18 @@ final class MenuEvents {
         EnchantItemEvent event = new EnchantItemEvent(p, view, table, item, cost, enchants, hint, hintLevel, button);
         // As on Paper: changes to the item in the table stay in any case, another item replaces it
         // only when the enchantment goes through.
-        Runnable back = ContainerEvents.stackBack(
+        ItemStack[] own = {item};
+        Shared<ItemStack> back = Shared.stack(
                 e,
                 SoulEvents.EnchantEvent.item,
-                () -> !changeable || goesThrough(p, event) ? event.getItem() : item,
+                () -> !changeable || goesThrough(p, event) ? event.getItem() : own[0],
+                s -> {
+                    own[0] = s;
+                    event.setItem(s);
+                },
                 item);
         Map<Enchantment, Integer> written = new LinkedHashMap<>(enchants);
         return EventStates.Fire.of(e, event, () -> {
-                    back.run();
                     e.set(JAVA_INT, SoulEvents.EnchantEvent.cost, event.getExpLevelCost());
                     Map<Enchantment, Integer> now = event.getEnchantsToAdd();
                     if (changeable && !now.equals(written)) {
@@ -482,7 +497,18 @@ final class MenuEvents {
                                 SoulCore.TEXT_FORMAT_PLAIN);
                     }
                 })
-                .follows(JAVA_INT, SoulEvents.EnchantEvent.cost, v -> event.setExpLevelCost((int) v));
+                .follows(JAVA_INT, SoulEvents.EnchantEvent.cost, v -> event.setExpLevelCost((int) v))
+                .follows(JAVA_LONG, SoulEvents.EnchantEvent.enchantments, start -> {
+                    // Another plugin of the server set the enchantments.
+                    Map<Enchantment, Integer> now = enchantments(str(e, SoulEvents.EnchantEvent.enchantments));
+                    if (!now.equals(written)) {
+                        written.clear();
+                        written.putAll(now);
+                        event.getEnchantsToAdd().clear();
+                        event.getEnchantsToAdd().putAll(now);
+                    }
+                })
+                .shares(back);
     }
 
     private static boolean goesThrough(VPlayer p, EnchantItemEvent event) {
@@ -508,8 +534,8 @@ final class MenuEvents {
                         : slot >= 5 && slot < 9 ? InventoryType.SlotType.ARMOR : InventoryType.SlotType.CONTAINER;
         ItemStack item = WorldEvents.stack(e, SoulEvents.CreativeSlotEvent.item);
         InventoryCreativeEvent event = new InventoryCreativeEvent(p.ownView(), type, drop ? -999 : slot, item.clone());
-        return EventStates.Fire.of(
-                e, event, ContainerEvents.stackBack(e, SoulEvents.CreativeSlotEvent.item, event::getCursor, item));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(e, SoulEvents.CreativeSlotEvent.item, event::getCursor, event::setCursor, item));
     }
 
     /** The damage is the anvil's next state: 1 chipped, 2 damaged, 3 broken (0 keeps it). */

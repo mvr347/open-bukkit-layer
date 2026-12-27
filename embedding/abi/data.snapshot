@@ -1,4 +1,4 @@
-abi 1.10
+abi 1.13
 type RegistryEntryFn = unsafeextern"C"fn(user:*mutc_void,registry:Str,entry:Str,json:Str,out:*constTextOut,)->Status
 const block_type_flag::AIR: u32 = 1
 const block_type_flag::SOLID: u32 = 2
@@ -21,6 +21,7 @@ const block_state_flag::OCCLUDING: u32 = 4
 const block_state_flag::SIGNAL_SOURCE: u32 = 8
 const block_state_flag::ANALOG_OUTPUT: u32 = 16
 const block_state_flag::REDSTONE_CONDUCTOR: u32 = 32
+const map_rgb::NONE: u32 = 4294967295
 const push_reaction::NORMAL: u32 = 0
 const push_reaction::DESTROY: u32 = 1
 const push_reaction::BLOCK: u32 = 2
@@ -37,6 +38,10 @@ const upgrade_kind::ENTITY: u32 = 0
 const upgrade_kind::BLOCK_ENTITY: u32 = 1
 const upgrade_kind::ITEM: u32 = 2
 const upgrade_limits::MAX_NBT: u32 = 2097152
+const chunk_generator::NOISE: u32 = 0
+const chunk_generator::FLAT: u32 = 1
+const chunk_generator::DEBUG: u32 = 2
+const upgrade_chunk_limits::MAX_NBT: u32 = 4194304
 const entity_type_flag::FIRE_IMMUNE: u32 = 1
 const entity_type_flag::SUMMONABLE: u32 = 2
 const entity_type_flag::FIXED_SIZE: u32 = 4
@@ -101,7 +106,13 @@ struct BlockStateInfo size=52 align=4
   place_sound: Key @40
   hit_sound: Key @44
   fall_sound: Key @48
-struct Data size=224 align=8
+struct BlockStateFacts size=48 align=8
+  size: u32 @0
+  first: BlockState @4
+  total: u32 @8
+  light_opacity: ItemsMut<u8> @16
+  map_rgb: ItemsMut<u32> @32
+struct Data size=248 align=8
   config_load(plugin:PluginId,defaults:Str) [host] @8
   config_string(plugin:PluginId,key:Str)->Str [host] @16
   config_int(plugin:PluginId,key:Str)->i64 [host] @24
@@ -129,3 +140,6 @@ struct Data size=224 align=8
   upgrade_nbt(plugin:PluginId,kind:u32,data_version:i32,nbt:Bytes)->Bytes [global] @200
   upgrade_biome(plugin:PluginId,data_version:i32,biome:Str)->Str [global] @208
   defer_data_pack(plugin:PluginId,name:Str) [host] @216
+  block_state_facts(plugin:PluginId,facts:InOut<BlockStateFacts>) [global] @224
+  upgrade_chunk(plugin:PluginId,dimension:Str,generator:u32,nbt:Bytes)->Bytes [global] @232
+  set_attribute_max(plugin:PluginId,attribute:Key,max:f64) [global] @240

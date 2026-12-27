@@ -2,7 +2,6 @@
 package org.openbukkit;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
@@ -18,7 +17,10 @@ public abstract class VInventoryView implements InventoryView {
     final VPlayer player;
     final VInventory top;
     Component title;
-    private ItemStack cursor;
+    /** The title as {@link #setTitle} got it, null before. */
+    private String text;
+
+    private String original;
     /** The container id of the menu the layer opened for this view (0: not opened by the layer). */
     int containerId;
     /** The container id of the menu that shows it, also of one the server opened. */
@@ -369,28 +371,13 @@ public abstract class VInventoryView implements InventoryView {
 
     @Override
     public ItemStack getCursor() {
-        if (player.openView == this || own() && player.openView == null) {
-            // the player's own inventory is open: its cursor is the player's
-            return player.getItemOnCursor();
-        }
-        return cachedCursor();
-    }
-
-    ItemStack cachedCursor() {
-        return cursor == null ? VItemStack.empty() : cursor;
+        // as on Paper: any view of the player, also one that closed
+        return player.getItemOnCursor();
     }
 
     @Override
     public void setCursor(ItemStack item) {
-        if (player.openView == this || own() && player.openView == null) {
-            player.setItemOnCursor(item);
-        } else {
-            cursor = item;
-        }
-    }
-
-    void cursor(ItemStack item) {
-        cursor = item;
+        player.setItemOnCursor(item);
     }
 
     @Override
@@ -429,12 +416,15 @@ public abstract class VInventoryView implements InventoryView {
 
     @Override
     public String getTitle() {
-        return LegacyComponentSerializer.legacySection().serialize(title);
+        if (text != null) {
+            return text;
+        }
+        return top instanceof VCustomInventory custom ? custom.legacy(title) : Texts.toLegacy(title);
     }
 
     @Override
     public String getOriginalTitle() {
-        return getTitle();
+        return original != null ? original : getTitle();
     }
 
     @Override
@@ -442,7 +432,11 @@ public abstract class VInventoryView implements InventoryView {
         if (own()) {
             throw new IllegalArgumentException("The player's own inventory has no title to change");
         }
-        this.title = Texts.legacy(title);
+        if (original == null) {
+            original = getTitle();
+        }
+        text = title;
+        this.title = Texts.fromString(title);
         if (player.openView == this) {
             player.sendMenuTitle(this.title);
         }

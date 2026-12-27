@@ -218,13 +218,12 @@ final class VTileMachines {
 
         @Override
         public String getName() {
-            return net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
-                    .serialize(name());
+            return Texts.toLegacy(name());
         }
 
         @Override
         public void setName(String name) {
-            name(name == null ? null : Texts.legacy(name));
+            name(name == null ? null : Texts.fromString(name));
         }
 
         @Override

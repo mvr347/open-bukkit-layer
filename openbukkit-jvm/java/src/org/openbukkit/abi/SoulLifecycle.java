@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.lifecycle 1.1: its constants, records and functions. */
+/** Interface soulshale.lifecycle 1.2: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulLifecycle {
     private SoulLifecycle() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 1;
+    public static final int VERSION_MINOR = 2;
 
     /** Record PluginEntry: layout, size and field offsets. */
     public static final class PluginEntry {
@@ -47,7 +47,7 @@ public final class SoulLifecycle {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.lifecycle";
     public static final int MAJOR = 1;
-    public static final int MINOR = 1;
+    public static final int MINOR = 2;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -147,6 +147,21 @@ public final class SoulLifecycle {
         Native.bump();
         try {
             return (int) H_keep_awake.H.invokeExact(plugin, awake);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_plugin_id {
+        static final MethodHandle H = Native.link(T.TABLE, "lifecycle.plugin_id", 56, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** lifecycle.plugin_id [host] -> Str (normal). */
+    public static int plugin_id(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_plugin_id.H.invokeExact(plugin, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

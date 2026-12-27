@@ -42,6 +42,8 @@ final class VEntityGameActs {
 
     /** A property as the {@code Value} record the server wrote. Throws when the call fails. */
     static MemorySegment value(Entity e, int prop, String what) {
+        var draft = VWorldGaps.Unspawned.state(e);
+        if (draft != null) return DraftProps.value(e, draft, prop);
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Value.SIZE);
         Ctx.check(SoulEntities.get(Ctx.current(), s.uuid(e.getUniqueId()), prop, out), what);
@@ -53,11 +55,21 @@ final class VEntityGameActs {
     }
 
     static void setNumber(Entity e, int prop, double v, String what) {
+        var draft = VWorldGaps.Unspawned.state(e);
+        if (draft != null) {
+            draft.setProperty(prop, v);
+            return;
+        }
         Ctx.check(Api.setProp(e.getUniqueId(), prop, v), what);
     }
 
     /** Sets a property to a record built in the scratch memory just before. */
     static void set(Entity e, int prop, MemorySegment value, String what) {
+        var draft = VWorldGaps.Unspawned.state(e);
+        if (draft != null) {
+            DraftProps.set(draft, prop, value);
+            return;
+        }
         var s = Native.scratchKept();
         Ctx.check(SoulEntities.set(Ctx.current(), s.uuid(e.getUniqueId()), prop, value), what);
     }

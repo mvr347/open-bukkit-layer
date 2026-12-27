@@ -40,6 +40,33 @@ STEPS = [
     ("nativecreate arena", r"load: minecraft:arena arena"),
     ("otherworlds listed minecraft:arena arena", None),
 ]
+# The starts after it: worlds that share a name keep theirs, whichever loads first.
+RESTARTS = [
+    [
+        ("nativecreate maker:lobby", r"load: maker:lobby world_maker_lobby"),
+        ("otherworlds create maker_lobby", None),
+        ("otherworlds listed minecraft:maker_lobby maker_lobby", None),
+        ("nativecreate maker:camp", r"load: maker:camp maker_camp"),
+    ],
+    [
+        ("otherworlds create maker_lobby", None),
+        ("otherworlds listed minecraft:maker_lobby maker_lobby", None),
+        ("nativecreate maker:lobby", r"load: maker:lobby world_maker_lobby"),
+        # The name of a world that is not loaded is not free.
+        ("otherworlds create maker_camp", None),
+        ("otherworlds listed minecraft:maker_camp world_minecraft_maker_camp", None),
+        ("nativecreate maker:camp", r"load: maker:camp maker_camp"),
+    ],
+    [
+        ("nativecreate maker:camp", r"load: maker:camp maker_camp"),
+        # Its own world, not the one that has the name.
+        ("otherworlds create maker_camp", None),
+        ("otherworlds listed minecraft:maker_camp world_minecraft_maker_camp", None),
+        ("otherworlds listed minecraft:world_nether world_minecraft_world_nether", None),
+        ("otherworlds listed minecraft:the_nether world_nether", None),
+        ("otherworlds listed maker:atstart maker_atstart", None),
+    ],
+]
 # How often each world is loaded and unloaded: a reload of the layer brings no events again.
 EVENTS = {
     "minecraft:overworld": (1, 0),
@@ -52,6 +79,40 @@ EVENTS = {
     "minecraft:arena": (3, 3),
 }
 ERRORS = re.compile(r"\b(ERROR|SEVERE|panicked)\b")
+
+
+def run(args, work, steps, problems):
+    """One start of the server with `steps`; its log."""
+    server = pt.Server(args.server, work, args.port)
+    try:
+        if not server.wait_for(r"Done \(|For help, type", 300):
+            sys.exit(f"the server did not start ({server.logpath})")
+        if not server.wait_for(r"load: maker:atstart maker_atstart", 60):
+            problems.append("no WorldLoadEvent of the world created at the start")
+        for command, end in steps:
+            end = end or re.escape("done: " + command.removeprefix("otherworlds "))
+            before = len(re.findall(end, server.text()))
+            server.send(command)
+            if not server.wait_for(rf"(?s)(?:{end}.*?){{{before + 1}}}", 60):
+                problems.append(f"{command}: no line {end}")
+    finally:
+        server.stop()
+    if server.proc.returncode != 0:
+        problems.append(f"the server ended with {server.proc.returncode}")
+    text = server.text()
+    problems += [line for line in text.splitlines() if "FAILED:" in line or ERRORS.search(line)]
+    return text
+
+
+def events(text):
+    """The worlds with more or fewer events than expected."""
+    problems = []
+    for key, (loads, unloads) in EVENTS.items():
+        for event, wanted in (("init", loads), ("load", loads), ("unload", unloads)):
+            got = len(re.findall(rf"\b{event}: {key} ", text))
+            if got != wanted:
+                problems.append(f"{key}: {got} times {event}, not {wanted}")
+    return problems
 
 
 def main():
@@ -76,33 +137,16 @@ def main():
         fh.write('[extra-worlds.world_nether]\ngenerator = "flat"\n')
 
     problems = []
-    server = pt.Server(args.server, work, args.port)
-    try:
-        if not server.wait_for(r"Done \(|For help, type", 300):
-            sys.exit(f"the server did not start ({server.logpath})")
-        if not server.wait_for(r"load: maker:atstart maker_atstart", 60):
-            problems.append("no WorldLoadEvent of the world created at the start")
-        for command, end in STEPS:
-            end = end or re.escape("done: " + command.removeprefix("otherworlds "))
-            before = len(re.findall(end, server.text()))
-            server.send(command)
-            if not server.wait_for(rf"(?s)(?:{end}.*?){{{before + 1}}}", 60):
-                problems.append(f"{command}: no line {end}")
-    finally:
-        server.stop()
-    if server.proc.returncode != 0:
-        problems.append(f"the server ended with {server.proc.returncode}")
-    text = server.text()
-    for key, (loads, unloads) in EVENTS.items():
-        for event, wanted in (("init", loads), ("load", loads), ("unload", unloads)):
-            got = len(re.findall(rf"\b{event}: {key} ", text))
-            if got != wanted:
-                problems.append(f"{key}: {got} times {event}, not {wanted}")
-    problems += [line for line in text.splitlines() if "FAILED:" in line or ERRORS.search(line)]
-    passed = len(re.findall(r"\bok: ", text))
+    passed = 0
+    for number, steps in enumerate([STEPS, *RESTARTS]):
+        text = run(args, work, steps, problems)
+        if number == 0:
+            problems += events(text)
+        passed += len(re.findall(r"\bok: ", text))
+        shutil.copy2(os.path.join(work, "server.log"), os.path.join(args.out, f"server-{number + 1}.log"))
     for problem in problems:
         print("FAIL", problem)
-    print(f"{passed} checks passed, {len(problems)} problems; log {server.logpath}")
+    print(f"{passed} checks passed, {len(problems)} problems; logs {args.out}/server-*.log")
     sys.exit(1 if problems or passed == 0 else 0)
 
 

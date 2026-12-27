@@ -1,0 +1,8 @@
+name: LaterListeners
+version: 1.0.0
+main: org.openbukkit.examples.laterlisteners.LaterListenersPlugin
+api-version: '1.21'
+description: Test helper of scripts/later-listeners-test.sh. Its listeners run between two handlers of a native plugin and check what the event holds and what drops.
+commands:
+  laterlisteners:
+    description: "laterlisteners drops breaks blocks as the player online, laterlisteners deaths kills it."

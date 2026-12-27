@@ -9,7 +9,7 @@
 #   EULA=true SOULSHALE_BIN=<soulshale> [SOULSHALE_WASM=<soulshale-wasm>] \
 #       scripts/plugin-apis-test.sh [--port <n>] [--no-build] [--costs]
 #   EULA=true scripts/plugin-apis-test.sh --paper   the same plugins on Paper, which has none of it
-# --costs also measures what a call costs. Exits 1 when a check fails. The server's log is build/plugin-apis-test/server/server.log (with
+# --costs also measures what a call costs, with a second WebAssembly plugin for calls between two of them. Exits 1 when a check fails. The server's log is build/plugin-apis-test/server/server.log (with
 # --paper build/plugin-apis-test-paper/server/server.log), so both can run at the same time.
 # SPDX-License-Identifier: Apache-2.0
 source "$(dirname "$0")/env.sh"
@@ -52,12 +52,21 @@ if [[ -n "${SOULSHALE_WASM:-}" && " ${ARGS[*]} " != *" --paper "* ]]; then
         "$WASM/scripts/package.sh" >/dev/null
     fi
     # The peer is built with the SDK and the versions of that checkout.
+    build_peer() { # <folder of its source> <folder for the plugins>
+        sed -i -e "s|@SDK@|$(sed -n 's/^soulshale-plugin = //p' "$WASM/Cargo.toml")|" -e "s|@WASM@|$WASM|" "$1/Cargo.toml"
+        cp "$WASM/Cargo.lock" "$WASM/rust-toolchain.toml" "$1/"
+        (cd "$WASM" && cargo run -q --release --locked -p soulshale-wasm-pack -- \
+            build "$1" -o "$2" -- --target-dir "$BUILD/apis-peer-target" >"$1/build.log" 2>&1) \
+            || { cat "$1/build.log" >&2; exit 1; }
+    }
     cp -r "$E/peer" "$OUT/peer"
-    sed -i -e "s|@SDK@|$(sed -n 's/^soulshale-plugin = //p' "$WASM/Cargo.toml")|" -e "s|@WASM@|$WASM|" "$OUT/peer/Cargo.toml"
-    cp "$WASM/Cargo.lock" "$WASM/rust-toolchain.toml" "$OUT/peer/"
-    (cd "$WASM" && cargo run -q --release --locked -p soulshale-wasm-pack -- \
-        build "$OUT/peer" -o "$OUT/kinds" -- --target-dir "$BUILD/apis-peer-target" >"$OUT/peer/build.log" 2>&1) \
-        || { cat "$OUT/peer/build.log" >&2; exit 1; }
+    build_peer "$OUT/peer" "$OUT/kinds"
+    if [[ " ${ARGS[*]} " == *" --costs "* ]]; then
+        # A second WebAssembly plugin for the calls between two of them.
+        cp -r "$E/peer" "$OUT/peer-2"
+        sed -i -e 's|"apis-wasm\([":]\)|"apis-wasm-2\1|' "$OUT/peer-2/src/lib.rs" "$OUT/peer-2/wasm-plugin.toml"
+        build_peer "$OUT/peer-2" "$OUT/kinds-2"
+    fi
     ARGS+=(--wasm-layer "$WASM/build/dist/plugins/wasm")
 fi
 exec python3 "$ROOT/scripts/plugin_apis_test.py" --server "$SERVER" --layer "$BUILD/dist/plugins/openbukkit" --out "$OUT" "${ARGS[@]}"

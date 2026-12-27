@@ -28,6 +28,43 @@ final class Entries {
     /** The values Soulshale cannot decode, from the first such value to the end marker. */
     record RawValues(byte[] bytes) {}
 
+    /** One value Soulshale cannot decode, with its index and type. */
+    record RawValue(byte[] bytes) {}
+
+    /** One value with its index and type. */
+    static byte[] encode(WrappedDataValue d) {
+        Wire.Out out = new Wire.Out();
+        write(out, d);
+        return out.bytes();
+    }
+
+    /** The value of {@link #encode}'s bytes. */
+    static WrappedDataValue decode(byte[] one) {
+        Wire.In in = new Wire.In(one, 0);
+        int index = in.u8();
+        int type = in.varInt();
+        WrappedDataWatcher.Serializer s = WrappedDataWatcher.Registry.byId(type);
+        Object value = s == null ? UNKNOWN : readValue(in, type);
+        return value == UNKNOWN
+                ? new WrappedDataValue(index, null, new RawValue(one))
+                : new WrappedDataValue(index, s, value);
+    }
+
+    private static void write(Wire.Out out, WrappedDataValue d) {
+        if (d.getValue() instanceof RawValue r) {
+            out.raw(r.bytes());
+            return;
+        }
+        if (d.getSerializer() == null) {
+            throw new IllegalArgumentException(
+                    "Open Bukkit Layer: metadata value " + d.getIndex() + " has no serializer");
+        }
+        out.u8(d.getIndex());
+        int type = d.getSerializer().id();
+        out.varInt(type);
+        writeValue(out, type, d.getValue());
+    }
+
     static Codecs.Part dataValues() {
         return Codecs.one(
                 "List<SynchedEntityData$DataValue<?>>",
@@ -54,21 +91,14 @@ final class Entries {
                 },
                 (out, v, a) -> {
                     @SuppressWarnings("unchecked")
-                    List<WrappedDataValue> list = (List<WrappedDataValue>) v;
+                    List<WrappedDataValue> list = (List<WrappedDataValue>) Handles.wrap(v);
                     byte[] raw = null;
                     for (WrappedDataValue d : list) {
                         if (d.getValue() instanceof RawValues r) {
                             raw = r.bytes();
                             continue;
                         }
-                        if (d.getSerializer() == null) {
-                            throw new IllegalArgumentException(
-                                    "Open Bukkit Layer: metadata value " + d.getIndex() + " has no serializer");
-                        }
-                        out.u8(d.getIndex());
-                        int type = d.getSerializer().id();
-                        out.varInt(type);
-                        writeValue(out, type, d.getValue());
+                        write(out, d);
                     }
                     if (raw != null) {
                         out.raw(raw);

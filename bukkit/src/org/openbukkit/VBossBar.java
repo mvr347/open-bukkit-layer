@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.boss.BarColor;
@@ -74,7 +73,7 @@ public abstract class VBossBar implements KeyedBossBar {
         int st = SoulBossBars.create(
                 Native.plugin,
                 s.str(key.toString()),
-                s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON));
+                s.text(Texts.json(Texts.fromText(title == null ? "" : title)), SoulCore.TEXT_FORMAT_JSON));
         if (st == SoulCore.STATUS_INVALID_ARGUMENT) {
             throw new IllegalArgumentException("Boss bar " + key + " already exists");
         }
@@ -156,8 +155,7 @@ public abstract class VBossBar implements KeyedBossBar {
 
     @Override
     public String getTitle() {
-        return LegacyComponentSerializer.legacySection()
-                .serialize(GsonComponentSerializer.gson().deserialize(info().name()));
+        return Texts.toLegacy(GsonComponentSerializer.gson().deserialize(info().name()));
     }
 
     @Override
@@ -167,7 +165,7 @@ public abstract class VBossBar implements KeyedBossBar {
                 SoulBossBars.set_name(
                         Native.plugin,
                         s.str(key.toString()),
-                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON)),
+                        s.text(Texts.json(Texts.fromText(title == null ? "" : title)), SoulCore.TEXT_FORMAT_JSON)),
                 "boss bar set_name");
     }
 

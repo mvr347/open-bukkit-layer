@@ -26,6 +26,8 @@ public final class Boot {
     private static final int CALL_UPCALL_LOOP = 3;
     private static final int CALL_MARK_THREAD = 4;
     private static final int CALLS = 5;
+    /** What {@link #load} answers for a {@link StartRefused} ({@code START_REFUSED} in lib.rs). */
+    private static final int START_REFUSED = 1000;
     /** Whether the native call table holds this class's enable and disable. */
     private static boolean linked;
 
@@ -38,7 +40,7 @@ public final class Boot {
      * @param id the plugin id
      * @param calls the native call table: enable and disable (written here), then two
      *     functions for measurements and the one {@link Native} calls on a thread's first upcall
-     * @return a status of {@link SoulCore.status}
+     * @return a status of {@link SoulCore.status}, or {@link #START_REFUSED}
      */
     public static int load(long host, int id, long calls) {
         try {
@@ -82,6 +84,9 @@ public final class Boot {
             Exit.stopping = false;
             created.load();
             return SoulCore.STATUS_OK;
+        } catch (StartRefused e) {
+            e.getMessage().lines().forEach(line -> Native.log(SoulCore.LOG_LEVEL_ERROR, line));
+            return START_REFUSED;
         } catch (Throwable t) {
             Native.log(SoulCore.LOG_LEVEL_ERROR, "openbukkit-jvm: the Java plugin failed to load: " + Native.trace(t));
             return SoulCore.STATUS_ERROR;

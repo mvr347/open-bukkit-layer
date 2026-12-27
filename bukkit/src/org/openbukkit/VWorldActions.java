@@ -68,7 +68,8 @@ public abstract class VWorldActions extends VWorldRules {
                     (VWorld) this, type, loc, nbt.isEmpty() ? java.util.Map.of() : Snbt.compound(nbt));
         }
         Ctx.check(spawned.status, "World.spawn " + type.getKey());
-        Entity entity = VEntity.create((VWorld) this, spawned.uuid, type);
+        // watched at once: its chunk may be hidden before the plugin reads it
+        Entity entity = Facades.watch(VEntity.create((VWorld) this, spawned.uuid, type));
         if (entity instanceof VEntity v) {
             Location at = loc.clone();
             at.setWorld((VWorld) this);

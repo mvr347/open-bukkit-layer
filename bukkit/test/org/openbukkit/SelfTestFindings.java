@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import com.destroystokyo.paper.entity.ai.GoalType;
 import java.util.UUID;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
@@ -29,9 +30,141 @@ final class SelfTestFindings {
         check(
                 !com.destroystokyo.paper.entity.ai.VanillaGoal.class.isAssignableFrom(VMobGoals.VanillaGoalView.class),
                 "a mob's Vanilla goals are plain goals, as Paper's wrapper");
+        goalKeys();
         senders();
         boatAndTypes(world);
         playerAnswers(world);
+        legacyTexts();
+        oldItemTexts();
+    }
+
+    /** What CraftBukkit's {@code CraftChatMessage} makes of legacy strings (measured on Paper 26.4.1). */
+    private static void legacyTexts() {
+        String[][] read = {
+            {"§aGreen §lb", "§aGreen §a§lb"},
+            {"Plain", "Plain"},
+            {"§l§aMenu§r", "§aMenu"},
+            {"§aA§r b", "§aA§r b"},
+            {"§x§1§2§3§A§b§cHex§lb", "§x§1§2§3§A§B§CHex§x§1§2§3§A§B§C§lb"},
+            {"§a", "§a"},
+            {"§zodd §", "§zodd §"},
+            {"see example.org, §bnow", "see example.org, §bnow"},
+            {"§aexample.org", "§aexample.org§a"},
+            {"§aa§lb§cc§od", "§aa§a§lb§cc§c§od"},
+            {"two\nlines", "two\nlines"},
+            {"", ""}
+        };
+        for (String[] r : read) {
+            check(Texts.toLegacy(Texts.fromText(r[0])).equals(r[1]), "a text set as '" + r[0] + "' reads as Paper's");
+        }
+        check(
+                com.google.gson.JsonParser.parseString(Texts.json(Texts.fromString("§aA§r see example.org\nmore")))
+                        .equals(com.google.gson.JsonParser.parseString(
+                                "{text:'',extra:[{text:'A',color:green,bold:false,italic:false,underlined:false,"
+                                        + "strikethrough:false,obfuscated:false},{text:' see ',italic:false},"
+                                        + "{text:'example.org',italic:false,"
+                                        + "click_event:{action:open_url,url:'http://example.org'}}]}")),
+                "a name is stored as Paper stores it: its first line, colours not italic, links to click");
+        var green = net.kyori.adventure.text.Component.text("G ", net.kyori.adventure.text.format.NamedTextColor.GREEN);
+        var nested = green.append(net.kyori.adventure.text.Component.text("b")
+                .decorate(net.kyori.adventure.text.format.TextDecoration.BOLD));
+        check(Texts.toLegacy(nested).equals("§aG §r§lb"), "a part without a colour of its own resets the string");
+        var menu = VCustomInventory.create(org.bukkit.event.inventory.InventoryType.CHEST, 9, null, null)
+                .titled("§l§aMenu§r");
+        check(menu.legacy(menu.title).equals("§l§aMenu§r"), "a plugin menu's title string comes back unchanged");
+    }
+
+    private static VItemMeta stored(String components) {
+        // a kind that asks no server
+        return VItemMeta.fromComponents(org.bukkit.Material.ARMOR_STAND, Snbt.compound("{" + components + "}"));
+    }
+
+    private static VItemMeta named(String name, String... lore) {
+        VItemMeta out = VItemMeta.create(org.bukkit.Material.ARMOR_STAND);
+        out.setDisplayName(name);
+        out.setLore(java.util.List.of(lore));
+        return out;
+    }
+
+    private static boolean alike(VItemMeta a, VItemMeta b) {
+        return a.equals(b) && b.equals(a) && a.hashCode() == b.hashCode();
+    }
+
+    /** Items named by layer 0.1.52, in the form it stored them, are the ones plugins make now. */
+    private static void oldItemTexts() {
+        String colors = "\"minecraft:custom_name\":{bold:true,color:\"gold\",text:\"Crate Key\"}";
+        String lore = ",\"minecraft:lore\":[{color:\"gray\",text:\"Use at"
+            + " \",extra:[{italic:true,text:\"spawn\"}]},\"\",\"plain\",{extra:[{color:\"red\",text:\"A\"},{color:\"#12AB3C\",text:\"B\"},\""
+            + " c\"],text:\"\"},{color:\"aqua\",text:\"shop.example.org\"}]";
+        VItemMeta old = stored(colors + lore);
+        VItemMeta now =
+                named("§6§lCrate Key", "§7Use at §ospawn", "", "plain", "§cA§x§1§2§a§b§3§cB§r c", "§bshop.example.org");
+        check(alike(old, now), "an item named by an older layer is the same one named now");
+        check(
+                old.getLore().equals(now.getLore())
+                        && old.getDisplayName().equals("§6§lCrate Key")
+                        && old.toComponents().equals(Snbt.compound("{" + colors + lore + "}"))
+                        && VItemMetaReading.configText(old.serialize().get("display-name"))
+                                .equals(old.displayName()),
+                "its name and lore read as the same strings; it is kept as stored, also through YAML");
+        check(
+                !old.exactly(now)
+                        && old.exactly(old.clone())
+                        && OldItemTexts.toFill(old, now) == now
+                        && OldItemTexts.toFill(now, old) == now,
+                "the server is told of the other form, and a filled stack takes today's");
+        check(
+                alike(stored("\"minecraft:custom_name\":\"Key\",\"minecraft:lore\":[\"x\"]"), named("Key", "x"))
+                        && !stored("\"minecraft:custom_name\":\"Key\"").equals(named("Key")),
+                "a plain name alone, as an anvil gives it, makes no plugin's item");
+        String box = "\"minecraft:container\":[{slot:3,item:{id:\"minecraft:paper\",count:2,components:";
+        String bundle = "\"minecraft:bundle_contents\":[{id:\"minecraft:paper\",count:1,components:";
+        String today = Snbt.write(now.toComponents());
+        String before = "{" + colors + lore + "}";
+        check(
+                alike(stored(box + before + "}}]"), stored(box + today + "}}]"))
+                        && alike(stored(bundle + before + "}]"), stored(bundle + today + "}]"))
+                        && !stored(box + "{" + colors + "}}}]").equals(stored(box + today + "}}]")),
+                "items inside containers and bundles too");
+        check(
+                alike(
+                        stored("\"minecraft:container\":[{slot:3,item:{id:\"minecraft:paper\",count:2,components:"
+                                + "{\"minecraft:repair_cost\":1,\"minecraft:item_name\":{bold:true,text:\"x\"}}}}]"),
+                        stored(
+                                "\"minecraft:container\":[{item:{components:{\"minecraft:item_name\":{text:\"x\",bold:1b},"
+                                    + "\"minecraft:repair_cost\":1},count:2,id:\"minecraft:paper\"},slot:3}]")),
+                "the order of an inner item's data and bytes for booleans make no other item");
+        check(
+                !old.equals(named("§6§lCrate Kez", "§7Use at §ospawn"))
+                        && !stored(colors).equals(named("§e§lCrate Key"))
+                        && !stored(colors)
+                                .equals(stored(
+                                        "\"minecraft:custom_name\":{bold:true,color:\"gold\",italic:false,text:\"Crate"
+                                                + " Key\"}")),
+                "another text, colour or component stays another item");
+    }
+
+    /** Paper's keys and selectors of goals (measured on Paper 26.4.1). */
+    private static void goalKeys() {
+        var zombie = VMobGoals.vanillaKey("minecraft:zombie_attack");
+        check(
+                zombie.equals(com.destroystokyo.paper.entity.ai.VanillaGoal.ZOMBIE_ATTACK)
+                        && zombie.getEntityClass() == org.bukkit.entity.Zombie.class
+                        && VMobGoals.vanillaKey("minecraft:hurt_by").getEntityClass()
+                                == org.bukkit.entity.Creature.class,
+                "a Vanilla goal's key names the mob class of its VanillaGoal constant");
+        var target = org.openbukkit.abi.SoulAi.GOAL_FLAG_TARGET;
+        var jump = org.openbukkit.abi.SoulAi.GOAL_FLAG_JUMP;
+        var both = new VMobGoals.Info(1, 0, target | jump, false, true, 0);
+        var hidden = new VMobGoals.Info(1, 0, 0, false, true, 0);
+        check(
+                both.has(GoalType.TARGET)
+                        && !both.has(GoalType.JUMP)
+                        && !both.without(GoalType.JUMP)
+                        && !hidden.visible()
+                        && hidden.without(GoalType.MOVE)
+                        && !hidden.without(GoalType.TARGET),
+                "TARGET goals are found in the target selector, the others in the goal selector");
     }
 
     private static void senders() {

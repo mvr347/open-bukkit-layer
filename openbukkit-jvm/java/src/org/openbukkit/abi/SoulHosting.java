@@ -8,24 +8,28 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.hosting 1.5: its constants, records and functions. */
+/** Interface soulshale.hosting 1.7: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulHosting {
     private SoulHosting() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 5;
+    public static final int VERSION_MINOR = 7;
 
     // Constants hosting_limits.
     public static final int HOSTING_LIMITS_MAX_HOSTED_PLUGINS = 4096;
     public static final int HOSTING_LIMITS_MAX_CHILD_RIGHTS = 1024;
+
+    // Constants child_flag.
+    public static final int CHILD_FLAG_SEPARATE_VALUES = 65536;
 
     // Constants child_state.
     public static final int CHILD_STATE_LOADING = 0;
     public static final int CHILD_STATE_ENABLED = 1;
     public static final int CHILD_STATE_DISABLED = 2;
     public static final int CHILD_STATE_CRASHED = 3;
+    public static final int CHILD_STATE_ENABLING = 4;
 
     // Constants lock_wait.
     public static final int LOCK_WAIT_TAKEN = 0;
@@ -144,7 +148,7 @@ public final class SoulHosting {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.hosting";
     public static final int MAJOR = 1;
-    public static final int MINOR = 5;
+    public static final int MINOR = 7;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

@@ -432,15 +432,46 @@ MOJANG_CLASS_MISSING = re.compile(r"NoClassDefFoundError: (net/minecraft/[\w/$]+
 EXCEPTION = re.compile(r"((?:[a-z][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error))(?::\s*(.*))?$")
 
 
+class LayerReplaced(RuntimeError):
+    """The server runs another layer than the one the test gave it."""
+
+
+def layer_env(**more):
+    """The environment of every test server: it keeps the layer it is given, also when the release
+    made for the server is newer (plugins.openbukkit.auto-update)."""
+    return dict(os.environ, SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_UPDATE="false", **more)
+
+
+def layer_sums(workdir):
+    """The SHA-256 of the layer's own files in a server folder: {name: sum}, empty without a layer."""
+    layer = os.path.join(workdir, "plugins", "openbukkit")
+    sums = {}
+    for name in sorted(os.listdir(layer)) if os.path.isdir(layer) else []:
+        if name == "plugin.toml" or name.endswith((".jar", ".so", ".dll", ".dylib")):
+            with open(os.path.join(layer, name), "rb") as fh:
+                sums[name] = hashlib.file_digest(fh, "sha256").hexdigest()
+    return sums
+
+
+def check_layer(workdir, given):
+    """Raises LayerReplaced when the layer in a server folder is not the one of `given` (layer_sums before the start)."""
+    now = layer_sums(workdir)
+    changed = [name for name in given if now.get(name) != given[name]]
+    if changed:
+        raise LayerReplaced(f"the server in {workdir} replaced the layer it was given ({', '.join(changed)} changed): "
+                            "the run would test another layer")
+
+
 class Server:
-    def __init__(self, binary, workdir, port):
+    def __init__(self, command, workdir, port, env=None):
         self.workdir, self.port = workdir, port
         self.logpath = os.path.join(workdir, "server.log")
         self.logfile = open(self.logpath, "w")
-        # The run tests the layer it built: keep the server from updating it to the pinned release.
-        env = dict(os.environ, SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP="false")
-        self.proc = subprocess.Popen(shlex.split(binary), cwd=workdir, stdin=subprocess.PIPE, stdout=self.logfile,
-                                     stderr=subprocess.STDOUT, env=env, text=True)
+        self.given_layer = layer_sums(workdir)
+        env = env or layer_env(SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP="false")
+        self.proc = subprocess.Popen(shlex.split(command) if isinstance(command, str) else command, cwd=workdir,
+                                     stdin=subprocess.PIPE, stdout=self.logfile, stderr=subprocess.STDOUT, env=env,
+                                     text=True)
 
     def text(self):
         with open(self.logpath, errors="replace") as fh:
@@ -457,6 +488,9 @@ class Server:
         end = time.time() + timeout
         while time.time() < end:
             if re.search(pattern, self.text()):
+                if self.given_layer:  # replaced only at the start: checked once
+                    given, self.given_layer = self.given_layer, None
+                    check_layer(self.workdir, given)
                 return True
             if self.proc.poll() is not None:
                 return False

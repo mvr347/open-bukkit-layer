@@ -1,4 +1,4 @@
-abi 1.15
+abi 1.16
 type GeneratorCreateFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,instance:*mut*mutc_void,)->Status
 type GeneratorDestroyFn = unsafeextern"C"fn(instance:*mutc_void)
 type GeneratorStepsFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutGenStepMask)->Status
@@ -22,6 +22,7 @@ type GeneratorDensitiesFn = unsafeextern"C"fn(instance:*mutc_void,out:*constList
 type GeneratorFeaturesFn = unsafeextern"C"fn(instance:*mutc_void,out:*constListSink<GenFeatureRule>,)->Status
 type GeneratorFeatureFactorsFn = unsafeextern"C"fn(instance:*mutc_void,chunk_x:i32,chunk_z:i32,out:ItemsMut<f32>,)->Status
 type GeneratorCarversFn = unsafeextern"C"fn(instance:*mutc_void,out:*constListSink<GenCarverRule>,)->Status
+type GeneratorPopulatesFn = unsafeextern"C"fn(instance:*mutc_void,chunk_x:i32,chunk_z:i32,out:*mutu32,)->Status
 const gen_stage::AFTER_SURFACE: u32 = 1
 const gen_stage::AFTER_FEATURES: u32 = 2
 const gen_step::NOISE: u32 = 1
@@ -72,7 +73,7 @@ struct GenBlockEntity size=56 align=8
   pos: BlockPos @8
   kind: Str @24
   nbt: Bytes @40
-struct GeneratorSpec size=136 align=8
+struct GeneratorSpec size=144 align=8
   size: u32 @0
   name: Str @8
   flags: u32 @24
@@ -89,6 +90,7 @@ struct GeneratorSpec size=136 align=8
   spawn: Option<GeneratorSpawnFn> @112
   feature_factors: Option<GeneratorFeatureFactorsFn> @120
   carvers: Option<GeneratorCarversFn> @128
+  populates: Option<GeneratorPopulatesFn> @136
 struct GenCarverRule size=32 align=8
   size: u32 @0
   carver: Str @8

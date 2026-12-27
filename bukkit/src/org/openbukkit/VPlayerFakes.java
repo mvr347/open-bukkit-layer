@@ -357,14 +357,18 @@ public interface VPlayerFakes extends Player {
 
     @Override
     default void openSign(Sign sign, Side side) {
-        Objects.requireNonNull(sign, "sign");
+        if (sign == null) {
+            throw new IllegalArgumentException("sign == null");
+        }
+        if (side == null) {
+            throw new IllegalArgumentException("side == null");
+        }
         if (!sign.isPlaced()) {
             throw new IllegalArgumentException("Sign must be placed");
         }
         if (!sign.getWorld().equals(getWorld())) {
             throw new IllegalArgumentException("Sign must be in the same world as player is in");
         }
-        Objects.requireNonNull(side, "side");
         if (!ApiEvents.signOpened(this, sign, side)) {
             return;
         }

@@ -266,9 +266,9 @@ final class VEntityMobs {
         @Override
         default void setBreed(boolean breed) {
             if (breed) {
-                merge(this, "Age", 0);
+                setAge(0);
             } else if (isAdult()) {
-                merge(this, "Age", 6000);
+                setAge(6000);
             }
         }
     }

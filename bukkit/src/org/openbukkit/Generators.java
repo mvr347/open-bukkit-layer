@@ -233,11 +233,13 @@ final class Generators {
         if (creating != null) {
             return creating;
         }
-        if (dimension.startsWith("minecraft:")
-                && !name.equals(Layer.server == null ? "world" : Layer.server.levelName())) {
-            return name; // an extra world of its own folder
-        }
-        return VWorld.defaultName(dimension, name.equals(dimension));
+        boolean own = dimension.startsWith("minecraft:")
+                && !name.equals(Layer.server == null ? "world" : Layer.server.levelName());
+        String found = WorldNames.unique(
+                dimension,
+                own || name.equals(dimension),
+                Layer.server == null ? java.util.List.of() : Layer.server.worlds);
+        return own && found.equalsIgnoreCase(name) ? name : found; // an extra world of its own folder
     }
 
     /**

@@ -450,7 +450,7 @@ public abstract class VServer extends VServerWorlds {
         if (title == null) {
             throw new IllegalArgumentException("title cannot be null");
         }
-        return createInventory(owner, type, Texts.legacy(title));
+        return ((VCustomInventory) createInventory(owner, type, (Component) null)).titled(title);
     }
 
     @Override
@@ -474,7 +474,7 @@ public abstract class VServer extends VServerWorlds {
         if (title == null) {
             throw new IllegalArgumentException("title cannot be null");
         }
-        return createInventory(owner, size, Texts.legacy(title));
+        return ((VCustomInventory) createInventory(owner, size, (Component) null)).titled(title);
     }
 
     @Override
@@ -767,9 +767,9 @@ public abstract class VServer extends VServerWorlds {
     @Override
     public void motd(Component motd) {
         Component m = motd == null ? Component.empty() : motd;
-        var s = Native.scratch();
-        Ctx.check(SoulServer.set_motd(Native.plugin, s.text(Texts.json(m), SoulCore.TEXT_FORMAT_JSON)), "Server.motd");
-        this.motd = m;
+        if (ServerPing.setMotd(m)) {
+            this.motd = m;
+        }
     }
 
     @Override
@@ -812,9 +812,16 @@ public abstract class VServer extends VServerWorlds {
         return VOfflinePlayer.onList(SoulServer.ACCESS_LIST_WHITELIST_ON, new UUID(0, 0), "");
     }
 
-    /** Switches the whitelist on or off, as {@code /whitelist on|off}. */
+    /** As Paper: the event first, also when nothing changes, and nobody is kicked (the command does that). */
     @Override
     public void setWhitelist(boolean on) {
+        PaperRefusals.syncEvent("WhitelistToggleEvent");
+        if (Events.listens(com.destroystokyo.paper.event.server.WhitelistToggleEvent.class)) {
+            new com.destroystokyo.paper.event.server.WhitelistToggleEvent(on).callEvent();
+        }
+        if (Api.setting(SoulServer.SERVER_SETTING_WHITELIST, on ? 1 : 0, "Server.setWhitelist")) {
+            return;
+        }
         Native.scratch();
         Ctx.check(
                 Api.accessSet(SoulServer.ACCESS_LIST_WHITELIST_ON, new UUID(0, 0), "", on, ""), "Server.setWhitelist");

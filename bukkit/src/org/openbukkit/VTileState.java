@@ -22,9 +22,14 @@ public abstract class VTileState
         extends org.bukkit.craftbukkit.block.CraftBlockEntityState<net.minecraft.world.level.block.entity.BlockEntity>
         implements TileState {
     static final String KEY = "PublicBukkitValues";
+    /** What the server keeps of a block entity besides its data. */
+    private static final Set<String> METADATA = Set.of("id", "x", "y", "z");
 
     private Map<String, Object> nbt;
     private VirtualStorage.Block binding;
+    /** The identity of the block entity this was read from; 0 when none is known. */
+    int entity;
+
     VCustomInventory contents;
     String inventoryKey;
 
@@ -64,6 +69,13 @@ public abstract class VTileState
         requireTarget();
     }
 
+    /** Whether the block entity this writes to is still there; throws when its chunk is not loaded. */
+    final boolean targetThere() {
+        if (VMenuTarget.original(binding)) return true;
+        if (Layer.server.world(world.id) != world || !world.isChunkLoaded(x >> 4, z >> 4)) requireTarget();
+        return false;
+    }
+
     final void requireTarget() {
         if (binding != null && !VMenuTarget.original(binding))
             throw new IllegalStateException("Block entity was replaced");
@@ -98,7 +110,7 @@ public abstract class VTileState
     @Override
     protected void loadSnbt(String snbt) {
         Snbt.compound(snbt).forEach((k, v) -> {
-            if (!k.equals("id") && !k.equals("x") && !k.equals("y") && !k.equals("z")) {
+            if (!METADATA.contains(k)) {
                 put(k, v);
                 if (k.equals(KEY)) {
                     data = null;
@@ -228,6 +240,17 @@ public abstract class VTileState
         if (!isPlaced()) return true;
         boolean atomic = SoulBlocks.hostMinor() >= 12;
         if (binding != null && !atomic) requireTarget();
+        boolean whole = false;
+        if (atomic) {
+            if (binding != null && !VMenuTarget.original(binding)) return false;
+            int set = setOtherType(force, applyPhysics);
+            if (set < 0) return false;
+            // As Paper: the data goes to a block entity of the same kind, if the block has one.
+            if (binding != null
+                    || !VTileKinds.blockEntityId(getType(), Map.of()).equals(nbt.get("id")))
+                return set > 0 || NativeBatch.updateState(this, false, applyPhysics, binding, Map.of(), Set.of());
+            whole = set > 0 || entity != 0 && VMenuTarget.entityAt(world, x, y, z) != entity;
+        }
         if (inventoryKey != null && isSnapshot()) {
             saveInventory();
             dirty.add(inventoryKey);
@@ -243,11 +266,15 @@ public abstract class VTileState
             var values = persistentData();
             if (!Snbt.write(nbt.getOrDefault(KEY, Map.of())).equals(Snbt.write(values))) merge.put(KEY, values);
         }
+        if (whole) {
+            // Another block entity than the one this was read from: it knows none of the data.
+            nbt.forEach((key, value) -> {
+                if (!METADATA.contains(key)) merge.putIfAbsent(key, value);
+            });
+        }
         if (atomic) {
-            if ((!merge.isEmpty() || !remove.isEmpty())
-                    && Materials.of(originalState) != getType()
-                    && !VTileKinds.blockEntityId(getType(), Map.of()).equals(nbt.get("id"))) return false;
-            if (!NativeBatch.updateState(this, force, applyPhysics, binding, merge, remove)) return false;
+            if (!NativeBatch.updateState(this, false, applyPhysics, null, merge, remove)) return false;
+            entity = VMenuTarget.entityAt(world, x, y, z);
         } else {
             if (merge.isEmpty() && remove.isEmpty()) return super.update(force, applyPhysics);
             if (remove.size() > 1
@@ -298,12 +325,17 @@ public abstract class VTileState
         Component c = customName();
         return c == null
                 ? null
-                : net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
-                        .serialize(c);
+                : this instanceof org.bukkit.block.Banner
+                        ? net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                                .serialize(c)
+                        : Texts.toLegacy(c);
     }
 
     public void setCustomName(String name) {
-        customName(name == null ? null : Texts.legacy(name));
+        customName(
+                name == null || name.isEmpty()
+                        ? null
+                        : this instanceof org.bukkit.block.Banner ? Texts.legacy(name) : Texts.fromString(name));
     }
 
     /** The lock: Vanilla's item predicate a key must match; an empty one is no lock. */

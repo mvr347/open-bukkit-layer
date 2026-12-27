@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEntities} 1.32, reached through {@code SoulEntities}. */
+/** Part 1 of the constants and records of {@link SoulEntities} 1.35, reached through {@code SoulEntities}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEntitiesPart1 {
     SoulEntitiesPart1() {}
@@ -255,6 +255,8 @@ public abstract class SoulEntitiesPart1 {
     public static final int PROP_VEX_LIFE_TICKS = 295;
     public static final int PROP_VILLAGER_CURE_TICKS = 296;
     public static final int PROP_BULLET_TARGET = 297;
+    public static final int PROP_OWNER = 298;
+    public static final int PROP_LEASH_HOLDER = 299;
 
     // Constants xp_orb_reason.
     public static final int XP_ORB_REASON_UNKNOWN = 0;
@@ -489,6 +491,25 @@ public abstract class SoulEntitiesPart1 {
             JAVA_INT.withName("duration_ticks"),
             JAVA_INT.withName("amplifier"),
             JAVA_INT.withName("flags")).withName("EffectSpec");
+    }
+
+    /** Record ActiveEffect: layout, size and field offsets. */
+    public static final class ActiveEffect {
+        private ActiveEffect() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long effect = 4;
+        public static final long duration_ticks = 8;
+        public static final long amplifier = 12;
+        public static final long flags = 16;
+        public static final long hidden = 20;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("effect"),
+            JAVA_INT.withName("duration_ticks"),
+            JAVA_INT.withName("amplifier"),
+            JAVA_INT.withName("flags"),
+            JAVA_INT.withName("hidden")).withName("ActiveEffect");
     }
 
     /** Record ActionSpec: layout, size and field offsets. */

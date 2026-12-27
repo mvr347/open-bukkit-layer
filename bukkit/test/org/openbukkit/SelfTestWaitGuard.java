@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import java.lang.management.MonitorInfo;
 import org.openbukkit.jvm.Native;
 import org.openbukkit.jvm.WaitGuard;
 
@@ -56,5 +57,20 @@ final class SelfTestWaitGuard {
         check(
                 WaitGuard.reports() == before + 2,
                 "the same call under another registered lock on a plugin's thread is reported");
+        StackTraceElement[] stack = {
+            new StackTraceElement("Cache", "get", null, 0),
+            new StackTraceElement("org.openbukkit.abi.SoulWorlds", "open", null, 0),
+            new StackTraceElement("Plugin", "createWorld", null, 0)
+        };
+        check(
+                !WaitGuard.heldAcross("worlds.open", stack, monitor(stack, 0), 7),
+                "a lock taken in a callback inside the call is not held across it");
+        check(
+                WaitGuard.heldAcross("worlds.open", stack, monitor(stack, 2), 7),
+                "a lock taken before the call is held across it");
+    }
+
+    private static MonitorInfo[] monitor(StackTraceElement[] stack, int depth) {
+        return new MonitorInfo[] {new MonitorInfo("Lock", 7, depth, stack[depth])};
     }
 }

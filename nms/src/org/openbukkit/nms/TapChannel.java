@@ -6,6 +6,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.AbstractChannel;
 import io.netty.channel.AbstractServerChannel;
 import io.netty.channel.ChannelConfig;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandler;
@@ -28,6 +29,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.Connection;
@@ -129,6 +131,10 @@ final class TapChannel extends AbstractChannel {
     private final ArrayList<byte[]> early = new ArrayList<>();
     /** Closed by Soulshale (the player left, the tap stopped): no kick back. */
     volatile boolean quiet;
+    /** When {@link Taps} began to close it. */
+    volatile long closingSince;
+    /** Done once it closed and the plugins' handlers saw it ({@link Taps#closeQuietly}). */
+    final CompletableFuture<Void> closed = new CompletableFuture<>();
 
     private volatile boolean open = true;
     private Object fed;
@@ -844,6 +850,21 @@ final class TapChannel extends AbstractChannel {
             return;
         }
         Nms.host().sendPacket(p, body, true);
+    }
+
+    /** The server thread does not run the close itself: plugins' handlers see it ({@link InlineLoop}). */
+    @Override
+    public ChannelFuture close() {
+        return close(newPromise());
+    }
+
+    @Override
+    public ChannelFuture close(ChannelPromise promise) {
+        if (Nms.host().isServerThread()) {
+            loop.handOver(() -> super.close(promise));
+            return promise;
+        }
+        return super.close(promise);
     }
 
     static SocketAddress address(String text) {

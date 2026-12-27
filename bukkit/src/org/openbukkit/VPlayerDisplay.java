@@ -31,10 +31,10 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
         if (message == null) {
             return;
         }
-        if (message.indexOf('§') < 0) {
+        if (message.indexOf('§') < 0 && message.indexOf('.') < 0) {
             send(message, SoulCore.TEXT_FORMAT_PLAIN);
         } else {
-            send(Texts.legacyJson(message), SoulCore.TEXT_FORMAT_JSON);
+            send(Texts.json(Texts.fromText(message)), SoulCore.TEXT_FORMAT_JSON);
         }
     }
 
@@ -242,9 +242,11 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
         spec.fill((byte) 0);
         spec.set(JAVA_INT, SoulPlayers.TitleSpec.size, (int) SoulPlayers.TitleSpec.SIZE);
         spec.asSlice(SoulPlayers.TitleSpec.title, SoulCore.Text.SIZE)
-                .copyFrom(EntityApi.json(s, title == null || title.isEmpty() ? "" : Texts.legacyJson(title)));
+                .copyFrom(
+                        EntityApi.json(s, title == null || title.isEmpty() ? "" : Texts.json(Texts.fromString(title))));
         spec.asSlice(SoulPlayers.TitleSpec.subtitle, SoulCore.Text.SIZE)
-                .copyFrom(EntityApi.json(s, subtitle == null || subtitle.isEmpty() ? "" : Texts.legacyJson(subtitle)));
+                .copyFrom(EntityApi.json(
+                        s, subtitle == null || subtitle.isEmpty() ? "" : Texts.json(Texts.fromString(subtitle))));
         spec.set(JAVA_INT, SoulPlayers.TitleSpec.fade_in_ticks, fadeIn < 0 ? 10 : fadeIn);
         spec.set(JAVA_INT, SoulPlayers.TitleSpec.stay_ticks, stay < 0 ? 70 : stay);
         spec.set(JAVA_INT, SoulPlayers.TitleSpec.fade_out_ticks, fadeOut < 0 ? 20 : fadeOut);
@@ -254,9 +256,12 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
     @Override
     @SuppressWarnings("deprecation")
     public void sendActionBar(String message) {
+        if (message == null || message.isEmpty()) {
+            return;
+        }
         var s = Native.scratch();
         SoulPlayers.send_action_bar(
-                Native.plugin, s.uuid(uuid), EntityApi.json(s, Texts.legacyJson(message == null ? "" : message)));
+                Native.plugin, s.uuid(uuid), EntityApi.json(s, Texts.json(Texts.fromString(message))));
     }
 
     // ----- Adventure's boss bars (VBossBars sends them)
@@ -553,5 +558,82 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
     public void stopAllSounds() {
         var s = Native.scratch();
         SoulPlayers.stop_sound(Native.plugin, s.uuid(uuid), s.str(""), SoulPlayers.SOUND_SOURCE_ANY);
+    }
+
+    // ----- Compass
+
+    /** Whether the server points the compass (players 1.31). */
+    private static final boolean COMPASS = SoulPlayers.hostMinor() >= 31;
+
+    /** The last known target: a player that left still answers it, as on Paper. */
+    private volatile Location compassTarget;
+
+    /** A plugin set a target since the join began. */
+    private volatile boolean compassSet;
+
+    @Override
+    public void setCompassTarget(Location target) {
+        if (target == null) {
+            throw new IllegalArgumentException("Location cannot be null");
+        }
+        if (!isOnline()) {
+            return;
+        }
+        VWorld world = (VWorld) java.util.Objects.requireNonNull(target.getWorld(), "world");
+        int x = target.getBlockX(), y = target.getBlockY(), z = target.getBlockZ();
+        if (COMPASS) {
+            float yaw = Float.isFinite(target.getYaw()) ? target.getYaw() : 0;
+            float pitch = Float.isFinite(target.getPitch()) ? target.getPitch() : 0;
+            var s = Native.scratch();
+            int status = SoulPlayers.set_compass_target(
+                    Native.plugin, s.uuid(uuid), s.location(Api.handle(world.id), x, y, z, yaw, pitch));
+            if (status != SoulCore.STATUS_NOT_FOUND) {
+                Ctx.check(status, "Compass target");
+            }
+        } else {
+            VPlayer.olderServer("compass targets");
+        }
+        compassSet = true;
+        // As Paper: a block of the player's world, whatever the target's is.
+        compassTarget = new Location(getWorld(), x, y, z);
+    }
+
+    /** Before the join event: the server told the client its spawn. */
+    void joinCompass() {
+        compassSet = false;
+        resetCompassTarget();
+    }
+
+    /** After the join event: Paper tells the client the spawn once more, over a target set in it. */
+    void compassJoined() {
+        if (COMPASS && compassSet) {
+            SoulPlayers.reset_compass_target(Native.plugin, Native.scratch().uuid(uuid));
+        }
+    }
+
+    /** A server that does not point the compass: the world spawn of the join or last respawn. */
+    void resetCompassTarget() {
+        if (COMPASS) {
+            return;
+        }
+        try {
+            compassTarget = getWorld().getSpawnLocation();
+        } catch (RuntimeException e) {
+            compassTarget = null;
+        }
+    }
+
+    @Override
+    public Location getCompassTarget() {
+        if (COMPASS) {
+            var s = Native.scratch();
+            MemorySegment at = s.alloc(SoulCore.Location.SIZE);
+            if (SoulPlayers.compass_target(Native.plugin, s.uuid(uuid), at) == SoulCore.STATUS_OK) {
+                Location told = Events.location(at, 0);
+                compassTarget = new Location(getWorld(), told.getX(), told.getY(), told.getZ());
+            }
+        }
+        Location target = compassTarget;
+        return target == null ? null : target.clone();
     }
 }

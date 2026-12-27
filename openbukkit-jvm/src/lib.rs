@@ -1201,7 +1201,12 @@ fn jars(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Calls `org.openbukkit.jvm.Boot.load(host, plugin, calls)`.
+/// What `Boot.load` answers when the server must not start without the Java plugin
+/// (`StartRefused`); no status of the plugin ABI.
+const START_REFUSED: i32 = 1000;
+
+/// Calls `org.openbukkit.jvm.Boot.load(host, plugin, calls)`. Ends the process when the Java
+/// plugin refuses the start, which it only does before the worlds exist.
 fn call_boot(
     attached: &attach::Attached,
     host: *const abi::HostRoot,
@@ -1219,6 +1224,10 @@ fn call_boot(
     let rc = attached
         .call_static_int(c"org/openbukkit/jvm/Boot", c"load", c"(JIJ)I", &args)
         .map_err(|e| format!("{e} (org.openbukkit.jvm.Boot on jvm.class-path)"))?;
+    if rc == START_REFUSED {
+        log_last("The server does not start (see the errors above)");
+        std::process::exit(1);
+    }
     if rc != status::OK {
         return Err(format!("org.openbukkit.jvm.Boot.load returned {rc}"));
     }

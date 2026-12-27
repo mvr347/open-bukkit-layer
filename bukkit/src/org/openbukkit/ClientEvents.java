@@ -426,13 +426,14 @@ final class ClientEvents {
         }
         String command = str(e, SoulEvents.BlockCommandEvent.command);
         ServerCommandEvent event = new ServerCommandEvent(sender, command);
-        String[] line = {command};
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getCommand().equals(line[0])) {
-                line[0] = event.getCommand();
-                setText(e.get(ADDRESS, SoulEvents.BlockCommandEvent.command_out), line[0], SoulCore.TEXT_FORMAT_PLAIN);
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.text(
+                        e,
+                        SoulEvents.BlockCommandEvent.command,
+                        SoulEvents.BlockCommandEvent.command_out,
+                        event::getCommand,
+                        event::setCommand,
+                        command));
     }
 
     /** The command block at the event's block or its command block minecart; null when gone. */
@@ -465,7 +466,10 @@ final class ClientEvents {
         private final boolean remote;
         private final CommandSender sender;
         private final ServerCommandEvent event;
+        /** The command line, of the event if there is one. */
         private String line;
+
+        private final Shared<String> text;
 
         ConsoleCommand(MemorySegment e, boolean remote, CommandSender sender, ServerCommandEvent event, String line) {
             super(e);
@@ -476,6 +480,16 @@ final class ClientEvents {
             if (event != null) {
                 event.setCancelled(cancelled());
             }
+            text = share(Shared.text(
+                    e,
+                    SoulEvents.ServerCommandEvent.command,
+                    SoulEvents.ServerCommandEvent.command_out,
+                    () -> event == null ? this.line : event.getCommand(),
+                    now -> {
+                        this.line = now;
+                        if (event != null) event.setCommand(now);
+                    },
+                    line));
         }
 
         @Override
@@ -498,13 +512,8 @@ final class ClientEvents {
                 if (event.isCancelled()) {
                     return;
                 }
-                if (!event.getCommand().equals(line)) {
-                    line = event.getCommand();
-                    setText(
-                            header.get(ADDRESS, SoulEvents.ServerCommandEvent.command_out),
-                            line,
-                            SoulCore.TEXT_FORMAT_PLAIN);
-                }
+                line = event.getCommand();
+                text.write();
             }
             // Also without a Bukkit listener another plugin of the server stops the line.
             if (p != EventPriority.HIGHEST || cancelled()) {
@@ -515,10 +524,7 @@ final class ClientEvents {
                 String blocked = VanillaDispatch.blockedLabel(run.split(" ", 2)[0]);
                 if (blocked != null) {
                     line = VanillaDispatch.relabel(run, blocked);
-                    setText(
-                            header.get(ADDRESS, SoulEvents.ServerCommandEvent.command_out),
-                            line,
-                            SoulCore.TEXT_FORMAT_PLAIN);
+                    text.send(line);
                     return;
                 }
                 cancel(true);
@@ -527,10 +533,7 @@ final class ClientEvents {
             }
             String decorated = remote ? null : Events.decorateCommand(null, line);
             if (decorated != null) {
-                setText(
-                        header.get(ADDRESS, SoulEvents.ServerCommandEvent.command_out),
-                        decorated,
-                        SoulCore.TEXT_FORMAT_PLAIN);
+                text.send(decorated);
             }
         }
     }
@@ -581,15 +584,14 @@ final class ClientEvents {
         String line = str(e, SoulEvents.UnknownCommandEvent.command);
         Component message = unknownMessage(fromJson(str(e, SoulEvents.UnknownCommandEvent.message)), line);
         UnknownCommandEvent event = new UnknownCommandEvent(PaperCommands.Source.of(sender), line, message);
-        return EventStates.Fire.of(e, event, () -> {
-            Component now = event.message();
-            if (now != message) {
-                setText(
-                        e.get(ADDRESS, SoulEvents.UnknownCommandEvent.message_out),
-                        now == null ? "" : Texts.json(now),
-                        SoulCore.TEXT_FORMAT_JSON);
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.message(
+                        e,
+                        SoulEvents.UnknownCommandEvent.message,
+                        SoulEvents.UnknownCommandEvent.message_out,
+                        event::message,
+                        event::message,
+                        message));
     }
 
     /** The native kind of {@code AsyncChatCommandDecorateEvent}: before events 1.55 it comes with the command line. */
@@ -609,15 +611,18 @@ final class ClientEvents {
         Component message = fromJson(str(e, SoulEvents.CommandMessageEvent.message));
         var event = new AsyncChatCommandDecorateEvent(
                 id.equals(WorldEvents.NIL) ? null : Layer.server.players.get(id), message);
-        return EventStates.Fire.of(e, event, () -> {
-            Component now = event.isCancelled() ? message : event.result();
-            if (now != message) {
-                setText(
-                        e.get(ADDRESS, SoulEvents.CommandMessageEvent.message_out),
-                        Texts.json(now),
-                        SoulCore.TEXT_FORMAT_JSON);
-            }
-        });
+        Component[] own = {message};
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.message(
+                        e,
+                        SoulEvents.CommandMessageEvent.message,
+                        SoulEvents.CommandMessageEvent.message_out,
+                        () -> event.isCancelled() ? own[0] : event.result(),
+                        now -> {
+                            own[0] = now == null ? Component.empty() : now;
+                            event.result(own[0]);
+                        },
+                        message));
     }
 
     /**

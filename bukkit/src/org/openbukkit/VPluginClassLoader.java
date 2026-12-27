@@ -397,25 +397,32 @@ public abstract class VPluginClassLoader extends URLClassLoader implements Confi
         return defineClass(name, bytes, 0, bytes.length);
     }
 
-    /** The names of the plugins this one depends on, directly or through others (hard and soft). */
+    /**
+     * The names this plugin depends on, directly or through others (hard and soft), and those the
+     * plugins on the way provide, as Paper's dependency tree reaches them.
+     */
     private volatile java.util.Set<String> dependencies;
 
     private boolean dependsOn(VPluginClassLoader other) {
         java.util.Set<String> d = dependencies;
         if (d == null) {
             d = new java.util.HashSet<>();
+            java.util.Set<String> reached = new java.util.HashSet<>();
             boolean complete = true;
             java.util.ArrayDeque<PluginDescriptionFile> todo = new java.util.ArrayDeque<>(List.of(description));
             while (!todo.isEmpty()) {
                 PluginDescriptionFile next = todo.pop();
+                d.addAll(next.getProvides());
                 for (String n : concat(next.getDepend(), next.getSoftDepend())) {
-                    if (d.add(n)) {
+                    if (reached.add(n)) {
+                        d.add(n);
                         boolean found = false;
                         for (VPluginClassLoader l : ALL) {
                             if (l.description.getName().equals(n)) {
                                 todo.push(l.description);
                                 found = true;
                             }
+                            found |= l.description.getProvides().contains(n);
                         }
                         complete &= found;
                     }
@@ -426,7 +433,8 @@ public abstract class VPluginClassLoader extends URLClassLoader implements Confi
                 dependencies = d;
             }
         }
-        return d.contains(other.description.getName());
+        return d.contains(other.description.getName())
+                || !java.util.Collections.disjoint(d, other.description.getProvides());
     }
 
     private static List<String> concat(List<String> a, List<String> b) {

@@ -3,7 +3,8 @@
 
 For each action the Java plugin logs WorldGuard's own answer ("worldguard <key> <0|1>") and the
 native one the answer of the server's protection contract ("bridge <key> <0|1>"). WorldGuard's must
-be those of EXPECTED, measured on Paper, and the contract's the same.
+be those of EXPECTED, measured on Paper, and the contract's the same. Then a player rides a horse and
+a boat at a region with the flag "entry: deny", which neither may enter.
 """
 
 import argparse
@@ -69,7 +70,8 @@ def regions():
                                     ("spared", 120, ours, "{damage-animals: deny, mob-damage: deny}"),
                                     ("open", 140, theirs, "{build: allow}"),
                                     ("closed", 160, ours, "{build: deny}"),
-                                    ("used", 180, theirs, "{interact: allow, vehicle-destroy: allow}")):
+                                    ("used", 180, theirs, "{interact: allow, vehicle-destroy: allow}"),
+                                    ("entry", 200, theirs, "{entry: deny}")):
         text += (f"    {name}:\n        type: cuboid\n        priority: 0\n        min: {{x: {x}, y: -64, z: 0}}\n"
                  f"        max: {{x: {x + 9}, y: 100, z: 19}}\n        owners: {{}}\n        members: {members}\n"
                  f"        flags: {flags}\n")
@@ -98,6 +100,38 @@ def hits(server):
         server.send(f"protectionask console/{kind} 4 {x} -60 13 {attacker.hex} {entity.hex}")
         server.send(f"damage {entity} 1 minecraft:player_attack by {ATTACKER}")
     time.sleep(2)
+
+
+def riders(server, bot):
+    """A player who steers a mount or a boat into the region that lets nobody in: what is wrong."""
+    problems = []
+    server.send(f"gamemode survival {ATTACKER}")
+    server.send("difficulty peaceful")
+    for kind, data in (("horse", "Tame:1b,NoAI:1b,equipment:{saddle:{id:saddle}}"), ("oak_boat", "")):
+        before = len(server.text())
+        server.send(f"tp {ATTACKER} 196.5 -60 5.5")
+        time.sleep(1.5)
+        server.send(f"summon {kind} 197.5 -60 5.5 {{Tags:[ridden],{data}}}")
+        time.sleep(0.5)
+        server.send(f"ride {ATTACKER} mount @e[tag=ridden,limit=1]")
+        time.sleep(1.5)
+        for x in (198, 198.8, 199.6, 200.4, 201.2):
+            bot.send(f"say @{ATTACKER} !steer {x} -60 5.5 -90")
+            time.sleep(0.4)
+            if x == 199.6:
+                server.send("data get entity @e[tag=ridden,limit=1] Pos")
+        time.sleep(1.5)
+        server.send(f"data get entity {ATTACKER} Pos")
+        server.send("data get entity @e[tag=ridden,limit=1] Pos")
+        server.send("kill @e[tag=ridden]")
+        time.sleep(0.5)
+        places = [float(x) for x in re.findall(r"entity data: \[(-?[\d.]+)d, ", server.text()[before:])]
+        print(f"{kind}: at x {places} (before the region, then player and vehicle)")
+        if len(places) != 3 or places[0] < 199:
+            problems.append(f"{kind}: did not come to the region's border")
+        elif max(places) >= 200:
+            problems.append(f"{kind}: entered the region")
+    return problems
 
 
 def main():
@@ -154,6 +188,7 @@ def main():
                 problems.append(f"phase {phase} did not end")
         if not args.paper:
             hits(server)
+        problems += riders(server, bot)
     finally:
         if bot is not None:
             bot.quit()

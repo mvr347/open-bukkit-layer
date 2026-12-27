@@ -252,7 +252,7 @@ public abstract class VLimitedRegion implements LimitedRegion {
         set(x, y, z, stateId(data));
     }
 
-    private static int stateId(BlockData data) {
+    static int stateId(BlockData data) {
         return data instanceof VBlockData v
                 ? v.stateId()
                 : ((VBlockData) VBlockData.parse(data.getAsString())).stateId();

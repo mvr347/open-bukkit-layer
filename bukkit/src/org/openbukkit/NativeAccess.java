@@ -60,12 +60,16 @@ public final class NativeAccess {
         if (SoulBlocks.hostMinor() >= 13 && world.loadEventChunk == VWorld.NO_CHUNK) {
             return SoulBlocks.SET_MODE_LOAD_EDGE_CHUNKS;
         }
+        loadEdges(world, x, z, dx, dz);
+        return 0;
+    }
+
+    private static void loadEdges(VWorld world, int x, int z, int dx, int dz) {
         int cx = x >> 4;
         int cz = z >> 4;
         if (dx != 0) ready(world, cx + dx, cz);
         if (dz != 0) ready(world, cx, cz + dz);
         if (dx != 0 && dz != 0 && corner(x) && corner(z)) ready(world, cx + dx, cz + dz);
-        return 0;
     }
 
     private static int edge(int coordinate) {
@@ -118,10 +122,10 @@ public final class NativeAccess {
     }
 
     /**
-     * {@link #setState} as Bukkit's {@code BlockState.update}: a replaced block entity is removed
-     * without dropping its contents.
+     * {@link #setState} as Vanilla places a structure: a replaced block entity is removed without
+     * dropping its contents.
      */
-    static boolean setBukkitState(World world, int x, int y, int z, int state, boolean physics) {
+    static boolean setStructureState(World world, int x, int y, int z, int state, boolean physics) {
         return setState(world, x, y, z, state, physics, NativeProps.skipBlockEntityDrops());
     }
 
@@ -181,6 +185,30 @@ public final class NativeAccess {
             }
             Ctx.check(status, "block write");
             return changed.get(JAVA_INT, 0) != 0;
+        }
+    }
+
+    /** A neighbour update call of {@code soulshale.blocks} 1.19 at a position; its status. */
+    interface NeighborUpdate {
+        int run(MemorySegment ctx, MemorySegment world, MemorySegment pos);
+    }
+
+    /**
+     * Runs a neighbour update at a position, loading its chunk when needed as Paper does; nothing
+     * where that cannot load and on an older server.
+     */
+    static void neighborUpdate(VWorld world, int x, int y, int z, NeighborUpdate update) {
+        if (SoulBlocks.hostMinor() < 19
+                || !world.isChunkLoaded(x >> 4, z >> 4) && !loadChunk(world.id, x >> 4, z >> 4)) {
+            return;
+        }
+        if (Events.listens(org.bukkit.event.block.BlockPhysicsEvent.class)) {
+            loadEdges(world, x, z, edge(x), edge(z));
+        }
+        var s = Native.scratch();
+        int status = update.run(Ctx.current(), world(s, world), s.pos(x, y, z));
+        if (!notLoaded(status)) {
+            Ctx.check(status, "neighbour update");
         }
     }
 
@@ -507,7 +535,7 @@ public final class NativeAccess {
             }
         }
         if (spawned.status() == SoulCore.STATUS_OK) {
-            return VEntity.create((VWorld) world, spawned.uuid());
+            return Facades.watch(VEntity.create((VWorld) world, spawned.uuid()));
         }
         return null;
     }

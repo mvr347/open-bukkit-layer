@@ -191,7 +191,7 @@ def run_phase(args, target, work, phase, port, layer):
             else:
                 os.makedirs(dst, exist_ok=True)
                 shutil.copy2(src, dst)
-    env = dict(os.environ)
+    env = pt.layer_env()
     if target == "soulshale":
         env["SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP"] = "false"
         # The same Java heap as Paper's, so both pregenerate under the same memory pressure.
@@ -199,11 +199,13 @@ def run_phase(args, target, work, phase, port, layer):
         cmd = [args.server]
     else:
         cmd = [args.java, f"-Xmx{args.heap}M", "-jar", args.paper_jar, "--nogui"]
+    given = pt.layer_sums(work)
     server = Server(cmd, work, f"{phase}.log", env)
     try:
         if not server.wait_for(r"Done \(", args.start_timeout):
             fail(args, f"{target} {phase}: the server did not start")
             return
+        pt.check_layer(work, given)
         if phase == "setup":
             mark = len(server.text())
             server.send("iris download pack=overworld")

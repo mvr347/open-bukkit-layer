@@ -78,7 +78,7 @@ final class VPathfinder implements Pathfinder {
                     item.get(JAVA_INT, pos + SoulCore.BlockPos.y),
                     item.get(JAVA_INT, pos + SoulCore.BlockPos.z)));
         });
-        if (status == SoulCore.STATUS_NOT_FOUND && mob.isValid()) return null;
+        if (status == SoulCore.STATUS_NOT_FOUND && VEntityBase.there(mob)) return null;
         Ctx.check(status, "Pathfinder path");
         return new Result(List.copyOf(points), next[0] < 0 ? points.size() : next[0], reaches[0], target);
     }

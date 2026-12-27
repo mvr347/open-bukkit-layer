@@ -3,6 +3,8 @@ package org.openbukkit;
 
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
+import io.papermc.paper.event.entity.EntityBreakByEntityEvent;
+import io.papermc.paper.event.entity.EntityBreakEvent;
 import io.papermc.paper.event.player.PlayerOpenSignEvent;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -16,13 +18,17 @@ import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownPotion;
+import org.bukkit.entity.Trident;
 import org.bukkit.event.Event;
 import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -60,6 +66,8 @@ final class ProtectionEvents {
                 HangingPlaceEvent.class,
                 HangingBreakEvent.class,
                 HangingBreakByEntityEvent.class,
+                EntityBreakEvent.class,
+                EntityBreakByEntityEvent.class,
                 EntityPlaceEvent.class,
                 PlayerArmorStandManipulateEvent.class,
                 PlayerBucketEntityEvent.class,
@@ -183,30 +191,66 @@ final class ProtectionEvents {
         };
     }
 
+    /**
+     * Bukkit's event of a hanging entity, then Paper's of any block-attached one, which starts with
+     * the first one's answer and decides; a cushion has only Paper's.
+     */
     private static Events.State hangingBreak(ActionEvents.A a) {
-        if (!(a.entity() instanceof Hanging hanging)
-                || !Events.listens(HangingBreakEvent.class) && !Events.listens(HangingBreakByEntityEvent.class)) {
+        Hanging hanging = a.entity() instanceof Hanging h && Events.listens(HangingBreakEvent.class) ? h : null;
+        boolean paper = Events.listens(EntityBreakEvent.class);
+        if (hanging == null && !paper) {
             return null;
         }
-        HangingBreakEvent.RemoveCause cause = switch (a.cause()) {
-            case SoulEvents.HANGING_CAUSE_ENTITY -> HangingBreakEvent.RemoveCause.ENTITY;
-            case SoulEvents.HANGING_CAUSE_EXPLOSION -> HangingBreakEvent.RemoveCause.EXPLOSION;
-            case SoulEvents.HANGING_CAUSE_OBSTRUCTION -> HangingBreakEvent.RemoveCause.OBSTRUCTION;
-            case SoulEvents.HANGING_CAUSE_PHYSICS -> HangingBreakEvent.RemoveCause.PHYSICS;
-            default -> HangingBreakEvent.RemoveCause.DEFAULT;
-        };
-        Entity remover = a.other();
-        if (remover == null) {
-            return EventStates.Fire.of(a.e(), new HangingBreakEvent(hanging, cause));
+        boolean named = NativeProps.hasEvents75();
+        int why = a.cause();
+        if (a.entity() instanceof Cushion && why == SoulEvents.HANGING_CAUSE_DEFAULT && a.other() != null) {
+            return null; // struck by lightning, which Paper does not ask about
         }
-        DamageSource source = DamageSource.builder(
-                        cause == HangingBreakEvent.RemoveCause.EXPLOSION
-                                ? DamageType.EXPLOSION
-                                : remover instanceof Player ? DamageType.PLAYER_ATTACK : DamageType.MOB_ATTACK)
-                .withCausingEntity(remover)
-                .withDirectEntity(remover)
+        // Since events 1.75 the server names what hit it itself, as Paper does, beside who is behind it.
+        Entity remover = named ? EntityEvents.entity(a.e(), SoulEvents.ActionEvent.holder) : a.other();
+        if (named && (why == SoulEvents.HANGING_CAUSE_ENTITY || why == SoulEvents.HANGING_CAUSE_DEFAULT)) {
+            why = remover != null ? SoulEvents.HANGING_CAUSE_ENTITY : SoulEvents.HANGING_CAUSE_DEFAULT;
+        }
+        EntityBreakEvent.RemoveCause cause = switch (why) {
+            case SoulEvents.HANGING_CAUSE_ENTITY -> EntityBreakEvent.RemoveCause.ENTITY;
+            case SoulEvents.HANGING_CAUSE_EXPLOSION -> EntityBreakEvent.RemoveCause.EXPLOSION;
+            case SoulEvents.HANGING_CAUSE_OBSTRUCTION -> EntityBreakEvent.RemoveCause.OBSTRUCTION;
+            case SoulEvents.HANGING_CAUSE_PHYSICS -> EntityBreakEvent.RemoveCause.PHYSICS;
+            default -> EntityBreakEvent.RemoveCause.DEFAULT;
+        };
+        HangingBreakEvent.RemoveCause legacy = HangingBreakEvent.RemoveCause.valueOf(cause.name());
+        DamageSource source = remover == null ? null : brokenBy(remover, a.other(), cause);
+        List<Event> events = new ArrayList<>();
+        if (hanging != null) {
+            events.add(
+                    remover == null
+                            ? new HangingBreakEvent(hanging, legacy)
+                            : new HangingBreakByEntityEvent(hanging, remover, source, legacy));
+        }
+        if (paper) {
+            events.add(
+                    remover == null
+                            ? new EntityBreakEvent(a.entity(), cause)
+                            : new EntityBreakByEntityEvent(a.entity(), remover, source, cause));
+        }
+        return new EventStates.Fire(a.e(), events, null).inTurn().lastDecides();
+    }
+
+    /** The damage of {@code direct}, with {@code causer} behind it (null: itself). */
+    private static DamageSource brokenBy(Entity direct, Entity causer, EntityBreakEvent.RemoveCause cause) {
+        DamageType type = cause == EntityBreakEvent.RemoveCause.EXPLOSION
+                ? causer instanceof Player ? DamageType.PLAYER_EXPLOSION : DamageType.EXPLOSION
+                : direct instanceof Player
+                        ? DamageType.PLAYER_ATTACK
+                        : direct instanceof Trident
+                                ? DamageType.TRIDENT
+                                : direct instanceof AbstractArrow
+                                        ? DamageType.ARROW
+                                        : direct instanceof Projectile ? DamageType.THROWN : DamageType.MOB_ATTACK;
+        return DamageSource.builder(type)
+                .withCausingEntity(causer != null ? causer : direct)
+                .withDirectEntity(direct)
                 .build();
-        return EventStates.Fire.of(a.e(), new HangingBreakByEntityEvent(hanging, remover, source, cause));
     }
 
     /** {@code PlayerDropItemEvent} with the item entity the server made (not yet in the world). */

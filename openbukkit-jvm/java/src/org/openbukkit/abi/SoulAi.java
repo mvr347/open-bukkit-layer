@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.ai 1.1: its constants, records and functions. */
+/** Interface soulshale.ai 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulAi {
     private SoulAi() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 1;
+    public static final int VERSION_MINOR = 3;
 
     // Constants goal_flag.
     public static final int GOAL_FLAG_MOVE = 1;
@@ -189,7 +189,7 @@ public final class SoulAi {
     /** Record GoalInfo: layout, size and field offsets. */
     public static final class GoalInfo {
         private GoalInfo() {}
-        public static final long SIZE = 32;
+        public static final long SIZE = 40;
         public static final long size = 0;
         public static final long key = 4;
         public static final long id = 8;
@@ -197,6 +197,7 @@ public final class SoulAi {
         public static final long flags = 20;
         public static final long running = 24;
         public static final long target = 28;
+        public static final long number = 32;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("key"),
@@ -204,7 +205,9 @@ public final class SoulAi {
             JAVA_INT.withName("priority"),
             JAVA_INT.withName("flags"),
             JAVA_INT.withName("running"),
-            JAVA_INT.withName("target")).withName("GoalInfo");
+            JAVA_INT.withName("target"),
+            JAVA_INT.withName("number"),
+            MemoryLayout.paddingLayout(4)).withName("GoalInfo");
     }
 
     /** Record PathPoint: layout, size and field offsets. */
@@ -234,7 +237,7 @@ public final class SoulAi {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.ai";
     public static final int MAJOR = 1;
-    public static final int MINOR = 1;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -549,6 +552,72 @@ public final class SoulAi {
         Native.bump();
         try {
             return (int) H_look_at.H.invokeExact(ctx, mob, at, yaw_speed, pitch_max);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_remove_vanilla_goal {
+        static final MethodHandle H = Native.link(T.TABLE, "ai.remove_vanilla_goal", 152, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT), false);
+    }
+    /** ai.remove_vanilla_goal [write(mob)] (normal). */
+    public static int remove_vanilla_goal(MemorySegment ctx, MemorySegment mob, int key) {
+        if (Native.CHECKS) WaitGuard.enter("ai.remove_vanilla_goal");
+        Native.bump();
+        try {
+            return (int) H_remove_vanilla_goal.H.invokeExact(ctx, mob, key);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_prepared_goals {
+        static final MethodHandle H = Native.link(T.TABLE, "ai.prepared_goals", 160, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), false);
+    }
+    /** ai.prepared_goals [global] -> Each<GoalInfo> (normal). */
+    public static int prepared_goals(int plugin, long draft, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_prepared_goals.H.invokeExact(plugin, draft, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_take_vanilla_goal {
+        static final MethodHandle H = Native.link(T.TABLE, "ai.take_vanilla_goal", 168, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT), false);
+    }
+    /** ai.take_vanilla_goal [write(mob)] (normal). */
+    public static int take_vanilla_goal(MemorySegment ctx, MemorySegment mob, int number) {
+        if (Native.CHECKS) WaitGuard.enter("ai.take_vanilla_goal");
+        Native.bump();
+        try {
+            return (int) H_take_vanilla_goal.H.invokeExact(ctx, mob, number);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_add_vanilla_goal {
+        static final MethodHandle H = Native.link(T.TABLE, "ai.add_vanilla_goal", 176, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, JAVA_INT, JAVA_INT), false);
+    }
+    /** ai.add_vanilla_goal [write(mob)] (normal). */
+    public static int add_vanilla_goal(MemorySegment ctx, MemorySegment mob, int number, int priority) {
+        if (Native.CHECKS) WaitGuard.enter("ai.add_vanilla_goal");
+        Native.bump();
+        try {
+            return (int) H_add_vanilla_goal.H.invokeExact(ctx, mob, number, priority);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

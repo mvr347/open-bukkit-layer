@@ -264,7 +264,7 @@ final class LivingEvents {
         VPlayer p = Layer.server.players.get(id);
         Entity who = p != null ? p : WorldEvents.entity(w, id, WorldEvents.key(e, SoulEvents.ChangeBlockEvent.kind));
         if (who == null) {
-            return null;
+            return null; // a dispenser with honeycomb, for which Paper has no event but the dispense
         }
         Block block = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.ChangeBlockEvent.pos));
         return EventStates.Fire.of(

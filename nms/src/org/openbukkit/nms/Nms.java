@@ -106,6 +106,7 @@ public final class Nms {
             // and discards the result. A plugin that fixes old data builds it when it asks.
             SharedConstants.CHECK_DATA_FIXER_SCHEMA = false;
             Bootstrap.bootStrap();
+            AttributeMaxima.start(host);
         } finally {
             // Mojang's bootstrap routes System.out/err to its logger; the layer keeps its own.
             System.setOut(out);
@@ -417,6 +418,49 @@ public final class Nms {
         return h == null ? resolver : h.selection(resolver);
     }
 
+    /**
+     * Writes the saved data of plugins ({@link PluginDataStorage}) in the world {@code dimension},
+     * which is saved; the server's own with every world.
+     */
+    public static void saveData(String dimension) {
+        ShadowLevel level = LEVELS.get(dimension);
+        if (level != null) {
+            save(((ShadowChunkCache) level.getChunkSource()).openedDataStorage(false), false);
+        }
+        if (server instanceof ShadowServer s) {
+            save(s.openedDataStorage(), false);
+        }
+    }
+
+    /** {@link #saveData} of a world that unloads, at once: a world of that name that loads later reads the files. */
+    public static void closeData(String dimension) {
+        ShadowLevel level = LEVELS.get(dimension);
+        if (level != null) {
+            save(((ShadowChunkCache) level.getChunkSource()).openedDataStorage(true), true);
+        }
+    }
+
+    /** {@link #saveData} of all worlds and the server, at once: the layer stops. */
+    public static void saveAllData() {
+        for (ShadowLevel level : LEVELS.values()) {
+            save(((ShadowChunkCache) level.getChunkSource()).openedDataStorage(false), true);
+        }
+        if (server instanceof ShadowServer s) {
+            save(s.openedDataStorage(), true);
+        }
+    }
+
+    private static void save(PluginDataStorage data, boolean wait) {
+        if (data != null) {
+            data.save(wait);
+        }
+    }
+
+    /** The plugins are about to be disabled: their handlers see the end of the connections closed so far. */
+    public static void awaitCloses() {
+        Taps.awaitCloses();
+    }
+
     /** Ends the threads of NMS mode (the layer is unloaded): the mirror channels' loop, Mojang's executors. */
     public static void shutdown() {
         MinecraftServer s = server;
@@ -427,6 +471,9 @@ public final class Nms {
             } catch (ReflectiveOperationException e) {
                 // a server without NMS mode's additions
             }
+        }
+        if (!InlineLoop.shutdownThreads(1000)) {
+            host.log(NmsHost.WARN, "A plugin's network handler still runs while the plugins unload");
         }
         VirtualChannel.shutdown();
         net.minecraft.util.Util.shutdownExecutors();
@@ -573,14 +620,15 @@ public final class Nms {
         }
     }
 
-    /** One of Mojang's clientbound play packets from its wire body ({@link #encode}'s); null when it does not decode. */
-    static net.minecraft.network.protocol.Packet<?> decodeClientbound(byte[] body) {
-        if (clientbound == null) {
+    /** One of Mojang's play packets from its wire body ({@link #encode}'s); null when it does not decode. */
+    public static net.minecraft.network.protocol.Packet<?> decode(boolean toClient, byte[] body) {
+        ProtocolInfo<?> info = toClient ? clientbound : serverbound;
+        if (info == null) {
             return null;
         }
         io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.wrappedBuffer(body);
         try {
-            return clientbound.codec().decode(buf);
+            return info.codec().decode(buf);
         } catch (RuntimeException e) {
             return null;
         } finally {

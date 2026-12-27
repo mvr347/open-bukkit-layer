@@ -196,6 +196,8 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
             Native.log(SoulCore.LOG_LEVEL_ERROR, "Error enabling " + plugin.getName() + ": " + Native.trace(t));
             failedEnable(plugin);
         }
+        // Before an entity loads: its health would be cut to the old maximum and saved so.
+        NmsMode.syncAttributeMaxima();
         reportHosted();
         if (!Commands.register()) {
             Commands.updateAll();

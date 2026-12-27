@@ -29,6 +29,7 @@ final class NmsEntityData extends NmsEdits implements EntityHost {
     @Override
     public void dismount(UUID entity) {
         var s = Native.scratch();
+        VehicleEvents.moved(entity);
         known(SoulEntities.dismount(Ctx.current(), s.uuid(entity)), "Entity.stopRiding");
     }
 
@@ -78,6 +79,7 @@ final class NmsEntityData extends NmsEdits implements EntityHost {
         // The server turns the head with the entity; Mojang's setters leave it.
         int[] living = new int[1];
         double head = Api.prop(entity, SoulEntities.PROP_HEAD_YAW, living);
+        VehicleEvents.moved(entity);
         if (known(SoulEntities.teleport_with(Ctx.current(), id, at, KEEP), "Entity position")
                 && living[0] == SoulCore.STATUS_OK
                 && (float) head != yaw) {

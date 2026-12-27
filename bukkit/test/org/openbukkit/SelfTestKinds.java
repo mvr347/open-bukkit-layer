@@ -145,12 +145,14 @@ final class SelfTestKinds {
         equipment.put("head", helmet);
         java.util.Map<String, Object> data = new java.util.HashMap<>();
         data.put("equipment", equipment);
-        zombie.keepData(new Object[] {data, 0.08, 0.0, 0.6, 1.95, -1.0, 20.0, 0.0, 0.0});
+        zombie.keepData(new Object[] {data, 0.08, 0.0, 0.6, 1.95, -1.0, 20.0, 0.0, 0.0, null, 0.0});
         // without a server: a write that reached one would throw
         ((org.bukkit.entity.LivingEntity) zombie).getEquipment().setHelmet(null);
         // as Vanilla's canUseSlot, a removed pig's saddle slot is closed, its other slots stay open
         VEntity pig = (VEntity) VEntity.create(world, UUID.randomUUID(), org.bukkit.entity.EntityType.PIG);
-        pig.keepData(new Object[] {new java.util.HashMap<String, Object>(), 0.08, 0.0, 0.9, 0.9, -1.0, 10.0, 0.0, 0.0});
+        pig.keepData(new Object[] {
+            new java.util.HashMap<String, Object>(), 0.08, 0.0, 0.9, 0.9, -1.0, 10.0, 0.0, 0.0, null, 0.0
+        });
         org.bukkit.entity.LivingEntity gone = (org.bukkit.entity.LivingEntity) pig;
         boolean slots = !gone.canUseEquipmentSlot(org.bukkit.inventory.EquipmentSlot.SADDLE)
                 && gone.canUseEquipmentSlot(org.bukkit.inventory.EquipmentSlot.HEAD);
@@ -328,9 +330,13 @@ final class SelfTestKinds {
         VEntity remover = (VEntity) VEntity.create(world, id, org.bukkit.entity.EntityType.ARMOR_STAND);
         VEntity held = (VEntity) VEntity.create(world, id, org.bukkit.entity.EntityType.ARMOR_STAND);
         VEntity other = (VEntity) VEntity.create(world, UUID.randomUUID(), org.bukkit.entity.EntityType.ARMOR_STAND);
-        remover.keepData(
-                new Object[] {new java.util.HashMap<String, Object>(), 0.08, 0.0, 0.5, 1.975, -1.0, 20.0, 0.0, 0.0});
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("Tags", new java.util.ArrayList<>(java.util.List.of("kept")));
+        remover.keepData(new Object[] {data, 0.08, 0.0, 0.5, 1.975, -1.0, 20.0, 0.0, 0.0, null, 7.0});
         VEntity.gone(held, new IllegalStateException("not loaded or not found"));
+        check(
+                held.getScoreboardTags().equals(java.util.Set.of("kept")) && held.getTicksLived() == 7,
+                "a facade that finds its entity gone reads the kept data: " + held.getScoreboardTags());
         boolean otherThrows = false;
         try {
             VEntity.gone(other, new IllegalStateException("not loaded or not found"));
@@ -479,6 +485,18 @@ final class SelfTestKinds {
         check(
                 stand.getLeftArmRotations().equals(io.papermc.paper.math.Rotations.ofDegrees(-10, 0, -10)),
                 "armor stand default pose");
+        for (Runnable body : new Runnable[] {
+            () -> stand.getItem(org.bukkit.inventory.EquipmentSlot.BODY),
+            () -> stand.setItem(org.bukkit.inventory.EquipmentSlot.BODY, null)
+        }) {
+            String refused = "";
+            try {
+                body.run();
+            } catch (IllegalArgumentException e) {
+                refused = e.getMessage();
+            }
+            check(refused.matches("Cannot [gs]et body item"), "an armor stand has no body item: " + refused);
+        }
         stand.setHeadRotations(io.papermc.paper.math.Rotations.ofDegrees(45, 0, 0));
         stand.setDisabledSlots(org.bukkit.inventory.EquipmentSlot.HEAD);
         stand.addEquipmentLock(org.bukkit.inventory.EquipmentSlot.FEET, org.bukkit.entity.ArmorStand.LockType.ADDING);

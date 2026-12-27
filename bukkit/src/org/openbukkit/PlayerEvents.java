@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.openbukkit.Events.str;
 import static org.openbukkit.Events.uuid;
@@ -34,7 +33,6 @@ import org.bukkit.event.player.PlayerToggleFlightEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.player.PlayerToggleSprintEvent;
 import org.bukkit.inventory.EquipmentSlot;
-import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
 
 /**
@@ -60,6 +58,7 @@ final class PlayerEvents {
         m.put(PlayerBedEnterEvent.class, SoulEvents.EVENT_PLAYER_BED_ENTER);
         m.put(PlayerBedLeaveEvent.class, SoulEvents.EVENT_PLAYER_BED_LEAVE);
         m.put(PlayerSpawnChangeEvent.class, SoulEvents.EVENT_PLAYER_SPAWN_CHANGE);
+        m.put(com.destroystokyo.paper.event.player.PlayerSetSpawnEvent.class, SoulEvents.EVENT_PLAYER_SPAWN_CHANGE);
         m.put(PlayerChangedWorldEvent.class, SoulEvents.EVENT_PLAYER_CHANGE_WORLD);
         m.put(PlayerGameModeChangeEvent.class, SoulEvents.EVENT_PLAYER_GAME_MODE_CHANGE);
         m.put(PlayerAdvancementDoneEvent.class, SoulEvents.EVENT_PLAYER_ADVANCEMENT_DONE);
@@ -145,6 +144,25 @@ final class PlayerEvents {
                         hand(e.get(JAVA_INT, SoulEvents.PlayerItemEvent.hand))));
     }
 
+    private static PlayerKickEvent.Cause kickCause(MemorySegment e) {
+        if (SoulEvents.hostMinor() < 74) {
+            return PlayerKickEvent.Cause.PLUGIN;
+        }
+        return switch (e.get(JAVA_INT, SoulEvents.KickEvent.cause)) {
+            case SoulEvents.KICK_CAUSE_PLUGIN ->
+                VPlayer.Kick.NOW.get() instanceof VPlayer.Kick kick ? kick.cause() : PlayerKickEvent.Cause.PLUGIN;
+            case SoulEvents.KICK_CAUSE_COMMAND -> PlayerKickEvent.Cause.KICK_COMMAND;
+            case SoulEvents.KICK_CAUSE_WHITELIST -> PlayerKickEvent.Cause.WHITELIST;
+            case SoulEvents.KICK_CAUSE_BANNED -> PlayerKickEvent.Cause.BANNED;
+            case SoulEvents.KICK_CAUSE_IP_BANNED -> PlayerKickEvent.Cause.IP_BANNED;
+            case SoulEvents.KICK_CAUSE_IDLING -> PlayerKickEvent.Cause.IDLING;
+            case SoulEvents.KICK_CAUSE_FLYING -> PlayerKickEvent.Cause.FLYING_PLAYER;
+            case SoulEvents.KICK_CAUSE_FLYING_VEHICLE -> PlayerKickEvent.Cause.FLYING_VEHICLE;
+            case SoulEvents.KICK_CAUSE_SPAM -> PlayerKickEvent.Cause.SPAM;
+            default -> PlayerKickEvent.Cause.UNKNOWN;
+        };
+    }
+
     private static Events.State kick(MemorySegment e) {
         VPlayer p = player(e, SoulEvents.KickEvent.player);
         if (p == null) {
@@ -160,15 +178,15 @@ final class PlayerEvents {
             return null;
         }
         Component reason = Events.fromJson(str(e, SoulEvents.KickEvent.reason));
-        PlayerKickEvent event = new PlayerKickEvent(p, reason, leave, PlayerKickEvent.Cause.PLUGIN);
-        return EventStates.Fire.of(e, event, () -> {
-                    if (!event.reason().equals(reason)) {
-                        Events.setText(
-                                e.get(ADDRESS, SoulEvents.KickEvent.reason_out),
-                                Texts.json(event.reason()),
-                                SoulCore.TEXT_FORMAT_JSON);
-                    }
-                })
+        PlayerKickEvent event = new PlayerKickEvent(p, reason, leave, kickCause(e));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.message(
+                        e,
+                        SoulEvents.KickEvent.reason,
+                        SoulEvents.KickEvent.reason_out,
+                        event::reason,
+                        now -> event.reason(now == null ? Component.empty() : now),
+                        reason))
                 .then(() -> {
                     if (!event.isCancelled()) {
                         kicked(p, event.leaveMessage());
@@ -293,7 +311,13 @@ final class PlayerEvents {
             return null;
         }
         Entity target = WorldEvents.entity((VWorld) p.getWorld(), uuid(e, SoulEvents.InteractEntityEvent.entity), null);
-        return target == null ? null : EventStates.Fire.of(e, new PrePlayerAttackEntityEvent(p, target, true));
+        if (target == null) {
+            return null;
+        }
+        boolean willAttack = e.get(JAVA_INT, SoulEvents.InteractEntityEvent.will_attack) != 0;
+        EventStates.Fire fire = EventStates.Fire.of(e, new PrePlayerAttackEntityEvent(p, target, willAttack));
+        // Without an attack the event is cancelled from the start; the frame or interaction still takes the hit.
+        return willAttack ? fire : fire.cancelsNothing();
     }
 
     private static Events.State bed(int kind, MemorySegment e) {
@@ -301,6 +325,9 @@ final class PlayerEvents {
         VWorld w = world(e, SoulEvents.PlayerBlockEvent.world);
         if (p == null || w == null) {
             return null;
+        }
+        if (kind == SoulEvents.EVENT_PLAYER_SPAWN_CHANGE) {
+            return SpawnPointEvents.create(e, p, w);
         }
         Block bed = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.PlayerBlockEvent.pos));
         Event event = switch (kind) {
@@ -310,16 +337,7 @@ final class PlayerEvents {
                         : null;
             case SoulEvents.EVENT_PLAYER_BED_LEAVE ->
                 Events.listens(PlayerBedLeaveEvent.class) ? new PlayerBedLeaveEvent(p, bed, true) : null;
-            default ->
-                Events.listens(PlayerSpawnChangeEvent.class)
-                        ? new PlayerSpawnChangeEvent(
-                                p,
-                                bed.getLocation(),
-                                false,
-                                bed.getType() == org.bukkit.Material.RESPAWN_ANCHOR
-                                        ? PlayerSpawnChangeEvent.Cause.RESPAWN_ANCHOR
-                                        : PlayerSpawnChangeEvent.Cause.BED)
-                        : null;
+            default -> null;
         };
         return EventStates.Fire.of(e, event);
     }
@@ -378,15 +396,14 @@ final class PlayerEvents {
         String json = str(e, SoulEvents.AdvancementEvent.message);
         Component message = json.isEmpty() ? null : Events.fromJson(json);
         var event = new PlayerAdvancementDoneEvent(p, a, message);
-        return EventStates.Fire.of(e, event, () -> {
-            Component now = event.message();
-            if (!java.util.Objects.equals(now, message)) {
-                Events.setText(
-                        e.get(java.lang.foreign.ValueLayout.ADDRESS, SoulEvents.AdvancementEvent.message_out),
-                        now == null ? "" : Texts.json(now),
-                        SoulCore.TEXT_FORMAT_JSON);
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.message(
+                        e,
+                        SoulEvents.AdvancementEvent.message,
+                        SoulEvents.AdvancementEvent.message_out,
+                        event::message,
+                        event::message,
+                        message));
     }
 
     /** A dialog's custom action: a callback of the layer's, or {@code PlayerCustomClickEvent}. */

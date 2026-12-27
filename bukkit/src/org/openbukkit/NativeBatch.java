@@ -41,6 +41,7 @@ final class NativeBatch {
         static final boolean MAX_STACK = on(SoulInventories.NAME, SoulInventories.MAJOR, 7);
         static final boolean CONTENTS = on(SoulInventories.NAME, SoulInventories.MAJOR, 8);
         static final boolean ROLLED = on(SoulInventories.NAME, SoulInventories.MAJOR, 10);
+        static final boolean OWN_MENU = on(SoulInventories.NAME, SoulInventories.MAJOR, 14);
         static final boolean BLOCKS = on(SoulBlocks.NAME, SoulBlocks.MAJOR, 10);
         static final boolean WORLDS = on(SoulWorlds.NAME, SoulWorlds.MAJOR, 17);
         static final boolean PLAYERS = on(SoulPlayers.NAME, SoulPlayers.MAJOR, 15);
@@ -49,6 +50,11 @@ final class NativeBatch {
         private static boolean on(String name, int major, int minor) {
             return !Native.table(name, major, minor).equals(MemorySegment.NULL);
         }
+    }
+
+    /** Whether {@link Holder#ownMenu} names a player's own menu (inventories 1.14). */
+    static boolean ownMenus() {
+        return Has.OWN_MENU;
     }
 
     /** Whether entity queries can write into a buffer ({@code entities 1.21}). */
@@ -76,6 +82,11 @@ final class NativeBatch {
         /** The menu a player has open. */
         static Holder menu(UUID player) {
             return new Holder(SoulInventories.HOLDER_MENU, player, null, 0, 0, 0);
+        }
+
+        /** The player's own inventory menu, also under another one. */
+        static Holder ownMenu(UUID player) {
+            return new Holder(SoulInventories.HOLDER_OWN_MENU, player, null, 0, 0, 0);
         }
 
         MemorySegment record(Native.Scratch s) {
@@ -219,6 +230,22 @@ final class NativeBatch {
             MemorySegment data = s.alloc(8L * Math.max(handles.length, 1));
             MemorySegment.copy(handles, 0, data, JAVA_LONG, 0, handles.length);
             return SoulInventories.set_slots(Ctx.current(), holder.record(s), first, s.items(data, handles.length));
+        }
+    }
+
+    /** What giving {@code stacks} to a player would do ({@code GIVE_EFFECT} bits); nothing is given. */
+    static int giveOutcome(java.util.UUID player, ItemStack[] stacks) {
+        try (StackHandles made = new StackHandles(stacks.length, Api::stack)) {
+            long[] handles = new long[stacks.length];
+            for (int i = 0; i < stacks.length; i++) handles[i] = made.of(VItemStack.view(stacks[i]));
+            var s = Native.scratch();
+            MemorySegment data = s.alloc(8L * handles.length);
+            MemorySegment.copy(handles, 0, data, JAVA_LONG, 0, handles.length);
+            MemorySegment out = s.alloc(JAVA_INT.byteSize());
+            int status =
+                    SoulInventories.give_outcome(Ctx.current(), s.uuid(player), s.items(data, handles.length), out);
+            Ctx.check(status, "Player.give");
+            return out.get(JAVA_INT, 0);
         }
     }
 

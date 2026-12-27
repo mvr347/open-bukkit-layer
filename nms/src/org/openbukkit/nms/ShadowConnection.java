@@ -15,10 +15,19 @@ import net.minecraft.network.protocol.PacketFlow;
  */
 final class ShadowConnection extends Connection {
     private final java.util.UUID player;
+    private volatile boolean left;
 
     ShadowConnection(java.util.UUID player) {
         super(PacketFlow.SERVERBOUND);
         this.player = player;
+    }
+
+    /**
+     * The player left and the channel closes: its end is no kick. The channel closes on its own
+     * thread, and by then the same player may be back on another connection.
+     */
+    void left() {
+        left = true;
     }
 
     @Override
@@ -28,6 +37,8 @@ final class ShadowConnection extends Connection {
 
     @Override
     public void disconnect(DisconnectionDetails details) {
-        Nms.host().kick(player, Values.toJson(details.reason()));
+        if (!left) {
+            Nms.host().kick(player, Values.toJson(details.reason()));
+        }
     }
 }

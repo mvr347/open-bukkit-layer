@@ -1,7 +1,7 @@
 # The package description the server reads before it loads the library.
 id = "openbukkit"
 name = "Open Bukkit Layer"
-version = "0.1.54"
+version = "0.1.55"
 # Plugin API (ABI) version the library needs.
 api = "1.0"
 # Base name of the library: libopenbukkit_jvm.so

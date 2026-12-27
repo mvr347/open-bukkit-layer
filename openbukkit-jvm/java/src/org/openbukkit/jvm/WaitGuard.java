@@ -25,7 +25,9 @@ import org.openbukkit.abi.SoulCore;
  *       owner itself. Such a call under it is logged as an error at once, whether or not the
  *       other thread is there at that moment.
  *   <li>Any other lock: a call that has waited {@link #STUCK_NANOS} while its thread holds a lock
- *       another thread is blocked on is logged as an error that names both threads.
+ *       another thread is blocked on is logged as an error that names both threads. A lock the
+ *       thread took inside the call, in a callback the host makes (a generator, a listener), is
+ *       no such lock: the callback gives it back whatever the call waits for.
  * </ul>
  *
  * Every generated binding of such a call enters and leaves the guard; outside test runs it is
@@ -185,10 +187,43 @@ public final class WaitGuard {
             long holder = blocked.getLockOwnerId();
             String call = stuck.get(holder);
             ThreadInfo waiting = byId.get(holder);
-            if (call != null && waiting != null && holder != blocked.getThreadId()) {
+            if (call != null
+                    && waiting != null
+                    && holder != blocked.getThreadId()
+                    && heldAcross(
+                            call,
+                            waiting.getStackTrace(),
+                            waiting.getLockedMonitors(),
+                            blocked.getLockInfo().getIdentityHashCode())) {
                 report(waiting, call, since.get(holder), blocked, now);
             }
         }
+    }
+
+    /**
+     * Whether a thread with this stack and these monitors took the lock before it made {@code
+     * call}, not in a callback inside it. A lock without a place in the stack counts as held.
+     */
+    public static boolean heldAcross(String call, StackTraceElement[] stack, MonitorInfo[] monitors, int lock) {
+        String function = call.substring(call.indexOf('.') + 1);
+        String area =
+                "org.openbukkit.abi.Soul" + call.substring(0, call.indexOf('.')).replace("_", "");
+        int made = 0;
+        while (made < stack.length
+                && !(stack[made].getMethodName().equals(function)
+                        && stack[made].getClassName().equalsIgnoreCase(area))) {
+            made++;
+        }
+        boolean inside = false;
+        for (MonitorInfo m : monitors) {
+            if (m.getIdentityHashCode() == lock && m.getLockedStackDepth() >= 0) {
+                if (made == stack.length || m.getLockedStackDepth() > made) {
+                    return true;
+                }
+                inside = true;
+            }
+        }
+        return !inside;
     }
 
     private static void report(ThreadInfo waiting, String call, long since, ThreadInfo blocked, long now) {

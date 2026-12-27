@@ -1,4 +1,4 @@
-abi 1.1
+abi 1.3
 type GoalCheckFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob)->Bool
 type GoalFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob)
 type GoalTickFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob,action:*mutGoalAction)
@@ -78,7 +78,7 @@ struct ContextGoalSpec size=80 align=8
   tick: ContextGoalTickFn @56
   drop: Option<DropFn> @64
   user: *mutc_void @72
-struct GoalInfo size=32 align=8
+struct GoalInfo size=40 align=8
   size: u32 @0
   key: Key @4
   id: u64 @8
@@ -86,11 +86,12 @@ struct GoalInfo size=32 align=8
   flags: u32 @20
   running: Bool @24
   target: Bool @28
+  number: u32 @32
 struct PathPoint size=20 align=4
   size: u32 @0
   flags: u32 @4
   pos: BlockPos @8
-struct Ai size=152 align=8
+struct Ai size=184 align=8
   target(ctx:Ctx,mob:Uuid)->Uuid [read(mob)] @8
   set_target(ctx:Ctx,mob:Uuid,target:Uuid) [write(mob)] @16
   navigate(ctx:Ctx,mob:Uuid,to:Vec3,speed:f64) [write(mob)] @24
@@ -109,3 +110,7 @@ struct Ai size=152 align=8
   nav_flags(ctx:Ctx,mob:Uuid)->u32 [read(mob)] @128
   set_nav_flags(ctx:Ctx,mob:Uuid,flags:u32) [write(mob)] @136
   look_at(ctx:Ctx,mob:Uuid,at:Vec3,yaw_speed:f32,pitch_max:f32) [write(mob)] @144
+  remove_vanilla_goal(ctx:Ctx,mob:Uuid,key:Key) [write(mob)] @152
+  prepared_goals(plugin:PluginId,draft:u64)->Each<GoalInfo> [global] @160
+  take_vanilla_goal(ctx:Ctx,mob:Uuid,number:u32) [write(mob)] @168
+  add_vanilla_goal(ctx:Ctx,mob:Uuid,number:u32,priority:i32) [write(mob)] @176

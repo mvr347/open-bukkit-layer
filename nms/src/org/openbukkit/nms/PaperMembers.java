@@ -537,6 +537,9 @@ public final class PaperMembers {
     public static <T extends net.minecraft.world.level.entity.EntityAccess> List<T> entities(
             net.minecraft.world.level.entity.PersistentEntitySectionManager<T> manager,
             net.minecraft.world.level.ChunkPos pos) {
+        if (manager instanceof ShadowEntityManager shadow) {
+            return (List<T>) shadow.inChunk(pos);
+        }
         var storage = (net.minecraft.world.level.entity.EntitySectionStorage<T>) Fields.get(
                 manager, net.minecraft.world.level.entity.PersistentEntitySectionManager.class, "sectionStorage");
         return storage.getExistingSectionsInChunk(pos.pack())

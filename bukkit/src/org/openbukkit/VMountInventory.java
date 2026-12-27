@@ -40,6 +40,10 @@ public abstract class VMountInventory extends VInventory
 
     @Override
     VItemStack slot(int index) {
+        if (VWorldGaps.Unspawned.isUnspawned(mount)) {
+            VItemStack worn = VItemStack.view(worn().getItem(equipment(index)));
+            return worn.isEmpty() ? null : worn.mirror(this, index);
+        }
         String[] snbt = new String[1];
         Ctx.check(EntityApi.slot(mount.getUniqueId(), name(index), snbt), "Inventory.getItem");
         VItemStack s = VItemStack.fromSnbt(snbt[0]);
@@ -48,20 +52,42 @@ public abstract class VMountInventory extends VInventory
 
     @Override
     void put(int index, VItemStack stack) {
+        if (VWorldGaps.Unspawned.isUnspawned(mount)) {
+            worn().setItem(equipment(index), stack);
+            return;
+        }
         Ctx.check(EntityApi.setSlot(mount.getUniqueId(), name(index), VItemStack.snbt(stack)), "Inventory.setItem");
     }
 
     @Override
     void putAll(int first, VItemStack[] stacks) {
+        if (VWorldGaps.Unspawned.isUnspawned(mount)) {
+            for (int i = 0; i < stacks.length; i++) put(first + i, stacks[i]);
+            return;
+        }
         withHandles(
                 stacks,
                 (i, handle) -> Ctx.check(
                         EntityApi.setSlot(mount.getUniqueId(), name(first + i), handle), "Inventory.setItem"));
     }
 
+    /** What a mount outside the world wears; its chest has slots once it is in one. */
+    private org.bukkit.inventory.EntityEquipment worn() {
+        return ((org.bukkit.entity.LivingEntity) mount).getEquipment();
+    }
+
+    private static org.bukkit.inventory.EquipmentSlot equipment(int index) {
+        return switch (index) {
+            case 0 -> org.bukkit.inventory.EquipmentSlot.SADDLE;
+            case 1 -> org.bukkit.inventory.EquipmentSlot.BODY;
+            default -> throw new IllegalStateException("The mount's chest needs a world");
+        };
+    }
+
     /** The saddle and body slots, then the chest slots the server has for the mount. */
     @Override
     public int getSize() {
+        if (VWorldGaps.Unspawned.isUnspawned(mount)) return 2;
         int chest = 0;
         String[] snbt = new String[1];
         while (chest < MAX_CHEST
@@ -70,12 +96,6 @@ public abstract class VMountInventory extends VInventory
             chest++;
         }
         return 2 + chest;
-    }
-
-    /** The chest's slots (saddle and armour are not storage). */
-    @Override
-    int storageSize() {
-        return getSize() - 2;
     }
 
     @Override

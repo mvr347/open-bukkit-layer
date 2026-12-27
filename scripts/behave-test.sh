@@ -18,7 +18,8 @@
 # --seed <first seed> (default 1), --seeds <count> (default 6), --calls <per seed> (default 400),
 # --stories <count> (default 6, seeded by --seed), --story-length <links> (default 6),
 # --no-restart, --known <registry file>,
-# --port <first port> (default 30880, uses two), --no-build.
+# --jobs <n> (default 1: this many pairs of servers share the scenarios; about 2 GiB of memory each),
+# --port <first port> (default 30880, uses two per job), --no-build.
 # Exits 1 when a server of either side does not start or its bots do not join, or when a
 # difference is not registered.
 # Paper is the build of nms/paper.txt (the Minecraft version the load bot speaks; its API may be

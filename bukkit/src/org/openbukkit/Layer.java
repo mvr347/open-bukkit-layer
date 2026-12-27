@@ -913,6 +913,7 @@ public final class Layer implements JvmPlugin {
         org.openbukkit.registry.VTag.readBeforePacks();
         try {
             plugin.onLoad();
+            NmsMode.syncAttributeMaxima();
             if (org.openbukkit.registry.VTag.readBeforePacks() && (c.bootstrapper == null || packsOnly.contains(c))) {
                 // Paper has the data packs' tags before plugins load (GSit reads its seat
                 // blocks then); here they come with the worlds.
@@ -1343,7 +1344,9 @@ public final class Layer implements JvmPlugin {
         try {
             PerfMonitor.stop();
             server.stopping = true;
+            NmsMode.awaitCloses();
             server.pluginManager.disablePlugins();
+            NmsMode.saveAllData();
             SparkStats.disable();
             server.scheduler.cancelTasks(null);
             org.openbukkit.jvm.Leftovers.runShutdownHooks(Layer.class.getClassLoader());

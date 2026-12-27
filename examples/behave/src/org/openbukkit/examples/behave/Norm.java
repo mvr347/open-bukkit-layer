@@ -300,7 +300,8 @@ final class Norm {
         return k.getName().startsWith("org.bukkit.") || !PAPER_TWINS.contains(n) ? n : n + "(paper)";
     }
 
-    private static final java.util.Set<String> PAPER_TWINS = java.util.Set.of("EntityKnockbackByEntityEvent");
+    private static final java.util.Set<String> PAPER_TWINS =
+            java.util.Set.of("EntityKnockbackByEntityEvent", "EntityKnockbackEvent", "TNTPrimeEvent");
 
     /** The nearest class or interface of a value's type that belongs to the API, not to a server. */
     static String apiName(Class<?> c) {

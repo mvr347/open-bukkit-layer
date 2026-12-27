@@ -2,6 +2,7 @@
 package org.openbukkit;
 
 import java.util.Set;
+import org.openbukkit.abi.SoulInventories;
 
 /**
  * Paper's refusals off its main thread, in one place: what Paper throws when a plugin calls the
@@ -21,6 +22,11 @@ public enum PaperRefusals {
     ENTITY_ADD(true, "entity add"),
     /** A removal without a Bukkit cause ({@code Entity.discard()}); {@code Entity.remove} fires its event first. */
     ENTITY_REMOVE(false, "Cannot remove entity off-main"),
+    /**
+     * Moving an entity of a world without a teleport event: {@code Entity.spawnAt} of a spawned
+     * one, and what makes one larger ({@link VEntityCommon#growing}).
+     */
+    ENTITY_MOVE(false, "Cannot move entity off-main"),
     /** {@code LivingEntity.addPotionEffect(s)}. */
     EFFECT_ADD(true, "effect add"),
     /** {@code Player.kick}, {@code kickPlayer}, {@code ban} and {@code banIp} with a kick. */
@@ -95,7 +101,7 @@ public enum PaperRefusals {
      */
     static void visibility(org.bukkit.entity.Player viewer, org.bukkit.entity.Entity entity, boolean hide) {
         if (!Ctx.offMain()) return;
-        if (entity.isValid() && viewer.getWorld().equals(entity.getWorld())) {
+        if (VEntityBase.there(entity) && viewer.getWorld().equals(entity.getWorld())) {
             (hide ? TRACKER_CLEAR : TRACKER_UPDATE).check();
         }
         syncEvent(hide ? "PlayerHideEntityEvent" : "PlayerShowEntityEvent");
@@ -104,12 +110,29 @@ public enum PaperRefusals {
     /**
      * A block set with physics: Paper runs the new block's {@code onPlace}, which refuses off the
      * main thread unless the state is unchanged or that block's {@code onPlace} skips the check.
-     * Paper throws after its write; the layer refuses before it, so no half-done change stays.
+     * Paper throws after its write; the layer refuses before it on purpose: there the new block
+     * stands without its neighbours' updates (a torch over the removed block floats) and what the
+     * container it replaced held is gone, and a plugin that gives the item back because the call
+     * failed doubles it.
      */
     static void blockPlace(int state, java.util.function.IntSupplier current) {
         if (Ctx.offMain() && placeChecked(NativeAccess.stateName(state)) && current.getAsInt() != state) {
             BLOCK_PLACE.check();
         }
+    }
+
+    /**
+     * {@code Player.give}: Paper fills the inventory, then refuses to drop what did not fit
+     * ({@code PlayerDropItemEvent}) or to grant the criterion of an advancement its items meet. The
+     * layer refuses before it gives anything, so a plugin that gives them again on the main thread
+     * does not double them. A server that does not tell what the items would do gives them.
+     */
+    static void give(VPlayer player, java.util.Collection<org.bukkit.inventory.ItemStack> items, boolean dropIfFull) {
+        if (!Ctx.offMain() || items.isEmpty() || SoulInventories.hostMinor() < 13) return;
+        int outcome =
+                NativeBatch.giveOutcome(player.getUniqueId(), items.toArray(org.bukkit.inventory.ItemStack[]::new));
+        if (dropIfFull && (outcome & SoulInventories.GIVE_EFFECT_LEFT_OVER) != 0) syncEvent("PlayerDropItemEvent");
+        if ((outcome & SoulInventories.GIVE_EFFECT_ADVANCES) != 0) syncEvent("PlayerAdvancementCriterionGrantEvent");
     }
 
     /** Whether setting a block state (its text, e.g. {@code minecraft:oak_log[axis=y]}) with physics reaches the check. */
@@ -252,12 +275,8 @@ public enum PaperRefusals {
             {lookup + ".entitySectionLoad", "Cannot load in entity section off-main", INTERNAL},
             {lookup + ".entitySectionUnload", "Cannot unload entity section off-main", INTERNAL},
             {lookup + ".entityStatusChange", "Entity status change must only happen on the main thread", INTERNAL},
-            {
-                lookup + ".moveEntity",
-                "Cannot move entity off-main",
-                "Entity.teleport of an entity other than a player refuses first with its EntityTeleportEvent"
-                        + " (syncEvent)"
-            },
+            // Entity.teleport of an entity other than a player refuses first with its EntityTeleportEvent (syncEvent).
+            {lookup + ".moveEntity", "Cannot move entity off-main", ENTITY_MOVE.name()},
             {lookup + ".removeEntity", "Cannot remove entity off-main", AFTER + ENTITY_REMOVE.name()},
             {moonrise + "level.poi.PoiChunk.load", "Loading in poi chunk off-main", AFTER + POI.name()},
             {loader + "$PlayerChunkLoaderData.add", "Cannot add player asynchronously", INTERNAL},
@@ -342,7 +361,7 @@ public enum PaperRefusals {
                 "BlockCommandSender.sendMessage reaches it; the sender exists while its command block runs on the main"
                         + " thread, so the layer lets a later message through"
             },
-            // Paper changes its block, then throws; the layer throws first: half a change helps no plugin.
+            // Paper changes its block, then throws; the layer throws first (blockPlace).
             {"net.minecraft.world.level.block.state.BlockBehaviour.onPlace", "block onPlace", BLOCK_PLACE.name()},
             {server + ".addRecipes", "Recipes Add", RECIPES_ADD.name()},
             {server + ".dispatchCommand", "Command Dispatched Async: {}", DISPATCH_COMMAND.name()},

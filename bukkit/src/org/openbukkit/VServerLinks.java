@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.ServerLinks;
 
 /** Bukkit's {@link ServerLinks}: the links of the server's pause menu, in the order they were added. */
@@ -28,7 +27,7 @@ final class VServerLinks implements ServerLinks {
         @Override
         @SuppressWarnings("deprecation")
         public String getDisplayName() {
-            return LegacyComponentSerializer.legacySection().serialize(name);
+            return Texts.toLegacy(name);
         }
 
         @Override
@@ -87,7 +86,7 @@ final class VServerLinks implements ServerLinks {
     @SuppressWarnings("deprecation")
     public ServerLink addLink(String displayName, URI url) {
         Objects.requireNonNull(displayName, "displayName");
-        return addLink(LegacyComponentSerializer.legacySection().deserialize(displayName), url);
+        return addLink(Texts.fromString(displayName), url);
     }
 
     @Override

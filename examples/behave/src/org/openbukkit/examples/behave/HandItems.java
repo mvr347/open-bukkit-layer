@@ -38,7 +38,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * at 1/200/1, the {@code top} of its menu, the {@code other} player's inventory, the container
  * {@code far} away at 1/200/1 in the nether, and {@code current} and {@code held} for the clicked
  * stack and the one on the cursor as the click event has them. {@code hand open} opens the container
- * far away, {@code hand count <material> <name>} says where the items are, {@code hand clear} forgets them.
+ * far away, {@code hand <event> less <material>} leaves three in every slot, {@code hand count <material> <name>} says where the items are, {@code hand clear} forgets them.
  */
 final class HandItems {
     private static final Location CHEST = new Location(null, -3, Fixture.Y, -3);
@@ -150,6 +150,10 @@ final class HandItems {
             for (Slot slot : slots(place, player, fixture, event)) {
                 ItemStack stack = slot.stack();
                 if (stack == null || stack.getType() != material) {
+                    continue;
+                }
+                if (parts[0].equals("less")) {
+                    stack.setAmount(3);
                     continue;
                 }
                 taken += stack.getAmount();

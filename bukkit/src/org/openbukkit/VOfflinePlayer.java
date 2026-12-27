@@ -4,6 +4,7 @@ package org.openbukkit;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import io.papermc.paper.event.server.WhitelistStateUpdateEvent;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.util.Map;
@@ -94,8 +95,25 @@ public abstract class VOfflinePlayer extends org.bukkit.craftbukkit.CraftOffline
 
     @Override
     public void setWhitelisted(boolean value) {
+        setWhitelisted(uuid, getName(), value);
+    }
+
+    static void setWhitelisted(UUID uuid, String name, boolean value) {
         PaperRefusals.syncEvent("WhitelistStateUpdateEvent");
-        setOnList(SoulServer.ACCESS_LIST_WHITELIST, uuid, getName(), value, "");
+        // As Paper: the event also when nothing changes.
+        if (Events.listens(WhitelistStateUpdateEvent.class)
+                && !whitelistEvent(uuid, name, value).callEvent()) {
+            return;
+        }
+        setOnList(SoulServer.ACCESS_LIST_WHITELIST, uuid, name, value, "");
+    }
+
+    static WhitelistStateUpdateEvent whitelistEvent(UUID uuid, String name, boolean add) {
+        return new WhitelistStateUpdateEvent(
+                Layer.server.createProfileExact(uuid, name),
+                add
+                        ? WhitelistStateUpdateEvent.WhitelistStatus.ADDED
+                        : WhitelistStateUpdateEvent.WhitelistStatus.REMOVED);
     }
 
     /** Whether a player is on one of the server's access lists ({@link SoulServer.access_list}). */

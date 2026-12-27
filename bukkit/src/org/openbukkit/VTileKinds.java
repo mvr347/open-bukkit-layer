@@ -187,7 +187,9 @@ final class VTileKinds {
             // A moving piston in its own physics event: its block entity comes right after the block.
             data.put("id", blockEntityId(Materials.of(state), Map.of()));
         }
-        return of(world, x, y, z, state, data);
+        VTileState tile = of(world, x, y, z, state, data);
+        tile.entity = VMenuTarget.entityAt(world, x, y, z);
+        return tile;
     }
 
     /** The state of a block whose block entity data is {@code nbt} (with its {@code id}). */

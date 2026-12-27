@@ -21,7 +21,13 @@ final class LoginConnections {
     private LoginConnections() {}
 
     /** A login's connection and channel; {@code since} for logins that never join. */
-    record Login(ShadowConnection connection, VirtualChannel channel, long since) {}
+    record Login(ShadowConnection connection, VirtualChannel channel, long since) {
+        /** Closes the connection of a player who left or never joined. */
+        void close() {
+            connection.left();
+            channel.close();
+        }
+    }
 
     /** A login that joined neither within this time is dropped (Paper drops it once it closes). */
     private static final long KEEP_NANOS = TimeUnit.MINUTES.toNanos(5);
@@ -87,7 +93,7 @@ final class LoginConnections {
                     && !Nms.host().online(e.getKey())
                     && LOGINS.remove(e.getKey(), e.getValue())) {
                 Taps.unlist(e.getValue().connection);
-                e.getValue().channel.close();
+                e.getValue().close();
             }
         }
     }

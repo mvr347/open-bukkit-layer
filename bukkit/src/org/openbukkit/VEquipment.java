@@ -55,14 +55,19 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
         };
     }
 
-    private int read(EquipmentSlot slot, String[] snbt) {
-        if (entity.removedData != null) return kept(entity.removedData, slot, snbt);
+    /** The data of an entity the server does not have, removed or not added yet; null for one it has. */
+    private Map<String, Object> data() {
+        if (entity.removedData != null) return entity.removedData;
         var state = entity.draft;
-        // not added yet and without a Mojang entity of its own: the slots are in its spawn data
-        if (state != null && state.handle() == 0) return kept(state.nbt, slot, snbt);
+        return state != null && state.handle() == 0 ? state.nbt : null;
+    }
+
+    private int read(EquipmentSlot slot, String[] snbt) {
+        if (data() != null) return kept(slot, snbt);
+        var state = entity.draft;
         if (state == null) {
             int status = EntityApi.slot(entity.getUniqueId(), names(slot)[0], snbt);
-            return status != SoulCore.STATUS_OK && entity.removedNow() ? kept(entity.removedData, slot, snbt) : status;
+            return status != SoulCore.STATUS_OK && entity.removedNow() ? kept(slot, snbt) : status;
         }
         var out = Native.scratch().alloc(Long.BYTES);
         int status = SoulEntities.prepared_slot(Native.plugin, state.prepared, index(slot), out);
@@ -74,10 +79,12 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
     }
 
     /**
-     * A slot from the entity data this object holds: a removed entity's kept data (Paper's keeps its
-     * equipment; an entity loaded again under the same UUID is another one) or a new one's spawn data.
+     * A slot of an entity the server does not have, from its data: Paper's removed entity keeps its
+     * equipment, and one not added yet spawns with it.
+     * Never the server's (an entity loaded again under the same UUID is another one).
      */
-    private int kept(Map<String, Object> data, EquipmentSlot slot, String[] snbt) {
+    private int kept(EquipmentSlot slot, String[] snbt) {
+        Map<String, Object> data = data();
         synchronized (data) {
             Object item = data.get("equipment") instanceof Map<?, ?> m ? m.get(names(slot)[1]) : null;
             snbt[0] = item instanceof Map<?, ?> i && !i.isEmpty() ? Snbt.write(item) : "{}";
@@ -85,9 +92,10 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
         return SoulCore.STATUS_OK;
     }
 
-    /** Sets a slot in that data only, as on Paper: nothing reaches a world. */
+    /** Sets a slot of an entity the server does not have in its data only: nothing reaches a world by it. */
     @SuppressWarnings("unchecked")
-    private int keep(Map<String, Object> data, EquipmentSlot slot, String snbt) {
+    private int keep(EquipmentSlot slot, String snbt) {
+        Map<String, Object> data = data();
         synchronized (data) {
             Map<String, Object> equipment = data.get("equipment") instanceof Map<?, ?> m
                     ? (Map<String, Object>) m
@@ -105,9 +113,7 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
 
     private int write(EquipmentSlot slot, ItemStack item) {
         String snbt = VItemStack.snbt(item);
-        if (entity.removedData != null) return keep(entity.removedData, slot, snbt);
-        var draft = entity.draft;
-        if (draft != null && draft.handle() == 0) return keep(draft.nbt, slot, snbt);
+        if (data() != null) return keep(slot, snbt);
         long stack = Api.inventoryStack(snbt);
         try {
             return write(slot, item, stack);
@@ -121,7 +127,7 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
         var state = entity.draft;
         if (state == null) {
             int status = EntityApi.setSlot(entity.getUniqueId(), names(slot)[0], stack);
-            return status != SoulCore.STATUS_OK && entity.removedNow() ? keep(entity.removedData, slot, VItemStack.snbt(item)) : status;
+            return status != SoulCore.STATUS_OK && entity.removedNow() ? keep(slot, VItemStack.snbt(item)) : status;
         }
         return SoulEntities.set_prepared_slot(Native.plugin, state.prepared, index(slot), stack);
     }

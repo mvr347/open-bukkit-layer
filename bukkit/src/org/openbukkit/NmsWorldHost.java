@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import net.minecraft.server.level.FullChunkStatus;
+import org.openbukkit.abi.SoulChunks;
 import org.openbukkit.nms.ChunkHost;
 import org.openbukkit.nms.EntityHost;
 
@@ -32,6 +34,22 @@ abstract class NmsWorldHost extends NmsFakeHost {
     @Override
     public boolean chunkLoaded(String dimension, int chunkX, int chunkZ) {
         return readWorld(dimension, () -> world(dimension).isChunkLoaded(chunkX, chunkZ));
+    }
+
+    @Override
+    public FullChunkStatus chunkStatus(String dimension, int chunkX, int chunkZ) {
+        return readWorld(dimension, () -> switch (VChunk.state(world(dimension), chunkX, chunkZ)) {
+            case SoulChunks.CHUNK_STATE_FULL -> FullChunkStatus.FULL;
+            case SoulChunks.CHUNK_STATE_BLOCK_TICKING -> FullChunkStatus.BLOCK_TICKING;
+            case SoulChunks.CHUNK_STATE_ENTITY_TICKING -> FullChunkStatus.ENTITY_TICKING;
+            default -> FullChunkStatus.INACCESSIBLE;
+        });
+    }
+
+    @Override
+    public boolean entitiesLoaded(String dimension, int chunkX, int chunkZ) {
+        return readWorld(
+                dimension, () -> VChunk.create(world(dimension), chunkX, chunkZ).isEntitiesLoaded());
     }
 
     @Override

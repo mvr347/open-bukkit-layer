@@ -888,7 +888,7 @@ SCENARIOS = [
     # that calls back into the server from its chunk steps, getDefaultPopulators and WorldInitEvent
     # inside a synchronized method (plot plugins): no deadlock, no crash, the world loads.
     {"name": "World creation reentrancy", "plugins": ["local:reentrancy"],
-     "files": {"soulshale.toml": 'profile = "paper"\n\n[plugins.openbukkit]\nauto-update = false\n\n'
+     "files": {"soulshale.toml": 'profile = "paper"\n\n'
                                  '[performance.threads]\ncompute = 16\n'},
      # Paper 26.4 ignores the generator of a world a plugin creates: what it generated has no reference.
      "drop": [r"[Gg]enerat", r"Preparing", r"took \d+", r"[Pp]repared spawn|[Ss]pawn point|persistent chunks",
@@ -1674,6 +1674,16 @@ synchronization:
 """
 
 FLOWS = [
+    # A listener reads back what it just changed on an entity, itself and in a thread it waits for;
+    # and what calls off the main thread that Paper refuses answer. What is left after a refusal
+    # differs on purpose (scripts/flows-known.txt): the layer refuses before it changes anything.
+    {"name": "Flow: Listener edits and async refusals", "plugins": [], "steps": [
+        "con gamerule spawn_mobs false", "probe edits edits pt00000",
+        "probe ready refuse_mobs pt00000", "wait 2", "probe before refused_left mobs", "probe started refuse", "await 15 refused ~ chest",
+        "probe refused refused", "wait 1",
+        "probe left_mobs refused_left mobs", "probe left_items refused_left items",
+        "probe left_blocks refused_left blocks", "probe spawn_at refused_left spawn_at",
+    ]},
     # spark's API as Paper bundles it, without the spark plugin: FakePlayerPlugin reads it when it
     # enables, then an admin spawns a bot.
     {"name": "Flow: FakePlayerPlugin bots", "plugins": ["FakePlayerPlugin"], "mask": NUMBERS, "steps": [

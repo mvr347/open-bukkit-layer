@@ -223,6 +223,11 @@ final class VSenders {
         }
 
         @Override
+        public void sendMessage(String message) {
+            sendMessage(Texts.fromText(message));
+        }
+
+        @Override
         public void sendMessage(Component message) {
             if (block != null
                     && block.getState() instanceof VTileMachines.VCommandBlock command

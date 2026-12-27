@@ -1,4 +1,4 @@
-abi 1.8
+abi 1.13
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -8,6 +8,10 @@ const batch_flag::UPDATE: u32 = 2
 const batch_flag::REPLACE_BLOCK_ENTITIES: u32 = 4
 const chunk_limits::MAX_CAPTURE_BATCH: u32 = 4096
 const chunk_limits::MAX_HOLDS: u32 = 512
+const chunk_limits::MAX_UPDATE_BLOCKS: u32 = 65536
+const chunk_limits::MAX_ON_DISK_BATCH: u32 = 1024
+const block_update_flag::SHAPES: u32 = 1
+const block_update_flag::NEIGHBORS: u32 = 2
 const chunk_request_flag::GENERATE: u32 = 1
 const chunk_request_flag::HOLD: u32 = 2
 struct ChunkSection size=64 align=8
@@ -36,7 +40,11 @@ struct StructureRef size=32 align=4
   structure: Key @4
   min: BlockPos @8
   max: BlockPos @20
-struct Chunks size=200 align=8
+struct SectionMask size=24 align=8
+  size: u32 @0
+  y: i32 @4
+  blocks: Items<u64> @8
+struct Chunks size=240 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -61,3 +69,8 @@ struct Chunks size=200 align=8
   packet_data(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bytes [read(world)] @176
   capture_read(plugin:PluginId,capture:u64,data:InOut<ChunkData>) [global] @184
   release(plugin:PluginId,request:u64,unload:Bool) [host] @192
+  update_blocks(ctx:Ctx,world:WorldHandle,x:i32,z:i32,sections:Items<SectionMask>,flags:u32)->u64 [write(world)] @200
+  on_disk(ctx:Ctx,world:WorldHandle,chunks:Items<i64>,out:ItemsMut<Bool>) [read(world)] @208
+  set_persistent(ctx:Ctx,world:WorldHandle,x:i32,z:i32,persistent:Bool)->Bool [write(world)] @216
+  entities_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [read(world)] @224
+  keep_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,ticks:u32) [write(world)] @232

@@ -136,23 +136,37 @@ public abstract class VServerAccess extends VServerSystems {
         VBanList.IPS.pardon(address);
     }
 
-    /** Reads the whitelist (and the operators) from their files again, as {@code /whitelist reload}. */
+    /** Reads the whitelist from its file again; unlike {@code /whitelist reload} nobody is kicked. */
     @Override
     public void reloadWhitelist() {
+        if (SoulServer.hostMinor() >= 13) {
+            Ctx.check(SoulServer.reload_whitelist(Native.plugin), "Server.reloadWhitelist");
+            return;
+        }
         console("whitelist reload", "Server.reloadWhitelist");
     }
 
-    // ----- Settings the server commands change
+    // ----- Settings the server commands change too; those also tell the operators
 
-    /** As {@code /defaultgamemode}. */
+    /** Unlike {@code /defaultgamemode} it leaves the players online alone, also with {@code force-gamemode}. */
     @Override
+    @SuppressWarnings("deprecation")
     public void setDefaultGameMode(org.bukkit.GameMode mode) {
+        if (mode == null) {
+            throw new IllegalArgumentException("GameMode cannot be null");
+        }
+        if (Api.setting(SoulServer.SERVER_SETTING_DEFAULT_GAME_MODE, mode.getValue(), "Server.setDefaultGameMode")) {
+            return;
+        }
         console("defaultgamemode " + mode.name().toLowerCase(Locale.ROOT), "Server.setDefaultGameMode");
     }
 
-    /** Minutes before idle players are kicked, as {@code /setidletimeout} (which also writes server.properties). */
+    /** Minutes before idle players are kicked, kept in server.properties. */
     @Override
     public void setIdleTimeout(int minutes) {
+        if (Api.setting(SoulServer.SERVER_SETTING_IDLE_TIMEOUT, minutes, "Server.setIdleTimeout")) {
+            return;
+        }
         console("setidletimeout " + Math.max(minutes, 0), "Server.setIdleTimeout");
     }
 

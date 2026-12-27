@@ -391,7 +391,7 @@ public final class VFolia {
 
         /** Paper retires the scheduler of a removed entity, not of one that is not in a world yet. */
         private boolean gone() {
-            return entity instanceof VEntity e && !(e instanceof VPlayer) ? e.removed() : !entity.isValid();
+            return entity instanceof VEntity e && !(e instanceof VPlayer) ? e.removed() : !VEntityBase.there(entity);
         }
 
         @Override
