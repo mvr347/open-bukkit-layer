@@ -179,9 +179,12 @@ public final class VFolia {
         return task;
     }
 
-    /** As on Paper, a cancelled task stays listed until its tick: {@code unlist} runs then, on {@code world}'s owner. */
-    private static void untilDeadline(int world, long deadline, Runnable unlist) {
-        Layer.server.scheduler.sync(null, unlist, Math.max(deadline - tick, 0), 0, world);
+    /**
+     * As on Paper, a cancelled task stays listed until its tick: {@code unlist} runs then, on the
+     * global owner. On the owner of its entity's world it would keep that world from unloading.
+     */
+    private static void untilDeadline(long deadline, Runnable unlist) {
+        Layer.server.scheduler.sync(null, unlist, Math.max(deadline - tick, 0), 0, VScheduler.GLOBAL);
     }
 
     /** Whether {@code task} runs again after this execution (repeating and not cancelled). */
@@ -236,7 +239,7 @@ public final class VFolia {
             Runnable host = task.cancel;
             task.cancel = () -> {
                 host.run();
-                untilDeadline(VScheduler.GLOBAL, deadline[0], () -> notWaiting(task, deadline[0]));
+                untilDeadline(deadline[0], () -> notWaiting(task, deadline[0]));
             };
             return track(task);
         }
@@ -491,7 +494,7 @@ public final class VFolia {
                 Runnable host = task.cancel;
                 task.cancel = () -> {
                     host.run();
-                    untilDeadline(world, deadline[0], () -> list.done(listed));
+                    untilDeadline(deadline[0], () -> list.done(listed));
                 };
             }
             return task;

@@ -27,7 +27,8 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     private static final MethodHandle NEW = Impl.constructor(VEntity.class, VWorld.class, UUID.class);
 
     protected VWorld world;
-    protected final UUID uuid;
+    /** Changes only while the entity is outside the world ({@link Facades#renamed}). */
+    protected UUID uuid;
     // The position of the last successful getLocation (one call into the layer at a time).
     World lastWorld;
     double lastX;
@@ -38,6 +39,12 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     long lastEpoch = -1;
     /** The passengers a plugin gave this entity after it removed it, as Paper's removed vehicle takes them. */
     volatile List<Entity> removedRiders;
+
+    /** What it rides while it is stored with its chunk ({@link UnloadedEntities#vehicle}), shared like the riders; else null. */
+    volatile Entity[] removedVehicle;
+
+    /** Its riders that left the world before it, with the same chunk. */
+    List<Entity> leftFirst;
     /** The goals a removed mob left with ({@link VMobGoals}); null for none. */
     volatile VMobGoals.Draft removedGoals;
 
@@ -58,6 +65,17 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
         try {
             return Facades.put((VEntity) NEW.invokeExact(world, uuid));
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        }
+    }
+
+    /** Another facade of the entity of {@code e}, of the same class, which no lookup answers. */
+    static VEntity another(VEntity e) {
+        try {
+            VEntity other = (VEntity) (e.knownType == null ? NEW : typed(e.knownType)).invokeExact(e.world, e.uuid);
+            other.knownType = e.knownType;
+            return other;
         } catch (Throwable t) {
             throw Native.rethrow(t);
         }
@@ -573,6 +591,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (LoginPlayer.of(this) != null) return List.of();
         checkReadable();
         if (VWorldGaps.Unspawned.isUnspawned(this)) return List.of();
+        if (this instanceof VEntity v && v.removedData != null) UnloadedEntities.vehicle(v); // settles who rides it
         List<Entity> riders = removedRiders;
         if (riders != null) {
             return new ArrayList<>(riders);
@@ -651,6 +670,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     @Override
     public boolean isValid() {
         if (leavingWorld()) return false;
+        if (UnloadedEntities.worldLeft(this)) return UnloadedEntities.alive((VEntity) this);
         if (staying && !Ctx.mine()) return true;
         if (!(this instanceof org.bukkit.entity.LivingEntity)) return there();
         if (Ctx.mine()) return there() && healthy();
@@ -863,6 +883,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         kept = from.kept;
         detached = from.detached;
         removedRiders = from.removedRiders;
+        removedVehicle = from.removedVehicle;
         removedGoals = from.removedGoals;
         if (from.lastWorld != null) {
             lastWorld = from.lastWorld;
@@ -919,6 +940,9 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     /** A kept mark of an entity a plugin converted (a villager it zombified): no snapshot is made of it any more. */
     static final int KEPT_CONVERTED = -6;
 
+    /** Its world was unloaded with it ({@link UnloadedEntities#worldLeft}). */
+    static final int KEPT_WORLD_LEFT = -12;
+
     public final void keep(int prop, double value) {
         java.util.Map<Integer, Double> k = kept;
         if (k == null) {
@@ -955,7 +979,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public void setFallDistance(float distance) {
-        setProp(SoulEntities.PROP_FALL_DISTANCE, Math.max(0, distance), "Entity.setFallDistance");
+        setProp(SoulEntities.PROP_FALL_DISTANCE, distance, "Entity.setFallDistance");
     }
 
     /**
@@ -983,6 +1007,16 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     static IllegalStateException answer(String message) {
         assert ANSWERS.contains(message) : message;
         return new IllegalStateException(message);
+    }
+
+    /** Before a write of the API ({@link Impl}): {@link UnloadedEntities#open}. */
+    public static Object openUnloaded(Object self) {
+        return UnloadedEntities.open(self);
+    }
+
+    /** After it: {@link UnloadedEntities#close}. */
+    public static boolean closeUnloaded(Object self) {
+        return UnloadedEntities.close(self);
     }
 
     /** What plugins set while the entity was gone (property -> value), as Paper's detached entity keeps it; null when nothing. */

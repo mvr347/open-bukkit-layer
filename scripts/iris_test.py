@@ -30,10 +30,10 @@ import plugin_test as pt
 
 UA = "openbukkit-iris-test"
 WORLD = "it763"
-PROPERTIES = """server-port={port}
+PROPERTIES = f"""server-port={{port}}
 online-mode=false
 enforce-secure-profile=false
-level-seed=1
+level-seed={pt.SEED}
 spawn-protection=0
 view-distance=8
 simulation-distance=6

@@ -1,9 +1,11 @@
-abi 1.3
+abi 1.4
 type PlaceholderFn = unsafeextern"C"fn(user:*mutc_void,player:*constUuid,params:Str,out:*constByteSink,)->Status
 type EconomyHasFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid,out:*mutBool)->Status
 type EconomyCreateFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid)->Status
 type EconomyBalanceFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid,currency:Str,out:*mutf64,)->Status
 type EconomyChangeFn = unsafeextern"C"fn(user:*mutc_void,kind:u32,account:Uuid,other:Uuid,currency:Str,amount:f64,result:*mutEconomyResult,)->Status
+type EconomyPayFn = unsafeextern"C"fn(user:*mutc_void,payment:*constEconomyPayment,result:*mutEconomyResult,)->Status
+type EconomyPaymentStateFn = unsafeextern"C"fn(user:*mutc_void,id:Uuid,out:*mutu32)->Status
 type EconomyTextFn = unsafeextern"C"fn(user:*mutc_void,kind:u32,currency:Str,amount:f64,out:*constByteSink,)->Status
 type GroupsListFn = unsafeextern"C"fn(user:*mutc_void,player:*constUuid,world:Str,out:*constListSink<Str>,)->Status
 type GroupsValueFn = unsafeextern"C"fn(user:*mutc_void,player:*constUuid,group:Str,world:Str,kind:u32,key:Str,out:*constByteSink,)->Status
@@ -30,6 +32,11 @@ const economy_reason::NO_ACCOUNT: u32 = 2
 const economy_reason::INVALID_AMOUNT: u32 = 3
 const economy_reason::LIMIT: u32 = 4
 const economy_reason::FAILED: u32 = 5
+const economy_reason::ALREADY_DONE: u32 = 6
+const payment_state::UNKNOWN: u32 = 0
+const payment_state::NO: u32 = 1
+const payment_state::PENDING: u32 = 2
+const payment_state::SAVED: u32 = 3
 const economy_text::NAME: u32 = 1
 const economy_text::CURRENCY_SINGULAR: u32 = 2
 const economy_text::CURRENCY_PLURAL: u32 = 3
@@ -72,6 +79,20 @@ struct EconomyResult size=16 align=8
   size: u32 @0
   reason: u32 @4
   balance: f64 @8
+struct EconomyPayment size=80 align=8
+  size: u32 @0
+  kind: u32 @4
+  id: Uuid @8
+  account: Uuid @24
+  other: Uuid @40
+  currency: Str @56
+  amount: f64 @72
+struct EconomyPaymentsSpec size=40 align=8
+  size: u32 @0
+  user: *mutc_void @8
+  drop: Option<DropFn> @16
+  pay: EconomyPayFn @24
+  state: EconomyPaymentStateFn @32
 struct GroupsSpec size=40 align=8
   size: u32 @0
   priority: u32 @4
@@ -121,7 +142,7 @@ struct ServiceProvider size=48 align=8
   priority: u32 @8
   plugin: Str @16
   name: Str @32
-struct Services size=200 align=8
+struct Services size=224 align=8
   placeholder_register(plugin:PluginId,spec:In<PlaceholderSpec>) [host] @8
   placeholder_unregister(plugin:PluginId,namespace:Str) [host] @16
   placeholder_resolve(plugin:PluginId,player:Opt<Uuid>,text:Str,flags:u32)->Str [host] @24
@@ -146,3 +167,6 @@ struct Services size=200 align=8
   providers(plugin:PluginId,contract:u32)->Each<ServiceProvider> [host] @176
   protection_area_register(plugin:PluginId,spec:In<ProtectionAreaSpec>) [host] @184
   may_area(plugin:PluginId,query:In<ProtectionAreaQuery>,denied:ItemsMut<u64>)->u32 [host] @192
+  economy_payments_register(plugin:PluginId,spec:In<EconomyPaymentsSpec>) [host] @200
+  economy_change_once(plugin:PluginId,economy:Str,payment:In<EconomyPayment>)->EconomyResult [host] @208
+  economy_payment(plugin:PluginId,economy:Str,id:Uuid)->u32 [host] @216

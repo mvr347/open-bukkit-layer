@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
@@ -53,10 +54,17 @@ final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
         tag.remove("Pos");
         tag.remove("Passengers");
         String type = EntityType.getKey(entity.getType()).toString();
+        float yaw = entity.getYRot();
+        float pitch = entity.getXRot();
         NmsHost.Entity info = Nms.host()
                 .spawnEntity(level.dimensionName(), type, entity.getX(), entity.getY(), entity.getZ(), tag.toString());
         if (info == null) {
             return false;
+        }
+        EntityHost host = entity instanceof HangingEntity ? Nms.host().entityData() : null;
+        if (host != null && host.owned()) {
+            // The server's load turned it to its direction; Mojang's code adds it as the plugin turned it.
+            host.move(info.uuid(), false, info.x(), info.y(), info.z(), yaw, pitch);
         }
         // Seated on an entity of the world first (a sit plugin's seat on a player's head).
         Entity vehicle = entity.getVehicle();

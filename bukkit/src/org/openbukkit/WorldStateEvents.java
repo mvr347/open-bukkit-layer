@@ -292,7 +292,9 @@ final class WorldStateEvents {
         if (w == null || !Events.listens(save ? WorldSaveEvent.class : WorldUnloadEvent.class)) {
             return null;
         }
-        return EventStates.Fire.of(e, save ? new WorldSaveEvent(w) : new WorldUnloadEvent(w));
+        if (save) return EventStates.Fire.of(e, new WorldSaveEvent(w));
+        // again, with what the listeners changed
+        return EventStates.Fire.of(e, new WorldUnloadEvent(w), null).then(() -> UnloadedEntities.leaving(w));
     }
 
     private static Events.State weather(MemorySegment e) {

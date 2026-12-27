@@ -1,4 +1,4 @@
-abi 1.4
+abi 1.5
 const recipe_type::UNKNOWN: u32 = 0
 const recipe_type::SHAPED: u32 = 1
 const recipe_type::SHAPELESS: u32 = 2
@@ -30,7 +30,7 @@ struct RecipeIngredient size=16 align=8
 struct PatternKey size=24 align=8
   symbol: u32 @0
   ingredient: RecipeIngredient @8
-struct Recipe size=136 align=8
+struct Recipe size=144 align=8
   size: u32 @0
   key: Str @8
   recipe_type: u32 @24
@@ -44,6 +44,7 @@ struct Recipe size=136 align=8
   cooking_time: i32 @108
   show_notification: Bool @112
   trim_pattern: Str @120
+  incomplete: Bool @136
 struct Recipes size=80 align=8
   list(plugin:PluginId)->Each<Str> [global] @8
   info(plugin:PluginId,key:Str)->Each<Recipe> [global] @16

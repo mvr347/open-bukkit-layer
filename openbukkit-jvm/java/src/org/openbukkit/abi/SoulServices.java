@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.services 1.3: its constants, records and functions. */
+/** Interface soulshale.services 1.4: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServices {
     private SoulServices() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 3;
+    public static final int VERSION_MINOR = 4;
 
     // Constants service_priority.
     public static final int SERVICE_PRIORITY_LOWEST = 0;
@@ -46,6 +46,13 @@ public final class SoulServices {
     public static final int ECONOMY_REASON_INVALID_AMOUNT = 3;
     public static final int ECONOMY_REASON_LIMIT = 4;
     public static final int ECONOMY_REASON_FAILED = 5;
+    public static final int ECONOMY_REASON_ALREADY_DONE = 6;
+
+    // Constants payment_state.
+    public static final int PAYMENT_STATE_UNKNOWN = 0;
+    public static final int PAYMENT_STATE_NO = 1;
+    public static final int PAYMENT_STATE_PENDING = 2;
+    public static final int PAYMENT_STATE_SAVED = 3;
 
     // Constants economy_text.
     public static final int ECONOMY_TEXT_NAME = 1;
@@ -135,6 +142,45 @@ public final class SoulServices {
             JAVA_INT.withName("size"),
             JAVA_INT.withName("reason"),
             JAVA_DOUBLE.withName("balance")).withName("EconomyResult");
+    }
+
+    /** Record EconomyPayment: layout, size and field offsets. */
+    public static final class EconomyPayment {
+        private EconomyPayment() {}
+        public static final long SIZE = 80;
+        public static final long size = 0;
+        public static final long kind = 4;
+        public static final long id = 8;
+        public static final long account = 24;
+        public static final long other = 40;
+        public static final long currency = 56;
+        public static final long amount = 72;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("kind"),
+            SoulCore.Uuid.LAYOUT.withName("id"),
+            SoulCore.Uuid.LAYOUT.withName("account"),
+            SoulCore.Uuid.LAYOUT.withName("other"),
+            SoulCore.Str.LAYOUT.withName("currency"),
+            JAVA_DOUBLE.withName("amount")).withName("EconomyPayment");
+    }
+
+    /** Record EconomyPaymentsSpec: layout, size and field offsets. */
+    public static final class EconomyPaymentsSpec {
+        private EconomyPaymentsSpec() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long user = 8;
+        public static final long drop = 16;
+        public static final long pay = 24;
+        public static final long state = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("user"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("pay"),
+            ADDRESS.withName("state")).withName("EconomyPaymentsSpec");
     }
 
     /** Record GroupsSpec: layout, size and field offsets. */
@@ -287,6 +333,8 @@ public final class SoulServices {
         public static final FunctionDescriptor EconomyCreateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT);
         public static final FunctionDescriptor EconomyBalanceFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS);
         public static final FunctionDescriptor EconomyChangeFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, SoulCore.Uuid.LAYOUT, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, JAVA_DOUBLE, ADDRESS);
+        public static final FunctionDescriptor EconomyPayFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor EconomyPaymentStateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS);
         public static final FunctionDescriptor EconomyTextFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, SoulCore.Str.LAYOUT, JAVA_DOUBLE, ADDRESS);
         public static final FunctionDescriptor GroupsListFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Str.LAYOUT, ADDRESS);
         public static final FunctionDescriptor GroupsValueFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Str.LAYOUT, SoulCore.Str.LAYOUT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS);
@@ -298,7 +346,7 @@ public final class SoulServices {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.services";
     public static final int MAJOR = 1;
-    public static final int MINOR = 3;
+    public static final int MINOR = 4;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -668,6 +716,51 @@ public final class SoulServices {
         Native.bump();
         try {
             return (int) H_may_area.H.invokeExact(plugin, query, denied, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_economy_payments_register {
+        static final MethodHandle H = Native.link(T.TABLE, "services.economy_payments_register", 200, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** services.economy_payments_register [host] (normal). */
+    public static int economy_payments_register(int plugin, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_economy_payments_register.H.invokeExact(plugin, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_economy_change_once {
+        static final MethodHandle H = Native.link(T.TABLE, "services.economy_change_once", 208, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS, ADDRESS), false);
+    }
+    /** services.economy_change_once [host] -> EconomyResult (normal). */
+    public static int economy_change_once(int plugin, MemorySegment economy, MemorySegment payment, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_economy_change_once.H.invokeExact(plugin, economy, payment, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_economy_payment {
+        static final MethodHandle H = Native.link(T.TABLE, "services.economy_payment", 216, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** services.economy_payment [host] -> u32 (normal). */
+    public static int economy_payment(int plugin, MemorySegment economy, MemorySegment id, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_economy_payment.H.invokeExact(plugin, economy, id, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

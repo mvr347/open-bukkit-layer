@@ -4079,9 +4079,9 @@ org.bukkit.Server	createWorldBorder()Lorg/bukkit/WorldBorder;	implemented	server
 org.bukkit.Server	dispatchCommand(Lorg/bukkit/command/CommandSender;Ljava/lang/String;)Z	implemented	server	behave,example:worldguard	
 org.bukkit.Server	forcesDefaultGameMode()Z	implemented	server	behave	
 org.bukkit.Server	getAdvancement(Lorg/bukkit/NamespacedKey;)Lorg/bukkit/advancement/Advancement;	implemented	server	behave	
-org.bukkit.Server	getAllowEnd()Z	implemented	server	behave	constant body
+org.bukkit.Server	getAllowEnd()Z	implemented	server	behave	
 org.bukkit.Server	getAllowFlight()Z	implemented	server	behave	
-org.bukkit.Server	getAllowNether()Z	implemented	server	behave	constant body
+org.bukkit.Server	getAllowNether()Z	implemented	server	behave	
 org.bukkit.Server	getAmbientSpawnLimit()I	implemented	server	behave	layer overrides the default method
 org.bukkit.Server	getAnimalSpawnLimit()I	implemented	server	behave	layer overrides the default method
 org.bukkit.Server	getAsyncScheduler()Lio/papermc/paper/threadedregions/scheduler/AsyncScheduler;	implemented	server	behave	

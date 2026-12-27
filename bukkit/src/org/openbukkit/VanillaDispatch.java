@@ -135,6 +135,12 @@ final class VanillaDispatch {
             x = block.getX() + 0.5;
             y = block.getY() + 0.5;
             z = block.getZ() + 0.5;
+        } else if (sender instanceof VProgram p) {
+            // With its own rights, as part of its line that runs; the server refuses it after that.
+            p.answered();
+            // The server takes one slash off (WorldEdit's commands begin with one).
+            String own = command.startsWith("/") ? "/" + command : command;
+            return dispatch(0, SoulCommands.SENDER_PROGRAM, null, 0, 0, 0, p.id(), own, requireSuccess);
         } else if (!(sender instanceof org.bukkit.command.ConsoleCommandSender || sender instanceof VRemoteConsole)) {
             return false;
         }

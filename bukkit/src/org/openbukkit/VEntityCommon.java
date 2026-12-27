@@ -74,7 +74,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     /** Asleep in a bed: the entity's data has its {@code sleeping_pos} (living entities). */
     public boolean isSleeping() {
-        return nbt().containsKey("sleeping_pos");
+        return this instanceof VPlayer player ? EntityReads.sleeping(player) : nbt().containsKey("sleeping_pos");
     }
 
     @Override
@@ -675,7 +675,7 @@ public abstract class VEntityCommon extends VEntityBase {
     private static final java.util.Map<UUID, Leaving> LEAVING = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** {@link #keepData}, and the health as it was at the removal (a converted entity's left with it before); once for the same {@code data}. */
-    private void keepAtRemoval(Object[] data) {
+    void keepAtRemoval(Object[] data) {
         synchronized (data) {
             if (data[0] == null) return; // another thread's read found it gone and kept it
             if (kept(KEPT_CONVERTED, 0) == 0
@@ -684,6 +684,8 @@ public abstract class VEntityCommon extends VEntityBase {
                 keep(SoulEntities.PROP_HEALTH, n.doubleValue());
             }
             keepData(data);
+            // as Paper: the removal ended them
+            if (removedData != null) removedData.remove("active_effects");
             data[0] = null;
         }
     }
@@ -761,7 +763,10 @@ public abstract class VEntityCommon extends VEntityBase {
             boolean lives = health && this instanceof org.bukkit.entity.LivingEntity;
             double points = lives ? prop(SoulEntities.PROP_HEALTH, 0) : 0;
             if (lives) keep(SoulEntities.PROP_HEALTH, points);
+            Entity vehicle = unloaded ? getVehicle() : null;
+            List<Entity> riders = !unloaded ? null : leftFirst != null ? leftFirst : getPassengers();
             keepData(now, unloaded);
+            if (unloaded) UnloadedEntities.rides(this, vehicle, riders);
         } catch (IllegalStateException e) {
             // gone before its event ended: it answers as an entity the layer never read
         }
@@ -794,7 +799,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     /** {@link #keepData(Object[])}; {@code unloaded}: the entity is saved with its chunk and may come back as another object. */
     @SuppressWarnings("unchecked")
-    private void keepData(Object[] data, boolean unloaded) {
+    void keepData(Object[] data, boolean unloaded) {
         var before = (java.util.Map<String, Object>) data[0];
         keep(KEPT_DEFAULT_GRAVITY, (Double) data[1]);
         keep(VEntityTraits.SPAWN_REASON, (Double) data[8]);
@@ -956,7 +961,8 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public Entity getVehicle() {
-        if (removedData != null || LoginPlayer.of(this) != null || VWorldGaps.Unspawned.isUnspawned(this)) return null;
+        if (removedData != null) return UnloadedEntities.vehicle(this);
+        if (LoginPlayer.of(this) != null || VWorldGaps.Unspawned.isUnspawned(this)) return null;
         checkReadable();
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
@@ -976,9 +982,8 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public boolean leaveVehicle() {
-        if (!isInsideVehicle()) {
-            return false;
-        }
+        if (!isInsideVehicle()) return false;
+        if (UnloadedEntities.left(this)) return UnloadedEntities.act(this, VEntity::leaveVehicle);
         PaperRefusals.syncEvent(
                 getVehicle() instanceof org.bukkit.entity.Vehicle ? "VehicleExitEvent" : "EntityDismountEvent");
         VehicleEvents.moved(uuid);
@@ -996,6 +1001,7 @@ public abstract class VEntityCommon extends VEntityBase {
         if (passenger.equals(this)) {
             throw new IllegalArgumentException("Entity cannot ride itself.");
         }
+        if (UnloadedEntities.left(this)) return UnloadedEntities.mount(this, passenger);
         List<Entity> riders = removedRiders;
         if (riders == null && kept(KEPT_CONVERTED, 0) != 0) {
             // Paper's converted entity left its world at once: it takes passengers as a detached one
@@ -1024,12 +1030,13 @@ public abstract class VEntityCommon extends VEntityBase {
     public boolean removePassenger(Entity passenger) {
         VEntityKinds.notNull(passenger, "Entity");
         List<Entity> riders = removedRiders;
-        if (riders != null) {
+        boolean left = UnloadedEntities.left(this);
+        if (riders != null && !left) {
             riders.remove(passenger);
             return true;
         }
         checkSession();
-        if (there() && equals(passenger.getVehicle())) {
+        if ((left || there()) && equals(passenger.getVehicle())) {
             passenger.leaveVehicle();
         }
         // as Paper: true also when it did not ride this entity
@@ -1039,7 +1046,7 @@ public abstract class VEntityCommon extends VEntityBase {
     @Override
     public boolean eject() {
         List<Entity> riders = removedRiders;
-        if (riders != null) {
+        if (riders != null && !UnloadedEntities.left(this)) {
             boolean any = !riders.isEmpty();
             riders.clear();
             return any;
@@ -1431,8 +1438,8 @@ public abstract class VEntityCommon extends VEntityBase {
 
     /** A baby: NBT IsBaby for zombies and piglins, a negative age for animals and villagers. */
     public boolean isBaby() {
-        Object flag = nbt().get("IsBaby");
-        if (flag != null) {
+        if (ageless()) {
+            Object flag = nbt().get("IsBaby");
             return Boolean.TRUE.equals(flag) || number(flag) != 0;
         }
         return prop(SoulEntities.PROP_AGE, 0) < 0;
@@ -1442,7 +1449,7 @@ public abstract class VEntityCommon extends VEntityBase {
         if (!baby && Ctx.offMain() && isBaby()) growing(GROWN_WIDTH);
         // The ageless keep IsBaby; a prepared mob's data leaves it out, so the flag is written
         // even where it is not seen (Vanilla makes a spawned zombie a baby at random)
-        if (ageless() || nbt().containsKey("IsBaby")) {
+        if (ageless()) {
             mergeNbt("{IsBaby:" + baby + "}");
         } else if (baby != isBaby()) {
             setProp(SoulEntities.PROP_AGE, baby ? -24000 : 0, "Ageable.setAge");

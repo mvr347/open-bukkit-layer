@@ -30,11 +30,12 @@ final class SelfTest746 {
 
     private static void signedMessage() {
         UUID id = UUID.randomUUID();
-        var m = new PlayerSignedMessage(id, "hi");
+        var m = PlayerSignedMessage.unsigned(id, "hi", Component.text("hi"));
         check(m.identity().uuid().equals(id), "signed message: sender identity");
         check(m.message().equals("hi") && !m.isSystem(), "signed message: text, not a system message");
-        check(m.signature() == null && m.salt() == 0 && m.unsignedContent() == null, "signed message: unsigned");
+        check(!m.canDelete() && m.signature() == null && m.unsignedContent() == null, "signed message: unsigned");
         check(m.timestamp() != null, "signed message: timestamp");
+        check(PlayerSignedMessage.system("hi").isSystem(), "signed message: a plugin's line is a system message");
     }
 
     private static void unknownCommand() {

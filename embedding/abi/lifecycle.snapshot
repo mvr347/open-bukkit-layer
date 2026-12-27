@@ -1,4 +1,14 @@
-abi 1.2
+abi 1.3
+type ChangeFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,end:*constPluginChange)->Status
+const plugin_state::RUNNING: u32 = 0
+const plugin_state::DISABLED: u32 = 1
+const plugin_state::FAILED: u32 = 2
+const plugin_state::NEXT_START: u32 = 3
+const plugin_state::STARTING: u32 = 4
+const change_result::OFF: u32 = 0
+const change_result::ON: u32 = 1
+const change_result::NEXT_START: u32 = 2
+const change_result::FAILED: u32 = 3
 struct PluginEntry size=40 align=8
   size: u32 @0
   id: Str @8
@@ -7,7 +17,27 @@ struct ServiceInfo size=16 align=8
   size: u32 @0
   version: u32 @4
   table: Ptr @8
-struct Lifecycle size=64 align=8
+struct PluginStatus size=128 align=8
+  size: u32 @0
+  kind: u32 @4
+  state: u32 @8
+  id: Str @16
+  key: Str @32
+  name: Str @48
+  version: Str @64
+  group: Str @80
+  reason: Str @96
+  file: Str @112
+struct PluginChange size=24 align=8
+  size: u32 @0
+  result: u32 @4
+  text: Str @8
+struct ChangeSpec size=32 align=8
+  size: u32 @0
+  done: ChangeFn @8
+  drop: Option<DropFn> @16
+  user: *mutc_void @24
+struct Lifecycle size=88 align=8
   data_dir(plugin:PluginId)->Str [host] @8
   plugins(plugin:PluginId)->Each<PluginEntry> [host] @16
   provide_service(plugin:PluginId,name:Str,version:u32,table:Ptr) [host] @24
@@ -15,3 +45,6 @@ struct Lifecycle size=64 align=8
   find_service(plugin:PluginId,name:Str)->ServiceInfo [host] @40
   keep_awake(plugin:PluginId,awake:Bool) [host] @48
   plugin_id(plugin:PluginId)->Str [host] @56
+  all_plugins(plugin:PluginId)->Each<PluginStatus> [host] @64
+  set_plugin_enabled(plugin:PluginId,id:Str,on:Bool,spec:In<ChangeSpec>) [host] @72
+  load_plugin(plugin:PluginId,file:Str,spec:In<ChangeSpec>) [host] @80

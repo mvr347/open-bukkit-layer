@@ -1227,6 +1227,36 @@ final class VTileKinds {
         }
 
         @Override
+        public org.bukkit.loot.LootTable getLootTable() {
+            return VTrialBlocks.lootTable(get("LootTable"));
+        }
+
+        @Override
+        public void setLootTable(org.bukkit.loot.LootTable table) {
+            if (table != null) {
+                put("LootTable", table.getKey().toString());
+            } else if (get("LootTable") != null) {
+                put("LootTable", (byte) 0);
+            }
+        }
+
+        @Override
+        public void setLootTable(org.bukkit.loot.LootTable table, long seed) {
+            setLootTable(table);
+            setSeed(seed);
+        }
+
+        @Override
+        public long getSeed() {
+            return get("LootTableSeed") instanceof Number n ? n.longValue() : 0;
+        }
+
+        @Override
+        public void setSeed(long seed) {
+            put("LootTableSeed", seed);
+        }
+
+        @Override
         public org.bukkit.inventory.DecoratedPotInventory getInventory() {
             return (org.bukkit.inventory.DecoratedPotInventory)
                     VBlockInventory.create(this, "minecraft:decorated_pot", true);

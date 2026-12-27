@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.network 1.7: its constants, records and functions. */
+/** Interface soulshale.network 1.8: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulNetwork {
     private SoulNetwork() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 7;
+    public static final int VERSION_MINOR = 8;
 
     // Constants packet_state.
     public static final int PACKET_STATE_HANDSHAKE = 0;
@@ -65,6 +65,9 @@ public final class SoulNetwork {
     public static final int HTTP_EVENT_DATA = 1;
     public static final int HTTP_EVENT_WRITABLE = 2;
     public static final int HTTP_EVENT_CLOSED = 3;
+
+    // Constants http_event_flag.
+    public static final int HTTP_EVENT_FLAG_TLS = 1;
 
     // Constants http_limits.
     public static final int HTTP_LIMITS_MAX_HEAD = 8192;
@@ -200,18 +203,21 @@ public final class SoulNetwork {
     /** Record HttpEvent: layout, size and field offsets. */
     public static final class HttpEvent {
         private HttpEvent() {}
-        public static final long SIZE = 48;
+        public static final long SIZE = 56;
         public static final long size = 0;
         public static final long kind = 4;
         public static final long connection = 8;
         public static final long address = 16;
         public static final long data = 32;
+        public static final long flags = 48;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("kind"),
             JAVA_LONG.withName("connection"),
             SoulCore.Str.LAYOUT.withName("address"),
-            SoulCore.Bytes.LAYOUT.withName("data")).withName("HttpEvent");
+            SoulCore.Bytes.LAYOUT.withName("data"),
+            JAVA_INT.withName("flags"),
+            MemoryLayout.paddingLayout(4)).withName("HttpEvent");
     }
 
     /** Descriptors of the callback types (for upcall stubs). */
@@ -228,7 +234,7 @@ public final class SoulNetwork {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.network";
     public static final int MAJOR = 1;
-    public static final int MINOR = 7;
+    public static final int MINOR = 8;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

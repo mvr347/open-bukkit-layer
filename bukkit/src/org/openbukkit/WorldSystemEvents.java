@@ -190,6 +190,19 @@ final class WorldSystemEvents {
         return EventStates.Fire.of(e, new SpawnChangeEvent(w, from));
     }
 
+    private static CommandSender by(MemorySegment e, long player, long program) {
+        return by(uuid(e, player), SoulEvents.hostMinor() >= 92 ? e.get(JAVA_LONG, program) : 0);
+    }
+
+    /** Who ran a command: the player, the program (null when it is closed already) or the console. */
+    static CommandSender by(java.util.UUID player, long program) {
+        if (program != 0) {
+            return VProgram.of(program);
+        }
+        Player p = Layer.server.players.get(player);
+        return p != null ? p : Layer.server.getConsoleSender();
+    }
+
     private static Events.State difficulty(MemorySegment e) {
         VWorld w = Events.world(e, SoulEvents.DifficultyEvent.world);
         if (w == null || !Events.listens(WorldDifficultyChangeEvent.class)) {
@@ -199,8 +212,8 @@ final class WorldSystemEvents {
         Difficulty d = Difficulty.getByValue(e.get(JAVA_INT, SoulEvents.DifficultyEvent.difficulty));
         io.papermc.paper.command.brigadier.CommandSourceStack source = null;
         if (NativeProps.hasEventCauses() && e.get(JAVA_INT, SoulEvents.DifficultyEvent.by_command) != 0) {
-            org.bukkit.entity.Player p = Layer.server.getPlayer(Events.uuid(e, SoulEvents.DifficultyEvent.player));
-            source = PaperCommands.Source.of(p != null ? p : Layer.server.getConsoleSender());
+            CommandSender by = by(e, SoulEvents.DifficultyEvent.player, SoulEvents.DifficultyEvent.program);
+            source = by == null ? null : PaperCommands.Source.of(by);
         }
         return EventStates.Fire.of(e, new WorldDifficultyChangeEvent(w, source, d));
     }
@@ -216,8 +229,7 @@ final class WorldSystemEvents {
         if (rule == null) {
             return null;
         }
-        Player player = Layer.server.players.get(uuid(e, SoulEvents.GameRuleEvent.player));
-        CommandSender sender = player != null ? player : Layer.server.getConsoleSender();
+        CommandSender sender = by(e, SoulEvents.GameRuleEvent.player, SoulEvents.GameRuleEvent.program);
         String value = str(e, SoulEvents.GameRuleEvent.value);
         var event = new WorldGameRuleChangeEvent(w, sender, rule, value);
         return EventStates.Fire.of(e, event)
@@ -467,15 +479,9 @@ final class WorldSystemEvents {
         });
     }
 
-    /** The world a nether portal leads to from {@code from}: the nether or the overworld. */
+    /** The world a nether portal leads to from {@code from}: the overworld or the Nether, null when that is closed. */
     private static World portalTarget(World from) {
-        World.Environment env = from == null ? World.Environment.NORMAL : from.getEnvironment();
-        World.Environment want = env == World.Environment.NETHER ? World.Environment.NORMAL : World.Environment.NETHER;
-        for (World w : Layer.server.getWorlds()) {
-            if (w.getEnvironment() == want) {
-                return w;
-            }
-        }
-        return from;
+        boolean back = from != null && from.getEnvironment() == World.Environment.NETHER;
+        return Layer.server.getWorld(NamespacedKey.minecraft(back ? "overworld" : "the_nether"));
     }
 }

@@ -3,6 +3,7 @@ package org.openbukkit;
 
 import java.util.Locale;
 import java.util.Map;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.Statistic;
 import org.bukkit.entity.EntityType;
@@ -72,7 +73,7 @@ final class VStatistics {
         if (type == Statistic.Type.BLOCK && !material.isBlock()) {
             throw new IllegalArgumentException("Material must be a block");
         }
-        return typed(statistic, material.getKey().toString());
+        return typed(statistic, material, MATERIALS);
     }
 
     /** An entity statistic. */
@@ -83,11 +84,29 @@ final class VStatistics {
         if (statistic.getType() != Statistic.Type.ENTITY) {
             throw new IllegalArgumentException("This statistic does not take an EntityType parameter");
         }
-        return typed(statistic, entity.getKey().toString());
+        return typed(statistic, entity, ENTITIES);
     }
 
-    private static String typed(Statistic statistic, String key) {
-        return "minecraft." + TYPES.get(statistic) + ":" + key.replace(':', '.');
+    private static final int MATERIALS = Material.values().length;
+    private static final int ENTITIES = EntityType.values().length;
+
+    /**
+     * The names of the typed statistics that were asked for, by statistic and block, item or entity type:
+     * a plugin that saves its players asks for each of them for every player. Threads may write the same name.
+     */
+    private static final String[][] NAMES = new String[Statistic.values().length][];
+
+    private static <T extends Enum<T> & Keyed> String typed(Statistic statistic, T of, int count) {
+        String[] names = NAMES[statistic.ordinal()];
+        if (names == null) {
+            NAMES[statistic.ordinal()] = names = new String[count];
+        }
+        String name = names[of.ordinal()];
+        if (name == null) {
+            String key = of.getKey().toString().replace(':', '.');
+            names[of.ordinal()] = name = "minecraft." + TYPES.get(statistic) + ":" + key;
+        }
+        return name;
     }
 
     /** A statistic named by its criteria name, with its block or item, or its entity type. */

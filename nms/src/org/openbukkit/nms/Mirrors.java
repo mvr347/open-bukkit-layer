@@ -220,7 +220,8 @@ final class Mirrors {
         @Override
         public AttributeInstance put(Holder<Attribute> key, AttributeInstance value) {
             AttributeInstance old = super.put(key, value);
-            if (old == null) {
+            // no entity yet: the attributes it was made with, which Soulshale's entity has
+            if (old == null && entity != null) {
                 key.unwrapKey()
                         .ifPresent(k -> Nms.host()
                                 .registerAttribute(entity, k.identifier().toString()));

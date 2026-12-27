@@ -365,10 +365,14 @@ def double_provider(jars):
 
 # ---------------------------------------------------------------- runs
 
-PROPERTIES = """server-port={port}
+# The world seed of every comparison run. Vanilla repeats this seed's world spawn (-128, 71, 16) in every new
+# world; with seed 1 the spawn lies under trees whose order of generation varies, so Vanilla itself writes
+# y 70, 74 or 78 and two servers differ without a fault.
+SEED = 4
+PROPERTIES = f"""server-port={{port}}
 online-mode=false
 enforce-secure-profile=false
-level-seed=1
+level-seed={SEED}
 spawn-protection=0
 view-distance=4
 simulation-distance=4
@@ -627,7 +631,9 @@ def prepare_template(args):
     """One server run with only the probe: the layer's downloaded libraries and a generated world,
     shared by all runs (the libraries as a link, the world as a copy)."""
     template = os.path.join(args.out, "template")
-    if not os.path.isdir(os.path.join(template, "world")) or not os.path.isdir(os.path.join(template, "cache")):
+    # The template of another seed is made again.
+    stamp = os.path.join(template, f"seed-{SEED}")
+    if not all(os.path.exists(p) for p in (os.path.join(template, "world"), os.path.join(template, "cache"), stamp)):
         log("first run: downloading the layer's libraries and generating the world ...")
         args.world = None
         args.tested_names = {}
@@ -647,6 +653,8 @@ def prepare_template(args):
         if os.path.isdir(libs):
             shutil.move(libs, os.path.join(template, "libraries"))
         shutil.rmtree(work, ignore_errors=True)
+        with open(stamp, "w"):
+            pass
     args.world = os.path.join(template, "world")
     args.server_cache = os.path.join(template, "cache")
     args.libraries = os.path.join(template, "libraries")

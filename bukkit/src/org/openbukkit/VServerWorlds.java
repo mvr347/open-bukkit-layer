@@ -25,6 +25,30 @@ public abstract class VServerWorlds extends VServerAccess {
 
     VPluginManager pluginManager;
 
+    /** Read once, as the host reads the files at the start. */
+    private volatile ClosedDimensions closed;
+
+    private ClosedDimensions closed() {
+        ClosedDimensions read = closed;
+        if (read == null) {
+            closed = read = ClosedDimensions.of(
+                    ConfigFiles.load(VServer.BUKKIT_YML),
+                    ConfigFiles.load(new java.io.File("config/paper-global.yml")),
+                    setting("allow-nether", "true"));
+        }
+        return read;
+    }
+
+    @Override
+    public boolean getAllowEnd() {
+        return !closed().end();
+    }
+
+    @Override
+    public boolean getAllowNether() {
+        return !closed().nether();
+    }
+
     /** Reads the worlds from the host (once the worlds exist). */
     void discoverWorlds() {
         List<VWorld> next = new ArrayList<>();
@@ -104,6 +128,7 @@ public abstract class VServerWorlds extends VServerAccess {
             return;
         }
         NmsMode.closeData(world);
+        UnloadedEntities.leaving(world);
         synchronized (this) {
             List<VWorld> next = new ArrayList<>(leaving);
             next.add(world);
@@ -111,6 +136,7 @@ public abstract class VServerWorlds extends VServerAccess {
         }
         ((VServer) this).scheduler.onMain(() -> {
             current();
+            world.leaving = null; // it stayed
             synchronized (this) {
                 List<VWorld> next = new ArrayList<>(leaving);
                 next.remove(world);
@@ -133,6 +159,7 @@ public abstract class VServerWorlds extends VServerAccess {
     private void forget(VWorld world) {
         Api.forgetWorld(world.handle);
         ChunkLoads.forget(world);
+        UnloadedEntities.left(world);
         synchronized (this) {
             if (world(world.id) == world) {
                 list(world.id, null);
@@ -278,6 +305,8 @@ public abstract class VServerWorlds extends VServerAccess {
                         SoulWorlds.WorldCreate.spawn + SoulCore.Vec3.z,
                         spawn[2]);
                 spec.set(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulWorlds.WorldCreate.spawn_yaw, (float) spawn[3]);
+                spec.set(
+                        java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulWorlds.WorldCreate.spawn_pitch, (float) spawn[4]);
                 spec.set(
                         java.lang.foreign.ValueLayout.JAVA_INT,
                         SoulWorlds.WorldCreate.flags,

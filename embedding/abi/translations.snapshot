@@ -1,8 +1,16 @@
-abi 1.0
+abi 1.2
 const translation_limits::MAX_JSON: u32 = 4194304
 const translation_limits::MAX_KEYS: u32 = 65536
-struct Translations size=40 align=8
+const translation_limits::MAX_TEXT: u32 = 262144
+struct FoundPattern size=40 align=8
+  size: u32 @0
+  pattern: Str @8
+  locale: Str @24
+struct Translations size=64 align=8
   add(plugin:PluginId,locale:Str,json:Bytes) [host] @8
   set_default_locale(plugin:PluginId,locale:Str) [host] @16
   clear(plugin:PluginId) [host] @24
   pattern(plugin:PluginId,key:Str,locale:Str)->Str [host] @32
+  vanilla(plugin:PluginId,key:Str)->Str [global] @40
+  plain(plugin:PluginId,text:Text)->Str [global] @48
+  find(plugin:PluginId,key:Str,locale:Str)->Each<FoundPattern> [host] @56

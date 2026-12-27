@@ -145,13 +145,17 @@ final class ActionEvents {
         if (type == null) {
             return null;
         }
-        PotionEffect old = state(
-                e,
-                type,
-                SoulEvents.PotionEffectEvent.had_old,
-                SoulEvents.PotionEffectEvent.old_amplifier,
-                SoulEvents.PotionEffectEvent.old_duration,
-                SoulEvents.PotionEffectEvent.old_flags);
+        // the event comes before the change: the entity still has the old effect
+        PotionEffect old = PotionEffects.withHidden(
+                who.getUniqueId(),
+                e.get(JAVA_INT, SoulEvents.PotionEffectEvent.effect),
+                state(
+                        e,
+                        type,
+                        SoulEvents.PotionEffectEvent.had_old,
+                        SoulEvents.PotionEffectEvent.old_amplifier,
+                        SoulEvents.PotionEffectEvent.old_duration,
+                        SoulEvents.PotionEffectEvent.old_flags));
         PotionEffect now = state(
                 e,
                 type,

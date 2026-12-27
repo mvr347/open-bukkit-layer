@@ -97,6 +97,7 @@ final class ServerStateEvents {
     }
 
     private static Events.State reloaded(MemorySegment e) {
+        VAdvancements.changed();
         if (!Events.listens(ServerResourcesReloadedEvent.class)) {
             return null;
         }

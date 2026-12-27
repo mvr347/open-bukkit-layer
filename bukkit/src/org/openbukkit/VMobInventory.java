@@ -38,7 +38,8 @@ public abstract class VMobInventory extends VInventory {
 
     @Override
     VItemStack slot(int index) {
-        if (container != null) return held(NativeBatch.stacks(container, index, 1), index);
+        if (UnloadedEntities.left(mob) && container != null) return held(keptStacks(), index, index);
+        if (container != null) return held(NativeBatch.stacks(container, index, 1), 0, index);
         String[] snbt = new String[1];
         if (!read(index, snbt)) {
             return null;
@@ -48,21 +49,54 @@ public abstract class VMobInventory extends VInventory {
         return v.isEmpty() ? null : v.mirror(this, index);
     }
 
-    private VItemStack held(VItemStack[] read, int index) {
-        return read == null || read[0] == null || read[0].isEmpty() ? null : read[0].mirror(this, index);
+    private VItemStack held(VItemStack[] read, int at, int index) {
+        return read == null || read[at] == null || read[at].isEmpty() ? null : read[at].mirror(this, index);
+    }
+
+    /** The stacks a container entity had when it left with its chunk ({@code Items}) and what plugins put since. */
+    private VItemStack[] keptStacks() {
+        VItemStack[] out = new VItemStack[getSize()];
+        for (Object o : keptItems()) {
+            if (o instanceof java.util.Map<?, ?> item
+                    && item.get("Slot") instanceof Number slot
+                    && slot.intValue() >= 0
+                    && slot.intValue() < out.length) {
+                java.util.Map<Object, Object> stack = new LinkedHashMap<>(item);
+                stack.remove("Slot");
+                out[slot.intValue()] = VItemStack.fromSnbt(Snbt.write(stack));
+            }
+        }
+        return out;
+    }
+
+    private List<Object> keptItems() {
+        return VEntityKinds.nbt(mob).get("Items") instanceof List<?> l ? new ArrayList<>(l) : new ArrayList<>();
+    }
+
+    private void keep(int index, VItemStack stack) {
+        List<Object> items = keptItems();
+        items.removeIf(
+                o -> o instanceof java.util.Map<?, ?> m && m.get("Slot") instanceof Number n && n.intValue() == index);
+        if (stack != null && !stack.isEmpty()) {
+            java.util.Map<String, Object> item = new LinkedHashMap<>(Snbt.compound(stack.toSnbt()));
+            item.put("Slot", (byte) index);
+            items.add(item);
+        }
+        VEntityKinds.merge(mob, "Items", items);
     }
 
     /** A container entity rolls its loot table here ({@code ContainerEntity.getChestVehicleItem}), nowhere else. */
     @Override
     public org.bukkit.inventory.ItemStack getItem(int index) {
-        return container == null ? super.getItem(index) : held(NativeBatch.rolledStacks(container, index, 1), index);
+        if (container == null || UnloadedEntities.left(mob)) return super.getItem(index);
+        return held(NativeBatch.rolledStacks(container, index, 1), 0, index);
     }
 
     @Override
     public org.bukkit.inventory.ItemStack[] getContents() {
         if (container == null) return super.getContents();
         org.bukkit.inventory.ItemStack[] out = new org.bukkit.inventory.ItemStack[contentsSize()];
-        VItemStack[] read = NativeBatch.stacks(container, 0, out.length);
+        VItemStack[] read = UnloadedEntities.left(mob) ? keptStacks() : NativeBatch.stacks(container, 0, out.length);
         for (int i = 0; read != null && i < out.length; i++) {
             if (read[i] != null && !read[i].isEmpty()) out[i] = read[i].mirror(this, i);
         }
@@ -71,6 +105,12 @@ public abstract class VMobInventory extends VInventory {
 
     @Override
     void put(int index, VItemStack stack) {
+        UnloadedEntities.change(
+                mob, live -> ((VMobInventory) ((InventoryHolder) live).getInventory()).put(index, stack));
+        if (container != null && UnloadedEntities.left(mob)) {
+            keep(index, stack);
+            return;
+        }
         if (container != null) {
             Ctx.check(
                     NativeBatch.setSlots(container, index, new org.bukkit.inventory.ItemStack[] {stack}),
@@ -144,6 +184,10 @@ public abstract class VMobInventory extends VInventory {
 
     @Override
     void putAll(int first, VItemStack[] stacks) {
+        if (UnloadedEntities.left(mob)) {
+            for (int i = 0; i < stacks.length; i++) put(first + i, stacks[i]);
+            return;
+        }
         if (container != null) {
             Ctx.check(NativeBatch.setSlots(container, first, stacks), "Inventory.setItem");
             return;

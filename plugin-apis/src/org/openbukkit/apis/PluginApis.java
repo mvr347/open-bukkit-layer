@@ -124,6 +124,14 @@ public final class PluginApis {
     }
 
     /**
+     * Offers functions to AI agents, in {@code onEnable}, under the name {@code <your id>:tools}. {@link
+     * ToolOffer} tells how.
+     */
+    public ToolOffer offerTools() {
+        return new ToolOffer(this);
+    }
+
+    /**
      * Tells every plugin that listens that something happened; whether one of them cancelled it. The
      * name is your {@link #id}, {@code :} and a name of yours: {@code shop:sold}. Only on the main
      * thread.

@@ -24,6 +24,7 @@ final class SelfTestNmsClasses {
     private SelfTestNmsClasses() {}
 
     static void run() throws Exception {
+        headOwnerSetter();
         List<ClassModel> classes = new ArrayList<>();
         Path root = Path.of(VEntity.class
                 .getProtectionDomain()
@@ -55,6 +56,19 @@ final class SelfTestNmsClasses {
                 if (entry instanceof ClassEntry used && needNms.contains(used.asInternalName())) {
                     throw new AssertionError(name + " uses " + used.asInternalName() + ", which needs NMS mode");
                 }
+            }
+        }
+    }
+
+    /** XSeries looks Paper's {@code setProfile} up among CraftMetaSkull's own methods. */
+    private static void headOwnerSetter() throws Exception {
+        String type = "/org/bukkit/craftbukkit/inventory/CraftMetaSkull.class";
+        try (var in = VEntity.class.getResourceAsStream(type)) {
+            if (ClassFile.of().parse(in.readAllBytes()).methods().stream()
+                    .noneMatch(m -> m.methodName().equalsString("setProfile")
+                            && m.methodType()
+                                    .equalsString("(Lnet/minecraft/world/item/component/ResolvableProfile;)V"))) {
+                throw new AssertionError("CraftMetaSkull declares no setProfile(ResolvableProfile)");
             }
         }
     }

@@ -268,23 +268,35 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
      */
     synchronized void reportHosted() {
         List<PluginMeta> list = new java.util.ArrayList<>();
+        Map<String, java.io.File> files = new HashMap<>();
         Set<String> paper = new HashSet<>(paperPlugins);
         Map<String, Plugin> loaded = new HashMap<>();
         for (Plugin p : instances.getPlugins()) {
             list.add(p.getPluginMeta());
             loaded.putIfAbsent(p.getPluginMeta().getName(), p);
+            if (p.getClass().getClassLoader() instanceof VPluginClassLoader loader) {
+                files.putIfAbsent(p.getPluginMeta().getName(), loader.jar());
+            }
         }
         Set<String> listed = new HashSet<>(loaded.keySet());
         for (Map<String, Layer.Candidate> other : List.of(parked, found)) {
             for (Layer.Candidate c : other.values()) {
                 if (listed.add(c.description().getName())) {
                     list.add(c.description());
+                    files.put(c.description().getName(), c.file());
                     if (c.paper()) {
                         paper.add(c.description().getName());
                     }
                 }
             }
         }
+        PluginAdmin.told = list.stream()
+                .map(meta -> PluginAdmin.told(
+                        meta,
+                        loaded.get(meta.getName()),
+                        paper.contains(meta.getName()) ? "Paper" : "Bukkit",
+                        files.get(meta.getName())))
+                .toList();
         int count = Math.min(list.size(), SoulHosting.HOSTING_LIMITS_MAX_HOSTED_PLUGINS);
         Native.Scratch s = Native.scratch();
         MemorySegment records = s.alloc(Math.max(1, count) * SoulHosting.HostedPlugin.SIZE);

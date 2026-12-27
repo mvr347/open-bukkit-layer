@@ -47,6 +47,7 @@ final class TapCloseSelfTest {
         kickedByAPlugin(host);
         rejoin();
         tasks();
+        queuedWhileReceiving(host);
         ChannelInitializeListenerHolder.removeListener(key);
         check(InlineLoop.shutdownThreads(1000), "the handlers' threads end");
     }
@@ -168,6 +169,57 @@ final class TapCloseSelfTest {
         Nms.quit(player);
         Nms.awaitCloses();
         SEEN.clear();
+    }
+
+    /**
+     * A plugin's packets (TAB's teams) that wait while the network thread passes a packet of the client
+     * are not sent by that thread, whose packets overtake the waiting ones, and keep their order; a
+     * handler's answer to the packet is.
+     */
+    private static void queuedWhileReceiving(FakeHost host) throws Exception {
+        UUID player = UUID.randomUUID();
+        TapChannel c = play(46, player);
+        CountDownLatch passing = new CountDownLatch(1);
+        CountDownLatch queued = new CountDownLatch(1);
+        c.pipeline().addBefore("decoder", "selftest-receiving", new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+                c.connection.send(chat("answer"));
+                passing.countDown();
+                queued.await();
+                ctx.fireChannelRead(msg);
+            }
+        });
+        host.senders.clear();
+        Thread network = new Thread(
+                () -> Taps.packet(Taps.SERVERBOUND, Taps.PLAY, 46, player, null, KEEP, null), "selftest-receiving");
+        network.setDaemon(true);
+        network.start();
+        check(passing.await(5, TimeUnit.SECONDS), "the client's packet reaches the handler");
+        c.connection.send(chat("first"));
+        c.connection.send(chat("second"));
+        queued.countDown();
+        network.join(5000);
+        for (int i = 0; i < 500 && host.senders.size() < 3; i++) {
+            Thread.sleep(10);
+        }
+        c.connection.send(chat("third"));
+        List<String> sent = SelfTest.SENT.get(player).stream()
+                .map(b -> new String(b, java.nio.charset.StandardCharsets.UTF_8).replaceAll("[^a-z]", ""))
+                .toList();
+        check(
+                sent.equals(List.of("answer", "first", "second", "third"))
+                        && host.senders.get(0) == network
+                        && host.senders.lastIndexOf(network) == 0,
+                "packets queued while a packet of the client passes keep their order " + sent + " " + host.senders);
+        Nms.quit(player);
+        Nms.awaitCloses();
+        SEEN.clear();
+    }
+
+    private static net.minecraft.network.protocol.Packet<?> chat(String text) {
+        return new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(
+                net.minecraft.network.chat.Component.literal(text), false);
     }
 
     /** A task whose class is none of the layer's, whose own tasks may run on the server thread. */

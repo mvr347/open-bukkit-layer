@@ -2,6 +2,7 @@
 package org.openbukkit;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -812,17 +813,13 @@ public final class Impl {
                 }
                 code.return_(ret).labelBinding(live);
             }
+            if (writes(m)) writeStored(code, m, type, ret);
             var start = code.newLabel();
             var end = code.newLabel();
             var handler = code.newLabel();
             code.labelBinding(start);
             code.aload(0);
-            int slot = 1;
-            for (Class<?> p : m.getParameterTypes()) {
-                var kind = java.lang.classfile.TypeKind.from(p);
-                code.loadLocal(kind, slot);
-                slot += kind.slotSize();
-            }
+            loadArguments(code, m);
             code.invokespecial(owner, m.getName(), type, iface);
             code.labelBinding(end);
             code.return_(ret);
@@ -892,6 +889,58 @@ public final class Impl {
             code.exceptionCatch(start, end, handler, ISE);
             if (reads(m)) code.exceptionCatch(again, againEnd, unanswered, ISE);
         });
+    }
+
+    private static void loadArguments(CodeBuilder code, Method m) {
+        int slot = 1;
+        for (Class<?> p : m.getParameterTypes()) {
+            var kind = java.lang.classfile.TypeKind.from(p);
+            code.loadLocal(kind, slot);
+            slot += kind.slotSize();
+        }
+    }
+
+    /**
+     * An entity stored with its unloaded chunk, which Paper still has as an object: the write goes to
+     * it first ({@link UnloadedEntities#open}), then to the state its facade keeps. One that is in the
+     * world after it has the write already.
+     */
+    private static void writeStored(CodeBuilder code, Method m, MethodTypeDesc type, java.lang.classfile.TypeKind ret) {
+        MethodTypeDesc ends = MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object);
+        var here = code.newLabel();
+        var start = code.newLabel();
+        var end = code.newLabel();
+        var failed = code.newLabel();
+        int stored = code.allocateLocal(java.lang.classfile.TypeKind.REFERENCE);
+        code.aload(0)
+                .invokestatic(
+                        ENTITY, "openUnloaded", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object))
+                .astore(stored)
+                .aload(stored)
+                .ifnull(here);
+        boolean answers = ret != java.lang.classfile.TypeKind.VOID;
+        int answer = answers ? code.allocateLocal(ret) : 0;
+        code.labelBinding(start);
+        code.aload(stored).checkcast(ClassDesc.of(m.getDeclaringClass().getName()));
+        loadArguments(code, m);
+        code.invokeinterface(ClassDesc.of(m.getDeclaringClass().getName()), m.getName(), type);
+        if (answers) code.storeLocal(ret, answer);
+        code.labelBinding(end);
+        code.aload(0).invokestatic(ENTITY, "closeUnloaded", ends).ifeq(here);
+        if (answers) code.loadLocal(ret, answer);
+        code.return_(ret);
+        code.labelBinding(failed);
+        code.aload(0).invokestatic(ENTITY, "closeUnloaded", ends).pop().athrow();
+        code.exceptionCatchAll(start, end, failed);
+        code.labelBinding(here);
+    }
+
+    private static final java.util.regex.Pattern WRITES =
+            java.util.regex.Pattern.compile("(set|add|clear|damage|heal|registerAttribute|remove(?=.))(?!Passenger).*");
+
+    /** Whether {@code m} changes the entity; {@code remove()} and rides have their own way ({@link UnloadedEntities}), teleports Paper refuses. */
+    private static boolean writes(Method m) {
+        return detachedSetter(m) != null || WRITES.matcher(m.getName()).matches();
     }
 
     /** Whether {@code m} is a getter ({@code getX}, {@code isX}, {@code hasX}, a name): a second call changes nothing. */

@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.commands 1.15: its constants, records and functions. */
+/** Interface soulshale.commands 1.19: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulCommands {
     private SoulCommands() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 15;
+    public static final int VERSION_MINOR = 19;
 
     // Constants node.
     public static final int NODE_LITERAL = 0;
@@ -77,6 +77,12 @@ public final class SoulCommands {
     public static final int SENDER_PLAYER = 1;
     public static final int SENDER_COMMAND_BLOCK = 2;
     public static final int SENDER_ENTITY = 3;
+    public static final int SENDER_PROGRAM = 4;
+
+    // Constants typed.
+    public static final int TYPED_UNKNOWN = 0;
+    public static final int TYPED_YES = 1;
+    public static final int TYPED_NO = 2;
 
     // Constants permission.
     public static final int PERMISSION_DENY = 0;
@@ -84,12 +90,26 @@ public final class SoulCommands {
     public static final int PERMISSION_UNDEFINED = 2;
     public static final int PERMISSION_ALLOW_BY_DEFAULT = 3;
     public static final int PERMISSION_DENY_BY_DEFAULT = 4;
+    public static final int PERMISSION_UNKNOWN = 5;
 
     // Constants permission_flag.
     public static final int PERMISSION_FLAG_WITHOUT_OWN_GRANTS = 1;
+    public static final int PERMISSION_FLAG_KNOWN = 2;
 
     // Constants command_flag.
     public static final int COMMAND_FLAG_ASYNC_SUGGEST = 1;
+    public static final int COMMAND_FLAG_PROGRAMS = 2;
+
+    // Constants program_output.
+    public static final int PROGRAM_OUTPUT_MESSAGE = 0;
+    public static final int PROGRAM_OUTPUT_DONE = 1;
+    public static final int PROGRAM_OUTPUT_CLOSED = 2;
+
+    // Constants program_flag.
+    public static final int PROGRAM_FLAG_TRUNCATED = 1;
+    public static final int PROGRAM_FLAG_LATE = 2;
+    public static final int PROGRAM_FLAG_UNFINISHED = 4;
+    public static final int PROGRAM_FLAG_NOT_RUN = 8;
 
     // Constants permission_default.
     public static final int PERMISSION_DEFAULT_FALSE = 0;
@@ -156,20 +176,23 @@ public final class SoulCommands {
     /** Record Sender: layout, size and field offsets. */
     public static final class Sender {
         private Sender() {}
-        public static final long SIZE = 64;
+        public static final long SIZE = 72;
         public static final long size = 0;
         public static final long kind = 4;
         public static final long entity = 8;
         public static final long world = 24;
         public static final long pos = 32;
         public static final long answer = 56;
+        public static final long typed = 64;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("kind"),
             SoulCore.Uuid.LAYOUT.withName("entity"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
             SoulCore.Vec3.LAYOUT.withName("pos"),
-            JAVA_LONG.withName("answer")).withName("Sender");
+            JAVA_LONG.withName("answer"),
+            JAVA_INT.withName("typed"),
+            MemoryLayout.paddingLayout(4)).withName("Sender");
     }
 
     /** Record CommandArg: layout, size and field offsets. */
@@ -296,17 +319,60 @@ public final class SoulCommands {
             ADDRESS.withName("show_all")).withName("SuggestRequest");
     }
 
+    /** Record ProgramSender: layout, size and field offsets. */
+    public static final class ProgramSender {
+        private ProgramSender() {}
+        public static final long SIZE = 48;
+        public static final long size = 0;
+        public static final long level = 4;
+        public static final long name = 8;
+        public static final long permission = 24;
+        public static final long output = 32;
+        public static final long user = 40;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("level"),
+            SoulCore.Str.LAYOUT.withName("name"),
+            ADDRESS.withName("permission"),
+            ADDRESS.withName("output"),
+            ADDRESS.withName("user")).withName("ProgramSender");
+    }
+
+    /** Record ProgramOutput: layout, size and field offsets. */
+    public static final class ProgramOutput {
+        private ProgramOutput() {}
+        public static final long SIZE = 72;
+        public static final long size = 0;
+        public static final long kind = 4;
+        public static final long sender = 8;
+        public static final long line = 16;
+        public static final long flags = 24;
+        public static final long message = 32;
+        public static final long result = 56;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("kind"),
+            JAVA_LONG.withName("sender"),
+            JAVA_LONG.withName("line"),
+            JAVA_INT.withName("flags"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Text.LAYOUT.withName("message"),
+            SoulCommands.CommandResult.LAYOUT.withName("result")).withName("ProgramOutput");
+    }
+
     /** Descriptors of the callback types (for upcall stubs). */
     public static final class Fn {
         private Fn() {}
         public static final FunctionDescriptor CommandFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
         public static final FunctionDescriptor SuggestFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor ProgramPermissionFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Str.LAYOUT);
+        public static final FunctionDescriptor ProgramOutputFn = FunctionDescriptor.ofVoid(ADDRESS, ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.commands";
     public static final int MAJOR = 1;
-    public static final int MINOR = 15;
+    public static final int MINOR = 19;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -633,6 +699,81 @@ public final class SoulCommands {
         Native.bump();
         try {
             return (int) H_permission_states.H.invokeExact(plugin, player, nodes, flags, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_open_sender {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.open_sender", 176, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS), false);
+    }
+    /** commands.open_sender [host] -> u64 (normal). */
+    public static int open_sender(int plugin, MemorySegment spec, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_open_sender.H.invokeExact(plugin, spec, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_close_sender {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.close_sender", 184, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG), false);
+    }
+    /** commands.close_sender [host] (normal). */
+    public static int close_sender(int plugin, long sender) {
+        Native.bump();
+        try {
+            return (int) H_close_sender.H.invokeExact(plugin, sender);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_sender_name {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.sender_name", 192, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), false);
+    }
+    /** commands.sender_name [host] -> Str (normal). */
+    public static int sender_name(int plugin, long sender, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_sender_name.H.invokeExact(plugin, sender, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_sender_has_permission {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.sender_has_permission", 200, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** commands.sender_has_permission [host] -> Bool (normal). */
+    public static int sender_has_permission(int plugin, long sender, MemorySegment node, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_sender_has_permission.H.invokeExact(plugin, sender, node, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_select {
+        static final MethodHandle H = Native.link(T.TABLE, "commands.select", 208, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** commands.select [host] -> Each<Uuid> (normal). */
+    public static int select(MemorySegment ctx, int kind, MemorySegment text, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_select.H.invokeExact(ctx, kind, text, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

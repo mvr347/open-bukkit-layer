@@ -618,6 +618,14 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
 
     // ----- Statistics
 
+    /** The statistics and advancements threads without the world read together. */
+    final SharedRecords sharedRecords = new SharedRecords();
+
+    /** A copy that answers a read of this thread; null when the read asks the world. */
+    final PlayerRecords copiedRecords() {
+        return Ctx.mine() ? null : sharedRecords.read(() -> PlayerRecords.take(uuid), System::nanoTime);
+    }
+
     private int statistic(String criteria) {
         PlayerRecords.asked();
         PlayerRecords last = keptStatistics();
@@ -625,6 +633,10 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             return last.statistic(criteria);
         }
         return live(() -> {
+            PlayerRecords copied = copiedRecords();
+            if (copied != null) {
+                return copied.statistic(criteria);
+            }
             var s = Native.scratch();
             MemorySegment out = s.alloc(4);
             int status = SoulPlayers.statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), out);
@@ -663,6 +675,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             Ctx.check(
                     SoulPlayers.set_statistic(Ctx.current(), s.uuid(uuid), s.str(criteria), value),
                     "Player statistic " + criteria);
+            sharedRecords.changed();
         });
     }
 

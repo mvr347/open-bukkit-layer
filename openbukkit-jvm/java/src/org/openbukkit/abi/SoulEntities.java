@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.entities 1.35: its constants, records and functions. */
+/** Interface soulshale.entities 1.38: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulEntities extends SoulEntitiesPart1 {
     private SoulEntities() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 35;
+    public static final int VERSION_MINOR = 38;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.entities";
     public static final int MAJOR = 1;
-    public static final int MINOR = 35;
+    public static final int MINOR = 38;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1132,6 +1132,57 @@ public final class SoulEntities extends SoulEntitiesPart1 {
         Native.bump();
         try {
             return (int) H_remove_unloaded.H.invokeExact(ctx, world, entity, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_open_unloaded {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.open_unloaded", 544, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** entities.open_unloaded [write(world)] -> Bool (normal). */
+    public static int open_unloaded(MemorySegment ctx, MemorySegment world, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.open_unloaded");
+        Native.bump();
+        try {
+            return (int) H_open_unloaded.H.invokeExact(ctx, world, entity, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_close_unloaded {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.close_unloaded", 552, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Uuid.LAYOUT), false);
+    }
+    /** entities.close_unloaded [write(world)] (normal). */
+    public static int close_unloaded(MemorySegment ctx, MemorySegment world, MemorySegment entity) {
+        if (Native.CHECKS) WaitGuard.enter("entities.close_unloaded");
+        Native.bump();
+        try {
+            return (int) H_close_unloaded.H.invokeExact(ctx, world, entity);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_move_to {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.move_to", 560, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS, JAVA_INT), false);
+    }
+    /** entities.move_to [write(entity)] (normal). */
+    public static int move_to(MemorySegment ctx, MemorySegment entity, MemorySegment to, int flags) {
+        if (Native.CHECKS) WaitGuard.enter("entities.move_to");
+        Native.bump();
+        try {
+            return (int) H_move_to.H.invokeExact(ctx, entity, to, flags);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

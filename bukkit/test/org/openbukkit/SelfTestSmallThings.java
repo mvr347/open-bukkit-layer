@@ -11,6 +11,8 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Material;
+import org.bukkit.Statistic;
+import org.bukkit.entity.EntityType;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.plugin.Plugin;
@@ -28,10 +30,61 @@ final class SelfTestSmallThings {
         }
     }
 
+    /** A plugin that reads a player's every statistic off the world's thread takes few copies, none of them an old one. */
+    private static void sharedRecords() {
+        long[] now = {0};
+        int[] value = {1};
+        int[] taken = {0};
+        var shared = new SharedRecords();
+        java.util.function.Supplier<PlayerRecords> take = () -> {
+            taken[0]++;
+            now[0] += 3 * SharedRecords.KEPT; // the wait for a slow world
+            return value[0] < 0
+                    ? null
+                    : new PlayerRecords("{\"stats\":{\"jump\":" + value[0] + "},\"advancements\":{}}");
+        };
+        for (int i = 0; i < SharedRecords.SINGLE; i++) {
+            check(shared.read(take, () -> now[0]) == null, "a single read answered from a copy");
+        }
+        for (int i = 0; i < 10_000; i++) {
+            check(shared.read(take, () -> now[0]).statistic("jump") == 1, "a wrong statistic");
+        }
+        check(taken[0] == 1, taken[0] + " copies for reads in one tick");
+        value[0] = 2;
+        shared.changed();
+        check(shared.read(take, () -> now[0]).statistic("jump") == 2, "a statistic from before a plugin's change");
+        value[0] = 3;
+        SharedRecords.allChanged();
+        check(shared.read(take, () -> now[0]).statistic("jump") == 3, "a statistic from before a command");
+        value[0] = 4;
+        now[0] += SharedRecords.KEPT;
+        check(shared.read(take, () -> now[0]).statistic("jump") == 4, "a statistic from a tick before");
+        value[0] = -1;
+        shared.changed();
+        check(shared.read(take, () -> now[0]) == null, "a refused copy answered a read");
+    }
+
+    /** A plugin that reads every statistic of every player makes no new name for each read. */
+    private static void statisticNames() {
+        String used = VStatistics.criteria(Statistic.USE_ITEM, Material.STONE);
+        check(used.equals("minecraft.used:minecraft.stone"), "the name of an item's statistic: " + used);
+        check(used == VStatistics.criteria(Statistic.USE_ITEM, Material.STONE), "a second name of a statistic");
+        String dropped = VStatistics.criteria(Statistic.DROP, Material.STONE);
+        check(dropped.equals("minecraft.dropped:minecraft.stone"), "the name of another statistic: " + dropped);
+        String killed = VStatistics.criteria(Statistic.KILL_ENTITY, EntityType.COW);
+        check(killed.equals("minecraft.killed:minecraft.cow"), "the name of an entity's statistic: " + killed);
+        check(
+                new PlayerRecords("{\"stats\":{},\"advancements\":{}}").statistic(used) == 0,
+                "a statistic never counted");
+    }
+
     static void run() {
         pingWhileReloading();
+        statisticNames();
         noticeLook();
         jukeboxDiscs();
+        generatorSpawn();
+        sharedRecords();
         check(
                 BlockEvents.signLine(Component.text("a"), true).toString().equals("{\"text\":\"a\"}"),
                 "an unformatted sign line takes the old style off");
@@ -42,6 +95,24 @@ final class SelfTestSmallThings {
                 BlockEvents.signLine(Component.text("a", NamedTextColor.RED), true)
                         .isJsonObject(),
                 "a formatted sign line has its own style");
+    }
+
+    /** A generator's fixed spawn keeps both angles, as on Paper; one that names none leaves the search. */
+    private static void generatorSpawn() {
+        var fixed = new org.bukkit.generator.ChunkGenerator() {
+            @Override
+            public org.bukkit.Location getFixedSpawnLocation(org.bukkit.World world, java.util.Random random) {
+                return new org.bukkit.Location(world, 1.5, 70, -2.5, 90, -30);
+            }
+        };
+        var normal = org.bukkit.World.Environment.NORMAL;
+        check(
+                java.util.Arrays.equals(
+                        Generators.fixedSpawn(fixed, "w", normal, 1), new double[] {1.5, 70, -2.5, 90, -30}),
+                "the fixed spawn with yaw and pitch");
+        check(
+                Generators.fixedSpawn(new org.bukkit.generator.ChunkGenerator() {}, "w", normal, 1) == null,
+                "no fixed spawn");
     }
 
     /** Only a jukebox's own swap with the chest above has no event: hoppers at a jukebox keep theirs. */

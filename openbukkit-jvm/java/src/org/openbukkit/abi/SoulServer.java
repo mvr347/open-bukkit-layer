@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.server 1.15: its constants, records and functions. */
+/** Interface soulshale.server 1.21: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServer {
     private SoulServer() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 15;
+    public static final int VERSION_MINOR = 21;
 
     // Constants tick_flag.
     public static final int TICK_FLAG_FROZEN = 1;
@@ -37,6 +37,11 @@ public final class SoulServer {
     public static final int SERVER_SETTING_IDLE_TIMEOUT = 2;
     public static final int SERVER_SETTING_MAX_PLAYERS = 3;
     public static final int SERVER_SETTING_DEFAULT_GAME_MODE = 4;
+
+    // Constants report_kind.
+    public static final int REPORT_KIND_LAG = 0;
+    public static final int REPORT_KIND_PROFILE = 1;
+    public static final int REPORT_KIND_MEMORY = 2;
 
     /** Record ServerStats: layout, size and field offsets. */
     public static final class ServerStats {
@@ -120,27 +125,49 @@ public final class SoulServer {
             JAVA_DOUBLE.withName("cpu_cores")).withName("ServerResources");
     }
 
+    /** Record PlannedRestart: layout, size and field offsets. */
+    public static final class PlannedRestart {
+        private PlannedRestart() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long seconds = 4;
+        public static final long running = 8;
+        public static final long reason = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("seconds"),
+            JAVA_INT.withName("running"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("reason")).withName("PlannedRestart");
+    }
+
     /** Record AccessEntry: layout, size and field offsets. */
     public static final class AccessEntry {
         private AccessEntry() {}
-        public static final long SIZE = 56;
+        public static final long SIZE = 88;
         public static final long size = 0;
         public static final long list = 4;
         public static final long player = 8;
         public static final long name = 24;
         public static final long reason = 40;
+        public static final long expires = 56;
+        public static final long source = 64;
+        public static final long created = 80;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("list"),
             SoulCore.Uuid.LAYOUT.withName("player"),
             SoulCore.Str.LAYOUT.withName("name"),
-            SoulCore.Str.LAYOUT.withName("reason")).withName("AccessEntry");
+            SoulCore.Str.LAYOUT.withName("reason"),
+            JAVA_LONG.withName("expires"),
+            SoulCore.Str.LAYOUT.withName("source"),
+            JAVA_LONG.withName("created")).withName("AccessEntry");
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.server";
     public static final int MAJOR = 1;
-    public static final int MINOR = 15;
+    public static final int MINOR = 21;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -782,6 +809,81 @@ public final class SoulServer {
         Native.bump();
         try {
             return (int) H_uptime.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_pause_when_empty {
+        static final MethodHandle H = Native.link(T.TABLE, "server.pause_when_empty", 344, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.pause_when_empty [global] -> i32 (normal). */
+    public static int pause_when_empty(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_pause_when_empty.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_planned_restart {
+        static final MethodHandle H = Native.link(T.TABLE, "server.planned_restart", 352, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.planned_restart [global] -> Each<PlannedRestart> (normal). */
+    public static int planned_restart(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_planned_restart.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_show_on_console {
+        static final MethodHandle H = Native.link(T.TABLE, "server.show_on_console", 360, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Str.LAYOUT), false);
+    }
+    /** server.show_on_console [global] (normal). */
+    public static int show_on_console(int plugin, MemorySegment text, MemorySegment log) {
+        Native.bump();
+        try {
+            return (int) H_show_on_console.H.invokeExact(plugin, text, log);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_report {
+        static final MethodHandle H = Native.link(T.TABLE, "server.report", 368, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.report [global] -> Str (normal). */
+    public static int report(int plugin, int kind, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_report.H.invokeExact(plugin, kind, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_start_lag {
+        static final MethodHandle H = Native.link(T.TABLE, "server.start_lag", 376, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** server.start_lag [global] -> u64 (normal). */
+    public static int start_lag(int plugin, int seconds, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_start_lag.H.invokeExact(plugin, seconds, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

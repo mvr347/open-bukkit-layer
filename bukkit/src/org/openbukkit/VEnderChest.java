@@ -60,6 +60,13 @@ public abstract class VEnderChest extends VInventory {
     }
 
     @Override
+    VItemStack[] together() {
+        return Ctx.mine() || player.answersKept() || !player.there()
+                ? null
+                : NativeBatch.enderChest(player.getUniqueId(), SIZE);
+    }
+
+    @Override
     void put(int index, VItemStack stack) {
         if (index < 0 || index >= SIZE) {
             // as Paper: writing past either end fails

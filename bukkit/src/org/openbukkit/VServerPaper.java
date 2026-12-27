@@ -82,6 +82,23 @@ interface VServerPaper extends Server {
         Ctx.check(SoulServer.set_max_players(Native.plugin, maxPlayers), "Server.setMaxPlayers");
     }
 
+    /** The server's own number (server 1.16): also what a native plugin set. */
+    @Override
+    default int getPauseWhenEmptyTime() {
+        if (SoulServer.hostMinor() >= 16) {
+            MemorySegment out = Native.scratch().alloc(4);
+            Ctx.check(SoulServer.pause_when_empty(Native.plugin, out), "Server.getPauseWhenEmptyTime");
+            return out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0);
+        }
+        int set = PAUSE_WHEN_EMPTY.get();
+        if (set >= 0) return set;
+        try {
+            return Integer.parseInt(((VServer) this).property("pause-when-empty-seconds", "60"));
+        } catch (NumberFormatException e) {
+            return 60;
+        }
+    }
+
     @Override
     default void setPauseWhenEmptyTime(int seconds) {
         NativeProps.server("Server.setPauseWhenEmptyTime");

@@ -1,11 +1,89 @@
-abi 1.0
+abi 1.3
 type TransformBlockFn = unsafeextern"C"fn(user:*mutc_void,pos:BlockPos,current:BlockState,world:BlockState,out:*mutBlockState,)->Status
 type TransformEntityFn = unsafeextern"C"fn(user:*mutc_void,data:Str,data_out:*constTextOut,keep:*mutBool,)->Status
+const area_flag::SEED: u32 = 1
+const area_flag::NO_STRUCTURES: u32 = 2
+const area_flag::BLOCK_ENTITIES: u32 = 4
+const area_feature_flag::PLACED: u32 = 1
+const area_feature_flag::ANY_BIOME: u32 = 2
+const area_feature_flag::DISCARD: u32 = 4
+const area_status::BUSY: Status = 13
+const area_status::WORLD_UNSUPPORTED: Status = 16
+const area_status::UNKNOWN_KEY: Status = 17
+const area_status::CANNOT_START: Status = 18
+const structure_plan_flag::SETTLES: u32 = 1
+const area_limits::MAX_SIDE: u32 = 32
+const area_limits::MAX_OPEN: u32 = 64
+const area_limits::MAX_CHUNKS: u32 = 2048
+const area_limits::MAX_SERVER_CHUNKS: u32 = 4096
+const area_limits::MAX_SERVER_SEEDS: u32 = 2
+const area_limits::MAX_MILLIS: u32 = 1000
+const area_limits::MAX_COPY: u32 = 400
+const area_limits::MAX_COPY_BLOCK_ENTITIES: u32 = 4096
+const area_limits::MAX_STARTS: u32 = 64
+const area_update::MARK: u32 = 0
+const area_update::BLOCK_TICK: u32 = 1
+const area_update::FLUID_TICK: u32 = 2
+struct AreaSpec size=32 align=8
+  size: u32 @0
+  x: i32 @4
+  z: i32 @8
+  width: u32 @12
+  depth: u32 @16
+  flags: u32 @20
+  seed: i64 @24
+struct AreaFeature size=64 align=8
+  size: u32 @0
+  flags: u32 @4
+  feature: Str @8
+  origin: BlockPos @24
+  seed: i64 @40
+  block_entities_out: *constByteSink @48
+  entities_out: *constByteSink @56
+struct StructureSpec size=32 align=8
+  size: u32 @0
+  flags: u32 @4
+  structure: Str @8
+  x: i32 @24
+  z: i32 @28
+struct StructurePlan size=48 align=8
+  size: u32 @0
+  flags: u32 @4
+  start: u64 @8
+  pieces: u32 @16
+  min: BlockPos @20
+  max: BlockPos @32
+struct AreaStructure size=40 align=8
+  size: u32 @0
+  flags: u32 @4
+  seed: i64 @8
+  offset_y: i32 @16
+  block_entities_out: *constByteSink @24
+  entities_out: *constByteSink @32
+struct AreaProgress size=12 align=4
+  size: u32 @0
+  done: u32 @4
+  total: u32 @8
+struct AreaUpdate size=20 align=4
+  size: u32 @0
+  kind: u32 @4
+  pos: BlockPos @8
 struct StructureTransformer size=40 align=8
   size: u32 @0
   user: *mutc_void @8
   block: Option<TransformBlockFn> @16
   entity: Option<TransformEntityFn> @24
   drop: Option<DropFn> @32
-struct Worldgen size=16 align=8
+struct Worldgen size=104 align=8
   transform(plugin:PluginId,spec:In<StructureTransformer>) [host] @8
+  area_open(plugin:PluginId,world:WorldHandle,spec:In<AreaSpec>)->u64 [host] @16
+  area_generate(plugin:PluginId,area:u64,max_ms:u32)->AreaProgress [host] @24
+  area_read(plugin:PluginId,area:u64,data:InOut<ChunkData>) [host] @32
+  area_updates(plugin:PluginId,area:u64,x:i32,z:i32)->Each<AreaUpdate> [host] @40
+  area_entities(plugin:PluginId,area:u64,x:i32,z:i32)->Bytes [host] @48
+  area_release(plugin:PluginId,area:u64) [host] @56
+  area_copy(ctx:Ctx,world:WorldHandle,spec:In<AreaSpec>)->u64 [read(world)] @64
+  area_feature(plugin:PluginId,area:u64,spec:In<AreaFeature>)->Each<FeatureBlock> [host] @72
+  structure_start(plugin:PluginId,world:WorldHandle,spec:In<StructureSpec>)->StructurePlan [host] @80
+  area_structure(plugin:PluginId,area:u64,start:u64,spec:In<AreaStructure>)->Each<FeatureBlock> [host] @88
+  structure_release(plugin:PluginId,start:u64) [host] @96

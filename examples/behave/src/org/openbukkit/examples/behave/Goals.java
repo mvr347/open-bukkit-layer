@@ -122,6 +122,8 @@ final class Goals {
                 Mob mob = (Mob) world.spawnEntity(new Location(world, 8.5, 205, 8.5), type);
                 out.add(type + " " + tell(goals().getAllGoals(mob)));
                 mob.getPassengers().forEach(Entity::remove);
+                // The chicken of a baby zombie (Vanilla's random jockey).
+                if (mob.getVehicle() != null) mob.getVehicle().remove();
                 mob.remove();
             }
         }

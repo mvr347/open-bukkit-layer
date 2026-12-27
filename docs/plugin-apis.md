@@ -16,6 +16,7 @@ flowchart LR
 
 - **You write plugins:** [Set it up](#set-it-up), [Offer a function](#offer-a-function),
   [Open or restricted?](#open-or-restricted), [Call a function](#call-a-function), [Events](#events),
+  [Functions for AI agents](#functions-for-ai-agents),
   [Ask protection plugins](#ask-protection-plugins)
 - **You run a server:** [For server owners](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#for-server-owners)
 
@@ -228,6 +229,91 @@ a question changes nothing.
 
 You may ask on every thread. Off the main thread a question never waits for another thread, so the server
 does not hang when the main thread waits for yours.
+
+## Edits of native plugins
+
+A native world editor changes many blocks at once, without a Bukkit event for each. The layer tells these
+Java plugins about it. It costs nothing when they are not installed.
+
+- **WorldGuard** answers for a whole box at once: refused are exactly the blocks where the player may not
+  build. When it cannot answer, the whole box is refused.
+- **CoreProtect** records each changed block as removed and placed, by the player the editor names. Without
+  a player the name is `#` and the id of the editor, for example `/co rollback u:#my-editor t:1h r:#global`.
+
+CoreProtect's API takes blocks, not everything in them. A rollback brings back shulker boxes with their items,
+banners with their patterns, heads, spawners and command blocks. **It does not bring back:**
+
+- the items of chests, barrels, furnaces and other containers: they come back empty
+- the text of signs, and other data of a block
+- changes inside a container or sign whose block stays the same, containers that are only turned, and biomes:
+  they are not recorded
+
+Use the undo of the editor for these. Edits that Java plugins make themselves are not recorded this way:
+CoreProtect has its own link to WorldEdit and FastAsyncWorldEdit.
+
+## Functions for AI agents
+
+A server owner may let an AI agent help on the server: "What does a diamond cost in the shop? Make it
+cheaper." A plugin that connects AI agents finds your functions by itself when you offer them with
+`offerTools()`. The two plugins do not have to know each other, and yours works the same when nobody reads
+its functions.
+
+```java
+// In onEnable:
+Data item = new Data().with("type", "string").with("description", "The item, for example minecraft:diamond.");
+Data price = new Data().with("type", "number").with("minimum", 0)
+        .with("description", "Coins for one piece, for example 12.5.");
+PluginApis.of(this).offerTools()
+        .tool(
+                Tool.read("get_price", "Tells what an item costs in the shop, in coins for one piece.")
+                        .input(new Data()
+                                .with("type", "object")
+                                .with("properties", new Data().with("item", item))
+                                .with("required", List.of("item"))),
+                call -> {
+                    Double coins = prices.get(call.request().text("item"));
+                    return coins != null
+                            ? Reply.done(new Data().with("price", coins))
+                            : Reply.refused("not-found", "The shop does not sell this item.");
+                })
+        .tool(
+                Tool.change("set_price", "Sets what an item costs. Answers the old and the new price.")
+                        .undo()
+                        .input(new Data()
+                                .with("type", "object")
+                                .with("properties", new Data().with("item", item).with("price", price))
+                                .with("required", List.of("item", "price"))),
+                call -> {
+                    // Any plugin can call this, so check everything here, too.
+                    double coins = call.request().number("price");
+                    if (!(coins >= 0 && coins <= 1_000_000)) {
+                        return Reply.refused("limit", "The price must be from 0 to 1000000.");
+                    }
+                    Double old = prices.put(call.request().text("item"), coins);
+                    return Reply.done(new Data().with("old", old).with("new", coins));
+                })
+        .register();
+```
+
+- `input` is a [JSON Schema](https://json-schema.org) of the request.
+- **Open or restricted** follows from the class: `Tool.read` is open, or restricted with `isPrivate()`;
+  `Tool.change` and `Tool.danger` are always restricted.
+- **A mistake in a description** makes `register` throw an exception that names the tool, the field and the
+  reason, also on Paper.
+- `Reply.ask(..)` asks a person first. After a yes the same request comes again and `call.confirmed()` is
+  `true`. It is `false` where nobody vouches for it.
+- **Work that takes time:** `toolLater` for up to 30 seconds. For longer work `Tool.givesOrders()`,
+  `Reply.order(id)` and `orders(..)`, which tells how far it is.
+- **Text written by players,** such as chat or signs: `Tool.foreign()`, and put it into fields of its own.
+- **Limits:** an agent may be bound to a player, an area or a number of blocks. Name with
+  `Tool.heeds(Bound.AREA, Bound.BLOCKS)` what your tool looks at (`call.player()`, `call.area()`,
+  `call.blocks()`). A call with any other limit is refused before your tool runs. `Tool.read` keeps to an area
+  and a number of blocks by itself. A tool that names `Bound.PLAYER` is always restricted. More:
+  [Limits](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#limits).
+- **A field that names a world** stands at the top of `input` with `"format": "world"`.
+
+What makes a good tool, and what never to offer:
+[Tools for AI agents](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#tools-for-ai-agents).
 
 ## What you can send
 

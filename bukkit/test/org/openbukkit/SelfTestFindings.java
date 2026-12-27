@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
 import com.destroystokyo.paper.entity.ai.GoalType;
+import java.lang.foreign.Arena;
+import java.util.List;
 import java.util.UUID;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
+import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulEvents;
 
 /** Self test part: answers the plugin index's API findings asked to match Paper's. */
 final class SelfTestFindings {
@@ -34,8 +44,74 @@ final class SelfTestFindings {
         senders();
         boatAndTypes(world);
         playerAnswers(world);
+        kicks(world);
         legacyTexts();
         oldItemTexts();
+    }
+
+    /** A plugin hears why the server kicks a player and keeps it by cancelling, as on Paper. */
+    private static void kicks(VWorld world) {
+        VPlayer player = VPlayer.create(world, UUID.randomUUID(), "Kicked");
+        Layer.server.players.put(player.getUniqueId(), player);
+        var listener = new org.bukkit.event.Listener() {};
+        var plugin = (org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(
+                SelfTestFindings.class.getClassLoader(),
+                new Class<?>[] {org.bukkit.plugin.Plugin.class},
+                (proxy, m, a) -> switch (m.getName()) {
+                    case "getName" -> "SelfTestFindings";
+                    case "isEnabled" -> true;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == a[0];
+                    default -> null;
+                });
+        var heard = new java.util.ArrayList<PlayerKickEvent.Cause>();
+        Layer.server.pluginManager.registerEvent(
+                PlayerKickEvent.class,
+                listener,
+                EventPriority.NORMAL,
+                (l, e) -> {
+                    PlayerKickEvent kick = (PlayerKickEvent) e;
+                    heard.add(kick.getCause());
+                    kick.setCancelled(kick.getPlayer() == player);
+                },
+                plugin);
+        try (Arena arena = Arena.ofConfined()) {
+            var e = arena.allocate(SoulEvents.KickEvent.SIZE, 8);
+            UUID id = player.getUniqueId();
+            boolean kept = true;
+            for (int cause = 10; cause <= 24; cause++) {
+                e.fill((byte) 0);
+                e.set(JAVA_LONG, SoulEvents.KickEvent.player + SoulCore.Uuid.hi, id.getMostSignificantBits());
+                e.set(JAVA_LONG, SoulEvents.KickEvent.player + SoulCore.Uuid.lo, id.getLeastSignificantBits());
+                e.set(JAVA_INT, SoulEvents.KickEvent.cause, cause);
+                var state = PlayerEvents.kick(e, true);
+                for (EventPriority p : EventPriority.values()) state.run(p);
+                state.done();
+                kept &= e.get(JAVA_INT, SoulCore.EventHeader.cancelled) != 0 && !player.kicked;
+            }
+            check(
+                    kept
+                            && heard.equals(List.of(
+                                    PlayerKickEvent.Cause.TIMEOUT,
+                                    PlayerKickEvent.Cause.RESOURCE_PACK_REJECTION,
+                                    PlayerKickEvent.Cause.DUPLICATE_LOGIN,
+                                    PlayerKickEvent.Cause.INVALID_PLAYER_MOVEMENT,
+                                    PlayerKickEvent.Cause.INVALID_VEHICLE_MOVEMENT,
+                                    PlayerKickEvent.Cause.ILLEGAL_ACTION,
+                                    PlayerKickEvent.Cause.ILLEGAL_CHARACTERS,
+                                    PlayerKickEvent.Cause.CHAT_VALIDATION_FAILED,
+                                    PlayerKickEvent.Cause.EXPIRED_PROFILE_PUBLIC_KEY,
+                                    PlayerKickEvent.Cause.INVALID_PUBLIC_KEY_SIGNATURE,
+                                    PlayerKickEvent.Cause.INVALID_COOKIE,
+                                    PlayerKickEvent.Cause.INVALID_PAYLOAD,
+                                    PlayerKickEvent.Cause.TOO_MANY_PENDING_CHATS,
+                                    PlayerKickEvent.Cause.SELF_INTERACTION,
+                                    PlayerKickEvent.Cause.INVALID_ENTITY_ATTACKED)),
+                    "a plugin hears the cause of the server's kicks and keeps the player: " + heard);
+        } finally {
+            HandlerList.unregisterAll(listener);
+            Layer.server.players.remove(player.getUniqueId());
+        }
     }
 
     /** What CraftBukkit's {@code CraftChatMessage} makes of legacy strings (measured on Paper 26.4.1). */

@@ -6,10 +6,16 @@ import java.lang.reflect.Method;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.openbukkit.apis.ApiOffer;
+import org.openbukkit.apis.Bound;
 import org.openbukkit.apis.Data;
 import org.openbukkit.apis.PluginApis;
+import org.openbukkit.apis.PluginApis.PluginKind;
 import org.openbukkit.apis.PluginCallException;
 import org.openbukkit.apis.PluginCallException.Code;
+import org.openbukkit.apis.Reply;
+import org.openbukkit.apis.Tool;
+import org.openbukkit.apis.ToolOffer;
 
 /**
  * The library for functions between plugins ({@code plugin-apis/}): its data has the bytes of the
@@ -108,5 +114,185 @@ final class SelfTestPluginApis {
                         && !apis.publish("shop:sold", new Data()),
                 "plugin apis: a plugin that uses them goes on without them");
         apis.on("shop:sold", e -> {}).remove();
+        tools(apis);
+    }
+
+    private static Method hidden(Class<?> of, String name, Class<?>... types) throws Exception {
+        Method method = of.getDeclaredMethod(name, types);
+        method.setAccessible(true);
+        return method;
+    }
+
+    /** The functions for AI agents: who may call them, broken descriptions and who asks. */
+    private static void tools(PluginApis apis) throws Exception {
+        Method open = hidden(Tool.class, "isOpen");
+        check(
+                (boolean) open.invoke(Tool.read("a", "A."))
+                        && !(boolean) open.invoke(Tool.read("a", "A.").isPrivate())
+                        && !(boolean) open.invoke(Tool.read("a", "A.").heeds(Bound.PLAYER))
+                        && !(boolean) open.invoke(Tool.change("a", "A."))
+                        && !(boolean) open.invoke(Tool.danger("a", "A.")),
+                "plugin apis: only a tool that reads what is not private is open");
+
+        Data coins = new Data()
+                .with("type", "object")
+                .with("properties", java.util.Map.of("coins", new Data().with("type", "decimal")));
+        Data worlds = new Data()
+                .with("type", "object")
+                .with(
+                        "properties",
+                        java.util.Map.of(
+                                "in",
+                                new Data().with("type", "array").with("items", java.util.Map.of("format", "world"))));
+        Data named = new Data()
+                .with("type", "object")
+                .with("properties", java.util.Map.of("for", new Data().with("type", "string")));
+        for (var broken : java.util.Map.of(
+                        Tool.read("happened", "A."), "the tool \"happened\", name: describe, order and happened",
+                        Tool.change("fill", "A.").input(worlds),
+                                "the tool \"fill\", input.properties.in: a world is a text at the top",
+                        Tool.change("fill", "A.").heeds(Bound.PLAYER).input(named),
+                                "the tool \"fill\", input.properties.for: for is taken",
+                        Tool.read("Price", "A price."), "the tool \"Price\", name: ",
+                        Tool.read("price", " "), "the tool \"price\", text: it is empty",
+                        Tool.read("price", "A price.").input(coins),
+                                "the tool \"price\", input.properties.coins.type: there is no such type",
+                        Tool.read("price", "A price.").givesOrders(), "the tool \"price\", givesOrders: ")
+                .entrySet()) {
+            String why = "";
+            try {
+                apis.offerTools()
+                        .tool(broken.getKey(), c -> Reply.done(new Data()))
+                        .register();
+            } catch (PluginCallException e) {
+                why = e.getMessage();
+            }
+            check(why.startsWith(broken.getValue()), "plugin apis: a broken tool is refused: " + why);
+        }
+        Data good = new Data()
+                .with("type", "object")
+                .with("properties", java.util.Map.of("coins", new Data().with("type", "number")))
+                .with("required", List.of("coins"));
+        check(
+                !apis.offerTools()
+                        .guide("Ask first.")
+                        .tool(Tool.change("set_price", "Sets it.").input(good), c -> Reply.done(new Data()))
+                        .register(),
+                "plugin apis: tools do nothing without a server");
+
+        Data by = new Data().with("agent", "Claude").with("confirmed", true);
+        Data request = new Data().with("coins", 3).with("_by", by);
+        Method read = hidden(ToolOffer.Call.class, "read", ApiOffer.Call.class, boolean.class);
+        for (PluginKind kind : PluginKind.values()) {
+            for (boolean isOpen : new boolean[] {true, false}) {
+                var call = (ToolOffer.Call) read.invoke(null, new ApiOffer.Call(request, "reader", kind), isOpen);
+                boolean believed = !isOpen || kind != PluginKind.SANDBOXED;
+                check(
+                        call.confirmed() == believed
+                                && (call.agent() != null) == believed
+                                && !call.request().fields().containsKey("_by"),
+                        "plugin apis: who asks, from " + kind + (isOpen ? ", open" : ", restricted"));
+            }
+        }
+        limits();
+    }
+
+    /** A limit the tool does not heed, or does not know, is refused; earlier callers are served as before. */
+    private static void limits() throws Exception {
+        Method describe = hidden(Tool.class, "describe");
+        check(
+                ((Data) describe.invoke(Tool.change("a", "A."))).get("heeds") == null
+                        && ((Data) describe.invoke(Tool.read("a", "A.")))
+                                .get("heeds")
+                                .equals(List.of("area", "blocks"))
+                        && ((Data) describe.invoke(Tool.change("a", "A.").heeds(Bound.BLOCKS, Bound.PLAYER)))
+                                .get("heeds")
+                                .equals(List.of("player", "blocks")),
+                "plugin apis: a tool says which limits it keeps to");
+
+        UUID player = new UUID(0, 7);
+        Data area = new Data()
+                .with("world", "w")
+                .with("from", new Data().with("x", 5).with("y", 0).with("z", -3))
+                .with("to", new Data().with("x", -5).with("y", 9).with("z", 3));
+        var limits = new java.util.LinkedHashMap<Bound, Data>();
+        limits.put(Bound.PLAYER, new Data().with("player", player));
+        limits.put(Bound.AREA, new Data().with("area", area));
+        limits.put(Bound.BLOCKS, new Data().with("blocks", 64));
+        for (var limit : limits.entrySet()) {
+            Bound bound = limit.getKey();
+            var others = java.util.EnumSet.complementOf(java.util.EnumSet.of(bound));
+            check(
+                    refused(limit.getValue(), java.util.Set.of(), false).equals("not-heeded")
+                            && refused(limit.getValue(), others, false).equals("not-heeded")
+                            && refused(limit.getValue(), java.util.Set.of(bound), false)
+                                    .isEmpty(),
+                    "plugin apis: a call is bound only where the tool heeds it: " + bound);
+        }
+        var all = java.util.EnumSet.allOf(Bound.class);
+        for (String word : List.of("height", "blocks")) {
+            check(
+                    refused(new Data().with("bounds", new Data().with(word, 5)), all, false)
+                            .equals("not-heeded"),
+                    "plugin apis: a limit of a later version is refused: " + word);
+        }
+        check(
+                refused(new Data().with("model", "x"), java.util.Set.of(), false)
+                                .isEmpty()
+                        && refused(new Data().with("bounds", new Data()), java.util.Set.of(), false)
+                                .isEmpty()
+                        && refused(new Data().with("area", null), java.util.Set.of(), false)
+                                .isEmpty(),
+                "plugin apis: every other field that is not known is information");
+        boolean wrong = false;
+        try {
+            refused(new Data().with("bounds", 5), all, false);
+        } catch (InvocationTargetException e) {
+            wrong = e.getCause() instanceof PluginCallException why && why.code() == Code.INVALID_ARGUMENT;
+        }
+        check(wrong, "plugin apis: limits without fields are an error");
+        check(
+                refused(new Data().with("agent", "Claude").with("confirmed", true), java.util.Set.of(), false)
+                                .isEmpty()
+                        && refused(new Data().with("preview", true), all, false).equals("no-preview"),
+                "plugin apis: callers of earlier versions are served as before");
+
+        Method read = hidden(ToolOffer.Call.class, "read", ApiOffer.Call.class, boolean.class);
+        Data by =
+                new Data().with("player", player.toString()).with("area", area).with("blocks", 64);
+        var call = (ToolOffer.Call) read.invoke(null, asked(by), false);
+        check(
+                call.player().equals(player)
+                        && call.blocks() == 64
+                        && call.area().contains("w", -5, 9, 0)
+                        && !call.area().contains("w", 6, 0, 0)
+                        && !call.area().contains("v", 0, 0, 0),
+                "plugin apis: a tool gets the limits it heeds");
+        for (Object broken : List.of(
+                "Claude",
+                new Data().with("blocks", -1),
+                new Data().with("area", new Data().with("world", "w")),
+                new Data().with("player", "Steve"))) {
+            boolean refused = false;
+            try {
+                read.invoke(null, asked(broken), false);
+            } catch (InvocationTargetException e) {
+                refused = e.getCause() instanceof PluginCallException why && why.code() == Code.INVALID_ARGUMENT;
+            }
+            check(refused, "plugin apis: a limit that cannot be read is an error: " + broken);
+        }
+    }
+
+    private static ApiOffer.Call asked(Object by) {
+        return new ApiOffer.Call(new Data().with("_by", by), "reader", PluginKind.SANDBOXED);
+    }
+
+    /** The reason of the refusal; empty when the tool gets the call. */
+    private static String refused(Data by, java.util.Set<Bound> heeds, boolean preview) throws Exception {
+        Method refusal = hidden(ToolOffer.class, "refusal", ApiOffer.Call.class, java.util.Set.class, boolean.class);
+        Object reply = refusal.invoke(null, asked(by), heeds, preview);
+        return reply == null
+                ? ""
+                : ((Data) hidden(Reply.class, "data", boolean.class).invoke(reply, false)).text("refused");
     }
 }

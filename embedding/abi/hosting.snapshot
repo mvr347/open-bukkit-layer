@@ -1,6 +1,7 @@
-abi 1.7
+abi 1.8
 type HangReportFn = unsafeextern"C"fn(user:*mutc_void,sink:*constByteSink)
 type HostedLockFn = unsafeextern"C"fn(user:*mutc_void)->Bool
+type JoinGateFn = unsafeextern"C"fn(user:*mutc_void)->Bool
 const hosting_limits::MAX_HOSTED_PLUGINS: u32 = 4096
 const hosting_limits::MAX_CHILD_RIGHTS: u32 = 1024
 const child_flag::SEPARATE_VALUES: u32 = 65536
@@ -48,7 +49,12 @@ struct ChildRights size=40 align=8
   size: u32 @0
   rights: Items<Str> @8
   grant: Str @24
-struct Hosting size=112 align=8
+struct JoinGate size=32 align=8
+  size: u32 @0
+  ready: JoinGateFn @8
+  drop: Option<DropFn> @16
+  user: *mutc_void @24
+struct Hosting size=120 align=8
   set_hosted(plugin:PluginId,plugins:Items<HostedPlugin>) [host] @8
   vanilla_server_jar(plugin:PluginId)->Str [host] @16
   reserve_entity_ids(plugin:PluginId,count:u32)->i32 [global] @24
@@ -62,3 +68,4 @@ struct Hosting size=112 align=8
   open_identity(plugin:PluginId,name:Str)->u32 [host] @88
   close_identity(plugin:PluginId,identity:u32) [host] @96
   set_child_rights(plugin:PluginId,child:PluginId,rights:In<ChildRights>) [host] @104
+  set_join_gate(plugin:PluginId,child:PluginId,gate:Opt<JoinGate>) [host] @112

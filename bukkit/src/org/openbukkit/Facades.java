@@ -124,6 +124,12 @@ final class Facades {
         watch(v);
     }
 
+    /** The entity {@code v}, made outside the world, got the UUID {@code to} with the data a plugin loaded into it. */
+    static void renamed(VEntity v, UUID to) {
+        BY_UUID.computeIfPresent(v.uuid, (uuid, ref) -> ref.get() == v ? null : ref);
+        v.uuid = to;
+    }
+
     /** The entity of the facade {@code v} goes on in another world: lookups there find the same object, as on Paper. */
     static void moving(VEntity v) {
         v.watched = false; // the server forgot the watch
@@ -156,6 +162,16 @@ final class Facades {
     static VEntity removing(UUID uuid) {
         Ref ref = BY_UUID.remove(uuid);
         return ref == null ? null : ref.get();
+    }
+
+    /** The facades of entities in {@code world} that plugins may hold. */
+    static java.util.List<VEntity> of(VWorld world) {
+        java.util.List<VEntity> all = new java.util.ArrayList<>();
+        for (Ref ref : BY_UUID.values()) {
+            VEntity e = ref.get();
+            if (e != null && e.world == world && e.removedData == null && e.draft == null) all.add(e);
+        }
+        return all;
     }
 
     /** Whether plugins may hold a facade of the entity. */

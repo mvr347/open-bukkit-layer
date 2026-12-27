@@ -2,6 +2,7 @@
 package org.openbukkit.compat.worldguard;
 
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
@@ -43,7 +44,9 @@ public final class WorldGuardBridge {
 
     /** WorldGuard is enabled: its regions answer native plugins. */
     public static void enable(Plugin worldGuard) {
-        NativeServices.provideProtection(WorldGuardBridge::check, SoulServices.SERVICE_PRIORITY_NORMAL);
+        if (NativeServices.provideProtection(WorldGuardBridge::check, SoulServices.SERVICE_PRIORITY_NORMAL)) {
+            NativeServices.provideAreaProtection(WorldGuardBridge::checkArea);
+        }
     }
 
     /** WorldGuard is disabled. */
@@ -92,6 +95,43 @@ public final class WorldGuardBridge {
             }
         }
         return ABSTAIN;
+    }
+
+    /** The same for a whole box ({@link Areas}): the answer of {@link #check} for each of its blocks. */
+    private static int checkArea(
+            UUID player,
+            int action,
+            World world,
+            int minX,
+            int minY,
+            int minZ,
+            int maxX,
+            int maxY,
+            int maxZ,
+            long[] denied) {
+        StateFlag flag = action == SoulServices.PROTECTION_ACTION_PLACE
+                ? Flags.BLOCK_PLACE
+                : action == SoulServices.PROTECTION_ACTION_BREAK ? Flags.BLOCK_BREAK : null;
+        if (player == null || flag == null) {
+            return ABSTAIN;
+        }
+        List<RegionAssociable> as;
+        Player online = Bukkit.getPlayer(player);
+        if (online != null) {
+            LocalPlayer who = WorldGuardPlugin.inst().wrapPlayer(online);
+            if (WorldGuard.getInstance().getPlatform().getSessionManager().hasBypass(who, BukkitAdapter.adapt(world))) {
+                return ABSTAIN;
+            }
+            as = List.of(who);
+        } else {
+            OfflinePlayer offline = Bukkit.getOfflinePlayer(player);
+            LocalPlayer who = WorldGuardPlugin.inst().wrapOfflinePlayer(offline);
+            as = List.of(
+                    new OfflineAssociation(who, offline.getName(), false),
+                    new OfflineAssociation(who, offline.getName(), true));
+        }
+        return new Areas(BukkitAdapter.adapt(world), as, flag)
+                .check(BlockVector3.at(minX, minY, minZ), BlockVector3.at(maxX, maxY, maxZ), denied);
     }
 
     /**

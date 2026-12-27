@@ -1,4 +1,4 @@
-abi 1.33
+abi 1.36
 type ClickCallbackFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,player:Uuid,payload:Str,)->Status
 const sound_source::MASTER: u32 = 0
 const sound_source::MUSIC: u32 = 1
@@ -166,7 +166,14 @@ struct KnownPlayer size=48 align=8
   player: Uuid @8
   name: Str @24
   last_seen: i64 @40
-struct Players size=584 align=8
+struct RespawnPoint size=48 align=8
+  size: u32 @0
+  dimension: Str @8
+  pos: BlockPos @24
+  yaw: f32 @36
+  pitch: f32 @40
+  forced: Bool @44
+struct Players size=624 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -239,3 +246,8 @@ struct Players size=584 align=8
   set_compass_target(plugin:PluginId,player:Uuid,to:In<Location>) [global] @560
   reset_compass_target(plugin:PluginId,player:Uuid) [global] @568
   clear_entity_hidden(ctx:Ctx,player:Uuid,entity:Uuid) [write(player)] @576
+  respawn_point(ctx:Ctx,player:Uuid)->Each<RespawnPoint> [read(player)] @584
+  set_respawn_point(ctx:Ctx,player:Uuid,point:In<RespawnPoint>) [write(player)] @592
+  clear_respawn_point(ctx:Ctx,player:Uuid) [write(player)] @600
+  locale(plugin:PluginId,player:Uuid)->Str [global] @608
+  save_soon(plugin:PluginId,player:Uuid)->u64 [global] @616

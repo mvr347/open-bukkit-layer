@@ -53,6 +53,7 @@ final class SelfTestKinds {
         entityData(world);
         goneNotNull(world);
         removedShared(world);
+        validAfterItsWorld(world);
         deathReads(world);
         noStubs();
         inventories(world);
@@ -350,6 +351,22 @@ final class SelfTestKinds {
                         && remover.kept(org.openbukkit.abi.SoulEntities.PROP_HEIGHT, 0) == 1.0
                         && otherThrows,
                 "a removed entity's other facade answers from the removal's kept state, another entity's does not");
+    }
+
+    /** An entity whose world was unloaded is valid until a plugin removes it, as on Paper. */
+    private static void validAfterItsWorld(VWorld world) {
+        VEntity stand = (VEntity) VEntity.create(world, UUID.randomUUID(), org.bukkit.entity.EntityType.ARMOR_STAND);
+        world.leaving = java.util.List.of(() -> {
+            stand.keep(org.openbukkit.abi.SoulEntities.PROP_HEALTH, 20);
+            stand.keep(VEntityBase.KEPT_WORLD_LEFT, 1);
+            stand.keepData(
+                    new Object[] {new java.util.HashMap<>(), 0.08, 0.0, 0.5, 1.975, -1.0, 20.0, 0.0, 0.0, null, 7.0},
+                    true);
+        });
+        UnloadedEntities.left(world);
+        check(world.leaving == null && stand.isValid() && !stand.isDead(), "valid after its world was unloaded");
+        stand.remove();
+        check(!stand.isValid() && stand.isDead(), "not valid once a plugin removed it");
     }
 
     /** Every mixin setter of every entity type, given a value, makes its getter answer that value. */
@@ -1010,6 +1027,12 @@ final class SelfTestKinds {
                                 .equals(org.bukkit.Bukkit.getUnsafe()
                                         .get(org.bukkit.entity.EntityType.class, "ENDER_CRYSTAL")),
                 "old EntityType names");
+        // Names of older versions Paper answers too (Custom Bosses' EntityType.valueOf("PIG_ZOMBIE")).
+        check(
+                LegacyNames.entityType("PIG_ZOMBIE") == org.bukkit.entity.EntityType.ZOMBIFIED_PIGLIN
+                        && LegacyNames.entityType("BOAT") == org.bukkit.entity.EntityType.OAK_BOAT
+                        && LegacyNames.entityType("POTION") == org.bukkit.entity.EntityType.SPLASH_POTION,
+                "EntityType names of older versions");
         org.bukkit.NamespacedKey key = new org.bukkit.NamespacedKey("selftest", "recipe");
         TestRecipe recipe = new TestRecipe(key);
         check(

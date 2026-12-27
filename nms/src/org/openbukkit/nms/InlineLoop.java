@@ -40,6 +40,9 @@ final class InlineLoop extends AbstractEventLoop {
     }
 
     private final Owner lock = new Owner();
+    /** The thread that holds the lock passes a packet of the client ({@link #receive}); under the lock. */
+    private boolean receiving;
+
     private final ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
     /**
      * While the player's join listeners run ({@link #hold}): a plugin's task (not one of Netty's
@@ -78,11 +81,42 @@ final class InlineLoop extends AbstractEventLoop {
      * server thread leaves those it must not run to another thread).
      */
     <T> T call(Supplier<T> task) {
+        try {
+            return run(task, false);
+        } finally {
+            drain();
+        }
+    }
+
+    /**
+     * {@link #call} for a packet of the client. Soulshale writes what this thread sends meanwhile
+     * ahead of the packets that wait for the connection, as the handlers' answer to that packet.
+     * What others queued is none: it sees {@link #receiving}, and what is left of it runs on
+     * another thread.
+     */
+    <T> T receive(Supplier<T> task) {
+        try {
+            return run(task, true);
+        } finally {
+            if (!queue.isEmpty()) {
+                onThreads(this::drain);
+            }
+        }
+    }
+
+    /** Whether a packet of the client passes on this loop now ({@link #receive}); on the loop only. */
+    boolean receiving() {
+        return receiving;
+    }
+
+    private <T> T run(Supplier<T> task, boolean received) {
         long since = heldSince;
         if (since != 0 && System.nanoTime() - since > HOLD_NANOS) {
             release();
         }
         lock.lock();
+        boolean before = receiving;
+        receiving |= received;
         try {
             runQueued();
             try {
@@ -91,8 +125,8 @@ final class InlineLoop extends AbstractEventLoop {
                 runQueued();
             }
         } finally {
+            receiving = before;
             lock.unlock();
-            drain();
         }
     }
 
@@ -154,7 +188,7 @@ final class InlineLoop extends AbstractEventLoop {
         }
     }
 
-    private static synchronized void onThreads(Runnable task) {
+    static synchronized void onThreads(Runnable task) {
         if (threads == null) {
             threads = new ThreadPoolExecutor(THREADS, THREADS, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "Open Bukkit Layer NMS handlers");

@@ -275,9 +275,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         setProp(SoulEntities.PROP_NO_AI, ai ? 0 : 1, "LivingEntity.setAI");
     }
 
-    /** Leashed: Vanilla saves the holder ({@code leash}: an UUID or a knot's position). */
     public boolean isLeashed() {
-        return nbt().get("leash") != null;
+        return EntityReads.leashed(this);
     }
 
     /** As Paper: the old lead comes off without an item, then {@code setLeashedTo(holder, true)}; null only takes it off. */
@@ -317,23 +316,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         return out.get(java.lang.foreign.ValueLayout.JAVA_LONG, SoulCore.Value.i) != 0;
     }
 
-    /** The holder of the leash: the entity of the saved UUID or the knot at the saved position (null until it is loaded). */
     public org.bukkit.entity.Entity getLeashHolder() {
-        Object leash = nbt().get("leash");
-        if (leash == null) {
-            throw answer("Entity not leashed");
-        }
-        if (leash instanceof java.util.Map<?, ?> m) {
-            UUID holder = uuidOf(m.get("UUID"));
-            return holder == null ? null : org.bukkit.Bukkit.getEntity(holder);
-        }
-        if (leash instanceof int[] a && a.length == 3) {
-            var box = new org.bukkit.util.BoundingBox(a[0], a[1], a[2], a[0] + 1, a[1] + 1, a[2] + 1);
-            return world.entitiesIn(box, e -> e.getType() == org.bukkit.entity.EntityType.LEASH_KNOT).stream()
-                    .findFirst()
-                    .orElse(null);
-        }
-        return null;
+        return EntityReads.leashHolder(this);
     }
 
     /** The {@code MobCategory} of the entity's type. */
@@ -771,6 +755,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
 
     void setAttributeBase(org.bukkit.attribute.Attribute attribute, double value) {
         NmsMode.syncAttributeMaxima();
+        UnloadedEntities.change(this, live -> live.setAttributeBase(attribute, value));
         var unspawned = undrafted();
         if (unspawned != null) {
             // kept in its data: the server reads the base when it adds the entity
@@ -881,6 +866,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     void addAttributeModifier(org.bukkit.attribute.Attribute attribute, Modifier m) {
         NmsMode.syncAttributeMaxima();
         String what = "AttributeInstance.addModifier";
+        UnloadedEntities.change(this, live -> live.addAttributeModifier(attribute, m));
         int key = EntityApi.key(attribute.getKey().toString(), what);
         if (this instanceof VPlayerProps p
                 && p.keepLoginModifier(attribute.getKey().toString(), m.id(), m)) {
@@ -949,6 +935,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     void removeAttributeModifier(org.bukkit.attribute.Attribute attribute, String id) {
         NmsMode.syncAttributeMaxima();
         String what = "AttributeInstance.removeModifier";
+        UnloadedEntities.change(this, live -> live.removeAttributeModifier(attribute, id));
         int key = EntityApi.key(attribute.getKey().toString(), what);
         if (this instanceof VPlayerProps p
                 && p.keepLoginModifier(attribute.getKey().toString(), id, null)) {

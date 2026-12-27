@@ -119,12 +119,17 @@ final class ActionEventsMore {
                 a.entity() instanceof Bat b && Events.listens(BatToggleSleepEvent.class)
                         ? EventStates.Fire.of(a.e(), new BatToggleSleepEvent(b, (a.flags() & 1) == 0))
                         : null;
-            case SoulEvents.GAMEPLAY_ACTION_ADD_TO_WORLD ->
-                Events.listens(EntityAddToWorldEvent.class)
-                        ? EventStates.Fire.of(
-                                a.e(),
-                                new EntityAddToWorldEvent(a.entity(), a.entity().getWorld()))
-                        : null;
+            case SoulEvents.GAMEPLAY_ACTION_ADD_TO_WORLD -> {
+                if (!Events.listens(EntityAddToWorldEvent.class)) {
+                    yield null;
+                }
+                Entity entity = a.entity();
+                if (entity.getType() == EntityType.PLAYER
+                        && ArrivingPlayers.placed(entity.getUniqueId()) instanceof Player p) {
+                    entity = p;
+                }
+                yield EventStates.Fire.of(a.e(), new EntityAddToWorldEvent(entity, entity.getWorld()));
+            }
             case SoulEvents.GAMEPLAY_ACTION_REMOVE_FROM_WORLD -> removed(a);
             case SoulEvents.GAMEPLAY_ACTION_DRAGON_PHASE -> dragon(a);
             case SoulEvents.GAMEPLAY_ACTION_NAME_ENTITY -> {

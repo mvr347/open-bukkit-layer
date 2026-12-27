@@ -154,6 +154,18 @@ final class TapChannel extends AbstractChannel {
      */
     private boolean queued;
 
+    /** A frame for the player, with or without the packet listeners. */
+    private record Frame(byte[] body, boolean skipListeners) {}
+
+    /**
+     * What tasks other threads queued (a plugin's packets) sent while the network thread passed a
+     * packet of the client: sent by that thread, it would overtake the packets sent before it.
+     * On the loop only; it goes out behind them, before anything sent later.
+     */
+    private final ArrayList<Frame> late = new ArrayList<>();
+
+    private volatile boolean hasLate;
+
     private byte[] captured;
     /** While a clientbound packet is fed: where the frames plugins send meanwhile go. */
     private Taps.Around around;
@@ -314,81 +326,120 @@ final class TapChannel extends AbstractChannel {
      *     the body they made of it
      */
     byte[] feed(boolean serverbound, byte[] body, Taps.Around around) {
-        return loop.call(() -> {
-            lastPacket = System.nanoTime();
-            if (!isActive()) {
-                return null;
+        if (!serverbound) {
+            return loop.call(() -> pass(false, body, around));
+        }
+        try {
+            return loop.receive(() -> pass(true, body, around));
+        } finally {
+            if (hasLate) {
+                InlineLoop.onThreads(() -> loop.call(() -> {
+                    sendLate();
+                    return null;
+                }));
             }
-            if (!serverbound && !early.isEmpty()) {
-                sendEarly(around);
-            }
-            boolean packets = objectHandlers(serverbound);
-            Packet<?> packet = packets && !serverbound ? decode(false, body) : null;
-            ChannelHandlerContext start = pipeline().context(serverbound ? "splitter" : "encoder");
-            if (start == null && !serverbound) {
-                start = pipeline().context("outbound_config");
-            }
-            if (start == null) {
-                return null;
-            }
-            boolean behind = serverbound && queued;
+        }
+    }
+
+    private byte[] pass(boolean serverbound, byte[] body, Taps.Around around) {
+        lastPacket = System.nanoTime();
+        if (!isActive()) {
+            return null;
+        }
+        if (!serverbound && !early.isEmpty()) {
+            sendEarly(around);
+        }
+        boolean packets = objectHandlers(serverbound);
+        Packet<?> packet = packets && !serverbound ? decode(false, body) : null;
+        ChannelHandlerContext start = pipeline().context(serverbound ? "splitter" : "encoder");
+        if (start == null && !serverbound) {
+            start = pipeline().context("outbound_config");
+        }
+        if (start == null) {
+            return null;
+        }
+        boolean behind = serverbound && queued;
+        if (serverbound) {
+            queued = false;
+        }
+        ByteBuf buf = Unpooled.buffer(body.length).writeBytes(body);
+        fed = buf;
+        fedServerbound = serverbound;
+        objects = serverbound && packets;
+        fedPacket = packet;
+        encoding = false;
+        extraBefore = false;
+        captured = null;
+        this.around = around;
+        try {
             if (serverbound) {
-                queued = false;
-            }
-            ByteBuf buf = Unpooled.buffer(body.length).writeBytes(body);
-            fed = buf;
-            fedServerbound = serverbound;
-            objects = serverbound && packets;
-            fedPacket = packet;
-            encoding = false;
-            extraBefore = false;
-            captured = null;
-            this.around = around;
-            try {
-                if (serverbound) {
-                    start.fireChannelRead(buf);
-                } else if (packet != null) {
-                    buf.release();
-                    fed = packet;
-                    // From the tail, as Connection.send writes on Paper: through the channel the
-                    // connection holds, which a plugin may have wrapped (ProtocolLib's proxy calls
-                    // its outbound packet listeners there, then writes to this channel).
-                    Object held = Fields.get(connection, Connection.class, "channel");
-                    if (held instanceof io.netty.channel.Channel proxy && held != this) {
-                        proxy.write(packet, newPromise());
-                    } else {
-                        pipeline().write(packet, newPromise());
-                    }
-                    if (pipeline().get("outbound_config") != null) {
-                        encoder();
-                    }
+                start.fireChannelRead(buf);
+            } else if (packet != null) {
+                buf.release();
+                fed = packet;
+                // From the tail, as Connection.send writes on Paper: through the channel the
+                // connection holds, which a plugin may have wrapped (ProtocolLib's proxy calls
+                // its outbound packet listeners there, then writes to this channel).
+                Object held = Fields.get(connection, Connection.class, "channel");
+                if (held instanceof io.netty.channel.Channel proxy && held != this) {
+                    proxy.write(packet, newPromise());
                 } else {
-                    start.write(buf, newPromise());
+                    pipeline().write(packet, newPromise());
                 }
-                byte[] out = captured;
-                // A handler that drops a packet may also pass it on emptied (PacketEvents does
-                // for serverbound ones); Mojang's decoder skips empty frames, so it is dropped.
-                if (out == null || out.length == 0) {
-                    return serverbound && loginGiven(body) ? null : Taps.CANCEL;
+                if (pipeline().get("outbound_config") != null) {
+                    encoder();
                 }
-                if (!serverbound) {
-                    gate = false;
-                }
-                if ((extraBefore || behind) && Nms.host().receiveConnection(id, out)) {
-                    // Behind the packets that came before it (ViaBackwards ends the client's
-                    // previous tick before a movement, or from its tick task).
-                    return Taps.CANCEL;
-                }
-                return Arrays.equals(out, body) ? null : out;
-            } finally {
-                fed = null;
-                objects = false;
-                fedPacket = null;
-                encoding = false;
-                captured = null;
-                this.around = null;
+            } else {
+                start.write(buf, newPromise());
             }
-        });
+            byte[] out = captured;
+            // A handler that drops a packet may also pass it on emptied (PacketEvents does
+            // for serverbound ones); Mojang's decoder skips empty frames, so it is dropped.
+            if (out == null || out.length == 0) {
+                return serverbound && loginGiven(body) ? null : Taps.CANCEL;
+            }
+            if (!serverbound) {
+                gate = false;
+            }
+            if ((extraBefore || behind) && Nms.host().receiveConnection(id, out)) {
+                // Behind the packets that came before it (ViaBackwards ends the client's
+                // previous tick before a movement, or from its tick task).
+                return Taps.CANCEL;
+            }
+            return Arrays.equals(out, body) ? null : out;
+        } finally {
+            fed = null;
+            objects = false;
+            fedPacket = null;
+            encoding = false;
+            captured = null;
+            this.around = null;
+        }
+    }
+
+    /** A frame outside the fed packet to the player, in order with those sent before it. */
+    private void sendPacket(UUID p, byte[] body, boolean skipListeners) {
+        if (fed == null && loop.receiving()) {
+            late.add(new Frame(body, skipListeners));
+            hasLate = true;
+            return;
+        }
+        sendLate();
+        Nms.host().sendPacket(p, body, skipListeners);
+    }
+
+    private void sendLate() {
+        if (late.isEmpty() || loop.receiving()) {
+            return;
+        }
+        UUID p = player;
+        if (p != null) {
+            for (Frame frame : late) {
+                Nms.host().sendPacket(p, frame.body(), frame.skipListeners());
+            }
+        }
+        late.clear();
+        hasLate = false;
     }
 
     /**
@@ -722,7 +773,7 @@ final class TapChannel extends AbstractChannel {
                 ReferenceCountUtil.release(buf);
                 if (body.length > 0) {
                     EntityIds.check();
-                    Nms.host().sendPacket(p, body, false);
+                    sendPacket(p, body, false);
                 }
                 promise.trySuccess();
                 return;
@@ -849,7 +900,7 @@ final class TapChannel extends AbstractChannel {
         if (a != null && a.insert(captured != null, body)) {
             return;
         }
-        Nms.host().sendPacket(p, body, true);
+        sendPacket(p, body, true);
     }
 
     /** The server thread does not run the close itself: plugins' handlers see it ({@link InlineLoop}). */

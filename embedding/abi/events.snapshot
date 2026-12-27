@@ -1,4 +1,4 @@
-abi 1.87
+abi 1.103
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -116,6 +116,7 @@ const event::PLAYER_NATURAL_SPAWN: u32 = 555
 const event::ENTITY_DYING: u32 = 556
 const event::ENTITY_LOAD_CROSSBOW: u32 = 557
 const event::EXPLOSION_BLOCKS: u32 = 558
+const event::ENTITIES_MOVED: u32 = 559
 const event::PROJECTILE_LAUNCH: u32 = 769
 const event::PROJECTILE_HIT: u32 = 770
 const event::POTION_SPLASH: u32 = 771
@@ -182,6 +183,8 @@ const event::BLOCK_DESTROY: u32 = 1328
 const event::COMPOST_ITEM: u32 = 1329
 const event::BLOCK_PHYSICS_BATCH: u32 = 1330
 const event::GROWTH_BLOCKS: u32 = 1331
+const event::BLOCKS_EDITED: u32 = 1332
+const event::BLOCK_SHAPE: u32 = 1333
 const event::INVENTORY_OPEN: u32 = 1537
 const event::INVENTORY_CLICK: u32 = 1538
 const event::INVENTORY_DRAG: u32 = 1539
@@ -250,6 +253,7 @@ const event::STRUCTURES_LOCATE: u32 = 1815
 const event::WORLD_INIT: u32 = 1818
 const event::WORLD_LOAD_FAILED: u32 = 1819
 const event::WORLD_UNLOAD_FAILED: u32 = 1820
+const event::WORLD_SNAPSHOT_FINISH: u32 = 1821
 const event::RAID_TRIGGER: u32 = 2049
 const event::RAID_SPAWN_WAVE: u32 = 2050
 const event::RAID_FINISH: u32 = 2051
@@ -283,6 +287,10 @@ const event::PLUGIN_API_REMOVED: u32 = 2573
 const event::HANDLERS_CHANGED: u32 = 2574
 const event::WHITELIST_TOGGLE: u32 = 2575
 const event::WHITELIST_CHANGE: u32 = 2576
+const event::SERVER_LOG: u32 = 2577
+const event::PLAYERS_SAVED: u32 = 2578
+const event::BAN_CHANGE: u32 = 2579
+const event::REPORT_FINISH: u32 = 2580
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
 const subscribe_flag::NESTED: u32 = 2
@@ -306,6 +314,21 @@ const kick_cause::IDLING: u32 = 6
 const kick_cause::FLYING: u32 = 7
 const kick_cause::SPAM: u32 = 8
 const kick_cause::FLYING_VEHICLE: u32 = 9
+const kick_cause::TIMEOUT: u32 = 10
+const kick_cause::RESOURCE_PACK: u32 = 11
+const kick_cause::DUPLICATE_LOGIN: u32 = 12
+const kick_cause::INVALID_PLAYER_MOVEMENT: u32 = 13
+const kick_cause::INVALID_VEHICLE_MOVEMENT: u32 = 14
+const kick_cause::ILLEGAL_ACTION: u32 = 15
+const kick_cause::ILLEGAL_CHARACTERS: u32 = 16
+const kick_cause::CHAT_VALIDATION: u32 = 17
+const kick_cause::EXPIRED_PUBLIC_KEY: u32 = 18
+const kick_cause::INVALID_PUBLIC_KEY: u32 = 19
+const kick_cause::INVALID_COOKIE: u32 = 20
+const kick_cause::INVALID_PAYLOAD: u32 = 21
+const kick_cause::TOO_MANY_PENDING_CHATS: u32 = 22
+const kick_cause::SELF_INTERACTION: u32 = 23
+const kick_cause::INVALID_ENTITY_ATTACKED: u32 = 24
 const spawn_change_cause::OTHER: u32 = 0
 const spawn_change_cause::BED: u32 = 1
 const spawn_change_cause::RESPAWN_ANCHOR: u32 = 2
@@ -669,6 +692,12 @@ const lightning_cause::TRIDENT: u32 = 2
 const lightning_cause::COMMAND: u32 = 3
 const lightning_cause::TRAP: u32 = 4
 const lightning_cause::CUSTOM: u32 = 5
+const edit_cause::EDIT: u32 = 0
+const edit_cause::UNDO: u32 = 1
+const edit_cause::REDO: u32 = 2
+const edit_cause::ROLLBACK: u32 = 3
+const edit_limits::MAX_LABEL: u32 = 256
+const edit_limits::MAX_CHUNKS: u32 = 1024
 const weather_cause::NATURAL: u32 = 0
 const weather_cause::COMMAND: u32 = 1
 const weather_thunder::BEFORE: u32 = 1
@@ -692,6 +721,9 @@ const command_sender::CONSOLE: u32 = 0
 const command_sender::RCON: u32 = 1
 const reload_cause::COMMAND: u32 = 0
 const reload_cause::PLUGIN: u32 = 1
+const log_flag::COMMAND: u32 = 1
+const log_flag::ADDRESS: u32 = 2
+const log_flag::CUT: u32 = 4
 struct SubscribeSpec size=40 align=8
   size: u32 @0
   kind: u32 @4
@@ -738,7 +770,7 @@ struct ResourcePacksOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
   add: ResourcePackAddFn @16
-struct PlayerTextEvent size=112 align=8
+struct PlayerTextEvent size=152 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
@@ -747,6 +779,10 @@ struct PlayerTextEvent size=112 align=8
   recipients: Items<Uuid> @72
   receives: ItemsMut<Bool> @88
   renderer_out: *constChatRendererOut @104
+  signature: Bytes @112
+  timestamp: i64 @128
+  salt: i64 @136
+  unlogged: Bool @144
 struct ChatRendererOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
@@ -1094,6 +1130,15 @@ struct EntitySpawnEvent size=96 align=8
   reason: u32 @36
   at: Location @40
   parent: Uuid @80
+struct EntityMoved size=48 align=8
+  entity: Uuid @0
+  kind: Key @16
+  from: BlockPos @20
+  to: BlockPos @32
+struct EntitiesMovedEvent size=40 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  moves: Items<EntityMoved> @24
 struct EntityDropsEvent size=104 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1482,6 +1527,14 @@ struct PhysicsEvent size=52 align=4
   state: BlockState @32
   source: BlockPos @36
   source_state: BlockState @48
+struct BlockShapeEvent size=56 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  new_state: BlockState @36
+  source: BlockPos @40
+  source_state: BlockState @52
 struct PhysicsBatchEvent size=64 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1730,7 +1783,7 @@ struct BlockExpEvent size=56 align=8
   pos: BlockPos @20
   player: Uuid @32
   experience: i32 @48
-struct ItemMoveEvent size=160 align=8
+struct ItemMoveEvent size=168 align=8
   header: EventHeader @0
   world: WorldHandle @12
   from: Vec3 @24
@@ -1742,6 +1795,7 @@ struct ItemMoveEvent size=160 align=8
   from_entity: Uuid @120
   to_entity: Uuid @136
   item_out: *constItemsOut @152
+  takes_own: Bool @160
 struct EnchantEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -1938,6 +1992,29 @@ struct ChunksSavedEvent size=40 align=8
   header: EventHeader @0
   world: WorldHandle @12
   chunks: Items<i64> @24
+struct EditSource size=72 align=8
+  size: u32 @0
+  cause: u32 @4
+  id: Uuid @8
+  player: Uuid @24
+  of: Uuid @40
+  label: Str @56
+struct EditedChunk size=32 align=8
+  x: i32 @0
+  z: i32 @4
+  sections: Items<i32> @8
+  before: u64 @24
+struct BlocksEditedEvent size=136 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  number: u64 @24
+  plugin: Str @32
+  cause: u32 @48
+  edit: Uuid @56
+  claimed_player: Uuid @72
+  of: Uuid @88
+  label: Str @104
+  chunks: Items<EditedChunk> @120
 struct WorldEvent size=20 align=4
   header: EventHeader @0
   world: WorldHandle @12
@@ -1971,6 +2048,12 @@ struct WorldFailedEvent size=48 align=8
   header: EventHeader @0
   dimension: Str @16
   reason: Str @32
+struct WorldSnapshotEvent size=72 align=8
+  header: EventHeader @0
+  dimension: Str @16
+  name: Str @32
+  ok: Bool @48
+  reason: Str @56
 struct OverloadEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1983,20 +2066,22 @@ struct SpawnChangeEvent size=104 align=8
   world: WorldHandle @12
   from: Location @24
   to: Location @64
-struct DifficultyEvent size=48 align=8
+struct DifficultyEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
   difficulty: u32 @20
   previous: u32 @24
   by_command: Bool @28
   player: Uuid @32
-struct GameRuleEvent size=80 align=8
+  program: u64 @48
+struct GameRuleEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
   rule: Str @40
   value: Str @56
   value_out: *constTextOut @72
+  program: u64 @80
 struct BorderEvent size=80 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -2076,11 +2161,12 @@ struct RecipeBookSettingsEvent size=48 align=8
   book: u32 @32
   open: Bool @36
   filtering: Bool @40
-struct ConnectionCloseEvent size=64 align=8
+struct ConnectionCloseEvent size=72 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
   address: Str @48
+  joined: Bool @64
 struct SpawnLocationEvent size=120 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -2089,13 +2175,14 @@ struct SpawnLocationEvent size=120 align=8
   location: Location @56
   saved_dimension: Str @96
   not_loaded: Bool @112
-struct ServerCommandEvent size=64 align=8
+struct ServerCommandEvent size=72 align=8
   header: EventHeader @0
   sender: u32 @12
   command: Str @16
   command_out: *constTextOut @32
   address: Str @40
   answer: u64 @56
+  typed: u32 @64
 struct BlockCommandEvent size=96 align=8
   header: EventHeader @0
   command: Str @16
@@ -2122,10 +2209,11 @@ struct RestartEvent size=32 align=8
   header: EventHeader @0
   seconds: u32 @12
   reason: Str @16
-struct BackupEvent size=40 align=8
+struct BackupEvent size=56 align=8
   header: EventHeader @0
   path: Str @16
   ok: Bool @32
+  reason: Str @40
 struct PregenEvent size=48 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -2180,6 +2268,34 @@ struct WhitelistChangeEvent size=56 align=8
   player: Uuid @16
   name: Str @32
   add: Bool @48
+struct LogLine size=64 align=8
+  size: u32 @0
+  level: u32 @4
+  flags: u32 @8
+  time: i64 @16
+  seq: u64 @24
+  plugin: Str @32
+  text: Str @48
+struct ServerLogEvent size=40 align=8
+  header: EventHeader @0
+  lines: Items<LogLine> @16
+  dropped: u32 @32
+struct PlayersSavedEvent size=24 align=8
+  header: EventHeader @0
+  upto: u64 @16
+struct BanChangeEvent size=96 align=8
+  header: EventHeader @0
+  list: u32 @12
+  add: Bool @16
+  player: Uuid @24
+  name: Str @40
+  reason: Str @56
+  source: Str @72
+  expires: i64 @88
+struct ReportEvent size=24 align=8
+  header: EventHeader @0
+  kind: u32 @12
+  number: u64 @16
 struct ReloadEvent size=16 align=4
   header: EventHeader @0
   cause: u32 @12

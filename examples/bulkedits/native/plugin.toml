@@ -1,0 +1,6 @@
+# The native side of scripts/bulk-edits-test.sh.
+id = "bulk-editor"
+name = "Bulk Editor"
+version = "1.0.0"
+api = "1.0"
+library = "bulk_editor"

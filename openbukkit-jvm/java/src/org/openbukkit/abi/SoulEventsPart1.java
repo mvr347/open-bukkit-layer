@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEvents} 1.87, reached through {@code SoulEvents}. */
+/** Part 1 of the constants and records of {@link SoulEvents} 1.103, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     SoulEventsPart1() {}
@@ -124,6 +124,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int EVENT_ENTITY_DYING = 556;
     public static final int EVENT_ENTITY_LOAD_CROSSBOW = 557;
     public static final int EVENT_EXPLOSION_BLOCKS = 558;
+    public static final int EVENT_ENTITIES_MOVED = 559;
     public static final int EVENT_PROJECTILE_LAUNCH = 769;
     public static final int EVENT_PROJECTILE_HIT = 770;
     public static final int EVENT_POTION_SPLASH = 771;
@@ -190,6 +191,8 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int EVENT_COMPOST_ITEM = 1329;
     public static final int EVENT_BLOCK_PHYSICS_BATCH = 1330;
     public static final int EVENT_GROWTH_BLOCKS = 1331;
+    public static final int EVENT_BLOCKS_EDITED = 1332;
+    public static final int EVENT_BLOCK_SHAPE = 1333;
     public static final int EVENT_INVENTORY_OPEN = 1537;
     public static final int EVENT_INVENTORY_CLICK = 1538;
     public static final int EVENT_INVENTORY_DRAG = 1539;
@@ -258,6 +261,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int EVENT_WORLD_INIT = 1818;
     public static final int EVENT_WORLD_LOAD_FAILED = 1819;
     public static final int EVENT_WORLD_UNLOAD_FAILED = 1820;
+    public static final int EVENT_WORLD_SNAPSHOT_FINISH = 1821;
     public static final int EVENT_RAID_TRIGGER = 2049;
     public static final int EVENT_RAID_SPAWN_WAVE = 2050;
     public static final int EVENT_RAID_FINISH = 2051;
@@ -291,6 +295,10 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int EVENT_HANDLERS_CHANGED = 2574;
     public static final int EVENT_WHITELIST_TOGGLE = 2575;
     public static final int EVENT_WHITELIST_CHANGE = 2576;
+    public static final int EVENT_SERVER_LOG = 2577;
+    public static final int EVENT_PLAYERS_SAVED = 2578;
+    public static final int EVENT_BAN_CHANGE = 2579;
+    public static final int EVENT_REPORT_FINISH = 2580;
     public static final int EVENT_FIRST_CUSTOM = 65536;
 
     // Constants subscribe_flag.
@@ -318,6 +326,21 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int KICK_CAUSE_FLYING = 7;
     public static final int KICK_CAUSE_SPAM = 8;
     public static final int KICK_CAUSE_FLYING_VEHICLE = 9;
+    public static final int KICK_CAUSE_TIMEOUT = 10;
+    public static final int KICK_CAUSE_RESOURCE_PACK = 11;
+    public static final int KICK_CAUSE_DUPLICATE_LOGIN = 12;
+    public static final int KICK_CAUSE_INVALID_PLAYER_MOVEMENT = 13;
+    public static final int KICK_CAUSE_INVALID_VEHICLE_MOVEMENT = 14;
+    public static final int KICK_CAUSE_ILLEGAL_ACTION = 15;
+    public static final int KICK_CAUSE_ILLEGAL_CHARACTERS = 16;
+    public static final int KICK_CAUSE_CHAT_VALIDATION = 17;
+    public static final int KICK_CAUSE_EXPIRED_PUBLIC_KEY = 18;
+    public static final int KICK_CAUSE_INVALID_PUBLIC_KEY = 19;
+    public static final int KICK_CAUSE_INVALID_COOKIE = 20;
+    public static final int KICK_CAUSE_INVALID_PAYLOAD = 21;
+    public static final int KICK_CAUSE_TOO_MANY_PENDING_CHATS = 22;
+    public static final int KICK_CAUSE_SELF_INTERACTION = 23;
+    public static final int KICK_CAUSE_INVALID_ENTITY_ATTACKED = 24;
 
     // Constants spawn_change_cause.
     public static final int SPAWN_CHANGE_CAUSE_OTHER = 0;
@@ -780,6 +803,16 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int LIGHTNING_CAUSE_TRAP = 4;
     public static final int LIGHTNING_CAUSE_CUSTOM = 5;
 
+    // Constants edit_cause.
+    public static final int EDIT_CAUSE_EDIT = 0;
+    public static final int EDIT_CAUSE_UNDO = 1;
+    public static final int EDIT_CAUSE_REDO = 2;
+    public static final int EDIT_CAUSE_ROLLBACK = 3;
+
+    // Constants edit_limits.
+    public static final int EDIT_LIMITS_MAX_LABEL = 256;
+    public static final int EDIT_LIMITS_MAX_CHUNKS = 1024;
+
     // Constants weather_cause.
     public static final int WEATHER_CAUSE_NATURAL = 0;
     public static final int WEATHER_CAUSE_COMMAND = 1;
@@ -816,6 +849,11 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     // Constants reload_cause.
     public static final int RELOAD_CAUSE_COMMAND = 0;
     public static final int RELOAD_CAUSE_PLUGIN = 1;
+
+    // Constants log_flag.
+    public static final int LOG_FLAG_COMMAND = 1;
+    public static final int LOG_FLAG_ADDRESS = 2;
+    public static final int LOG_FLAG_CUT = 4;
 
     /** Record SubscribeSpec: layout, size and field offsets. */
     public static final class SubscribeSpec {
@@ -949,7 +987,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     /** Record PlayerTextEvent: layout, size and field offsets. */
     public static final class PlayerTextEvent {
         private PlayerTextEvent() {}
-        public static final long SIZE = 112;
+        public static final long SIZE = 152;
         public static final long header = 0;
         public static final long player = 16;
         public static final long name = 32;
@@ -958,6 +996,10 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
         public static final long recipients = 72;
         public static final long receives = 88;
         public static final long renderer_out = 104;
+        public static final long signature = 112;
+        public static final long timestamp = 128;
+        public static final long salt = 136;
+        public static final long unlogged = 144;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             MemoryLayout.paddingLayout(4),
@@ -967,7 +1009,12 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             ADDRESS.withName("text_out"),
             SoulCore.Items.LAYOUT.withName("recipients"),
             SoulCore.Items.LAYOUT.withName("receives"),
-            ADDRESS.withName("renderer_out")).withName("PlayerTextEvent");
+            ADDRESS.withName("renderer_out"),
+            SoulCore.Bytes.LAYOUT.withName("signature"),
+            JAVA_LONG.withName("timestamp"),
+            JAVA_LONG.withName("salt"),
+            JAVA_INT.withName("unlogged"),
+            MemoryLayout.paddingLayout(4)).withName("PlayerTextEvent");
     }
 
     /** Record ChatRendererOut: layout, size and field offsets. */
@@ -1333,48 +1380,6 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             JAVA_INT.withName("hand"),
             JAVA_INT.withName("experience"),
             JAVA_LONG.withName("item")).withName("FishEvent");
-    }
-
-    /** Record PlayerBlockEvent: layout, size and field offsets. */
-    public static final class PlayerBlockEvent {
-        private PlayerBlockEvent() {}
-        public static final long SIZE = 160;
-        public static final long header = 0;
-        public static final long world = 12;
-        public static final long player = 24;
-        public static final long pos = 40;
-        public static final long state = 52;
-        public static final long against = 56;
-        public static final long hand = 68;
-        public static final long item = 72;
-        public static final long experience = 80;
-        public static final long drop_items = 84;
-        public static final long spawn_cause = 88;
-        public static final long spawn_forced = 92;
-        public static final long spawn_notify = 96;
-        public static final long spawn = 104;
-        public static final long spawn_message_out = 144;
-        public static final long spawn_cleared = 152;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            SoulCore.WorldHandle.LAYOUT.withName("world"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            SoulCore.BlockPos.LAYOUT.withName("pos"),
-            JAVA_INT.withName("state"),
-            SoulCore.BlockPos.LAYOUT.withName("against"),
-            JAVA_INT.withName("hand"),
-            JAVA_LONG.withName("item"),
-            JAVA_INT.withName("experience"),
-            JAVA_INT.withName("drop_items"),
-            JAVA_INT.withName("spawn_cause"),
-            JAVA_INT.withName("spawn_forced"),
-            JAVA_INT.withName("spawn_notify"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Location.LAYOUT.withName("spawn"),
-            ADDRESS.withName("spawn_message_out"),
-            JAVA_INT.withName("spawn_cleared"),
-            MemoryLayout.paddingLayout(4)).withName("PlayerBlockEvent");
     }
 
 }

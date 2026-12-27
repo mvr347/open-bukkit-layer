@@ -1,6 +1,8 @@
-abi 1.15
+abi 1.19
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
+type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
+type ProgramOutputFn = unsafeextern"C"fn(user:*mutc_void,output:*constProgramOutput)
 const node::LITERAL: u32 = 0
 const node::ARGUMENT: u32 = 1
 const node_index::ROOT: u32 = 4294967295
@@ -54,13 +56,27 @@ const sender::CONSOLE: u32 = 0
 const sender::PLAYER: u32 = 1
 const sender::COMMAND_BLOCK: u32 = 2
 const sender::ENTITY: u32 = 3
+const sender::PROGRAM: u32 = 4
+const typed::UNKNOWN: u32 = 0
+const typed::YES: u32 = 1
+const typed::NO: u32 = 2
 const permission::DENY: u32 = 0
 const permission::ALLOW: u32 = 1
 const permission::UNDEFINED: u32 = 2
 const permission::ALLOW_BY_DEFAULT: u32 = 3
 const permission::DENY_BY_DEFAULT: u32 = 4
+const permission::UNKNOWN: u32 = 5
 const permission_flag::WITHOUT_OWN_GRANTS: u32 = 1
+const permission_flag::KNOWN: u32 = 2
 const command_flag::ASYNC_SUGGEST: u32 = 1
+const command_flag::PROGRAMS: u32 = 2
+const program_output::MESSAGE: u32 = 0
+const program_output::DONE: u32 = 1
+const program_output::CLOSED: u32 = 2
+const program_flag::TRUNCATED: u32 = 1
+const program_flag::LATE: u32 = 2
+const program_flag::UNFINISHED: u32 = 4
+const program_flag::NOT_RUN: u32 = 8
 const permission_default::FALSE: u32 = 0
 const permission_default::TRUE: u32 = 1
 const permission_default::OP: u32 = 2
@@ -86,13 +102,14 @@ struct CommandSpec size=72 align=8
   user: *mutc_void @40
   flags: u32 @48
   registries: Items<Str> @56
-struct Sender size=64 align=8
+struct Sender size=72 align=8
   size: u32 @0
   kind: u32 @4
   entity: Uuid @8
   world: WorldHandle @24
   pos: Vec3 @32
   answer: u64 @56
+  typed: u32 @64
 struct CommandArg size=120 align=8
   size: u32 @0
   name: Str @8
@@ -137,7 +154,22 @@ struct SuggestRequest size=80 align=8
   pitch: f32 @56
   start: *mutu32 @64
   show_all: *mutu32 @72
-struct Commands size=176 align=8
+struct ProgramSender size=48 align=8
+  size: u32 @0
+  level: u32 @4
+  name: Str @8
+  permission: Option<ProgramPermissionFn> @24
+  output: Option<ProgramOutputFn> @32
+  user: *mutc_void @40
+struct ProgramOutput size=72 align=8
+  size: u32 @0
+  kind: u32 @4
+  sender: u64 @8
+  line: u64 @16
+  flags: u32 @24
+  message: Text @32
+  result: CommandResult @56
+struct Commands size=216 align=8
   add(plugin:PluginId,spec:In<CommandSpec>) [host] @8
   run_console(plugin:PluginId,line:Str) [global] @16
   update(plugin:PluginId,player:Uuid) [global] @24
@@ -159,3 +191,8 @@ struct Commands size=176 align=8
   permissions_changed(plugin:PluginId,player:Opt<Uuid>,commands:Bool) [host] @152
   grant_many(plugin:PluginId,player:Uuid,nodes:Items<Str>,value:Bool,ticks:u32)->u64 [global] @160
   permission_states(plugin:PluginId,player:Uuid,nodes:Items<Str>,flags:u32,out:ItemsMut<u32>) [host] @168
+  open_sender(plugin:PluginId,spec:In<ProgramSender>)->u64 [host] @176
+  close_sender(plugin:PluginId,sender:u64) [host] @184
+  sender_name(plugin:PluginId,sender:u64)->Str [host] @192
+  sender_has_permission(plugin:PluginId,sender:u64,node:Str)->Bool [host] @200
+  select(ctx:Ctx,kind:u32,text:Str)->Each<Uuid> [host] @208

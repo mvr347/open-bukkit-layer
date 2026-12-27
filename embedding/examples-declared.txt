@@ -6,6 +6,9 @@ soulshale.lifecycle.withdraw_service
 soulshale.lifecycle.find_service
 soulshale.lifecycle.keep_awake
 soulshale.lifecycle.plugin_id
+soulshale.lifecycle.all_plugins
+soulshale.lifecycle.set_plugin_enabled
+soulshale.lifecycle.load_plugin
 soulshale.data.*
 soulshale.events.*
 soulshale.commands.*
@@ -40,4 +43,5 @@ soulshale.services.*
 soulshale.audio.*
 soulshale.fakeplayers.*
 soulshale.translations.*
+soulshale.backups.*
 soulshale.interop.*

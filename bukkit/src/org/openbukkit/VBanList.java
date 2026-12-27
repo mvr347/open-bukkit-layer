@@ -23,8 +23,8 @@ import org.openbukkit.abi.*;
 
 /**
  * The server's live ban lists as Bukkit's {@link BanList}s, with
- * bans and pardons through the server as {@code /ban} and {@code /pardon} do. The server keeps
- * permanent bans only, so a ban with an expiry is refused.
+ * bans and pardons through the server as {@code /ban} and {@code /pardon} do. A ban that is over
+ * stays among the entries until the list is asked for somebody or changes, as on Paper.
  */
 abstract class VBanList<T> implements BanList<T> {
     /** Vanilla's date format of the list files. */
@@ -82,8 +82,19 @@ abstract class VBanList<T> implements BanList<T> {
         }
     }
 
+    private static <V> V given(V target) {
+        return given(target, "Target cannot be null");
+    }
+
+    static <V> V given(V target, String otherwise) {
+        if (target == null) {
+            throw new IllegalArgumentException(otherwise);
+        }
+        return target;
+    }
+
     private VBanEntry<T> find(T target) {
-        String[] key = target == null ? null : key(target);
+        String[] key = key(given(target));
         if (key == null) {
             return null;
         }
@@ -93,7 +104,7 @@ abstract class VBanList<T> implements BanList<T> {
                     ? key[0].equals(other[0])
                     : other != null && key[1] != null && key[1].equalsIgnoreCase(other[1]);
             if (same) {
-                return e;
+                return e.over() ? null : e;
             }
         }
         return null;
@@ -101,13 +112,15 @@ abstract class VBanList<T> implements BanList<T> {
 
     @Override
     public BanEntry<T> getBanEntry(T target) {
-        return find(target);
+        VBanEntry<T> found = find(target);
+        return found == null ? null : found.named(target, key(target)[1]);
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public <E extends BanEntry<? super T>> E getBanEntry(String target) {
-        return (E) find(parse(target));
+        T t = parse(given(target));
+        return t == null ? null : (E) find(t);
     }
 
     @Override
@@ -132,21 +145,30 @@ abstract class VBanList<T> implements BanList<T> {
     @Override
     @SuppressWarnings("unchecked")
     public <E extends BanEntry<? super T>> E addBan(String target, String reason, Date expires, String source) {
-        T t = parse(target);
+        T t = parse(given(target, "Ban target cannot be null"));
         return t == null ? null : (E) ban(t, reason, expires, source);
+    }
+
+    /** The entries plugins get: Paper looks each address up, which leaves out the bans that are over. */
+    private List<VBanEntry<T>> entries() {
+        List<VBanEntry<T>> all = read();
+        if (list == SoulServer.ACCESS_LIST_IP_BAN) {
+            all.removeIf(VBanEntry::over);
+        }
+        return all;
     }
 
     @Override
     @SuppressWarnings({"rawtypes", "unchecked"})
     public Set<BanEntry> getBanEntries() {
-        return new LinkedHashSet<>(read());
+        return new LinkedHashSet<>(entries());
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public <E extends BanEntry<? super T>> Set<E> getEntries() {
         Set<E> out = new LinkedHashSet<>();
-        for (VBanEntry<T> e : read()) {
+        for (VBanEntry<T> e : entries()) {
             out.add((E) e);
         }
         return out;
@@ -154,19 +176,20 @@ abstract class VBanList<T> implements BanList<T> {
 
     @Override
     public boolean isBanned(T target) {
-        String[] key = target == null ? null : key(target);
+        String[] key = key(given(target));
         return key != null
                 && VOfflinePlayer.onList(list, key[0] == null ? new UUID(0, 0) : UUID.fromString(key[0]), key[1]);
     }
 
     @Override
     public boolean isBanned(String target) {
-        return isBanned(parse(target));
+        T t = parse(given(target));
+        return t != null && isBanned(t);
     }
 
     @Override
     public void pardon(T target) {
-        String[] key = target == null ? null : key(target);
+        String[] key = key(given(target));
         if (key != null) {
             VOfflinePlayer.setOnList(
                     list, key[0] == null ? new UUID(0, 0) : UUID.fromString(key[0]), key[1], false, "");
@@ -175,7 +198,10 @@ abstract class VBanList<T> implements BanList<T> {
 
     @Override
     public void pardon(String target) {
-        pardon(parse(target));
+        T t = parse(given(target));
+        if (t != null) {
+            pardon(t);
+        }
     }
 
     /** Banned players by profile ({@code banned-players.json}, keyed by UUID). */
@@ -210,9 +236,6 @@ abstract class VBanList<T> implements BanList<T> {
         @Override
         String[] key(PlayerProfile target) {
             UUID id = target.getId();
-            if (id == null && target.getName() != null) {
-                id = Layer.server.getOfflinePlayer(target.getName()).getUniqueId();
-            }
             return id == null ? null : new String[] {id.toString(), target.getName()};
         }
 
@@ -233,15 +256,15 @@ abstract class VBanList<T> implements BanList<T> {
 
         @Override
         VBanEntry<PlayerProfile> ban(PlayerProfile target, String reason, Date expires, String source) {
-            String[] key = key(target);
-            if (key == null) {
-                throw new IllegalArgumentException("The profile has neither a UUID nor a name");
-            }
-            return VBanEntry.player(UUID.fromString(key[0]), key[1], reason, expires, source);
+            UUID id = given(
+                    given(target, "PlayerProfile cannot be null").getId(), "The PlayerProfile UUID cannot be null");
+            return VBanEntry.player(id, target.getName(), reason, expires, source);
         }
 
         private PlayerProfile paper(org.bukkit.profile.PlayerProfile target) {
-            return target instanceof PlayerProfile p ? p : VProfile.create(target.getUniqueId(), target.getName());
+            return target == null || target instanceof PlayerProfile
+                    ? (PlayerProfile) target
+                    : VProfile.create(target.getUniqueId(), target.getName());
         }
 
         @Override
@@ -301,7 +324,7 @@ abstract class VBanList<T> implements BanList<T> {
                             address,
                             SoulServer.ACCESS_LIST_IP_BAN,
                             new UUID(0, 0),
-                            address.getHostAddress(),
+                            com.google.common.net.InetAddresses.toAddrString(address),
                             reason,
                             source,
                             created,
@@ -310,7 +333,7 @@ abstract class VBanList<T> implements BanList<T> {
 
         @Override
         String[] key(InetAddress target) {
-            return new String[] {null, target.getHostAddress()};
+            return new String[] {null, com.google.common.net.InetAddresses.toAddrString(target)};
         }
 
         /** An address literal; null for anything else (no name is looked up). */
@@ -324,7 +347,7 @@ abstract class VBanList<T> implements BanList<T> {
 
         @Override
         VBanEntry<InetAddress> ban(InetAddress target, String reason, Date expires, String source) {
-            return VBanEntry.ip(target, reason, expires, source);
+            return VBanEntry.ip(given(target, "Ban target cannot be null"), reason, expires, source);
         }
     }
 }

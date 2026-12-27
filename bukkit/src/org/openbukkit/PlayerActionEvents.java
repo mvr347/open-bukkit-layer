@@ -237,6 +237,7 @@ final class PlayerActionEvents {
         if (p == null || key == null || !Events.listens(PlayerAdvancementCriterionGrantEvent.class)) {
             return null;
         }
+        p.sharedRecords.changed();
         var advancement = Layer.server.getAdvancement(key);
         if (advancement == null) {
             return null;

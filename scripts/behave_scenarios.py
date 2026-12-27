@@ -120,6 +120,9 @@ LOOT_ACCESS = ("getItem 0", "getItem 3", "getContents", "getStorageContents", "i
                "getMaxStackSize", "iterator")
 # Without the number of lying items, which merge at random.
 QUIET_ITEM_KILL = ["con gamerule send_command_feedback false", "con kill @e[type=item]", "con gamerule send_command_feedback true"]
+# Nobody picks up what a scenario drops: which bot gets it is chance, and it brings an advancement and recipes with it.
+NO_ONE_PICKS = [f"bh call {p} setCanPickupItems false" for p in ("playerA", "playerB")]
+PICKS_AGAIN = [f"bh call {p} setCanPickupItems true" for p in ("playerA", "playerB")]
 LOOT_BROKEN = ("BlockBreakEvent", "BlockDropItemEvent", "ItemSpawnEvent")
 # What a listener put into a broken container drops with its loot.
 LOOT_DROPPED = ["wait 0.1", 'con execute if entity @e[type=item,nbt={Item:{id:"minecraft:dirt",count:3}}] run say dropped',
@@ -995,6 +998,9 @@ SET_ON_ARRIVAL = ("setHealth 15", "setFoodLevel 17", "setSaturation 3", "setExha
 # A world change of playerA: what a listener reads and writes in its events, and what is left after it.
 CHANGE_EVENTS = ("PlayerTeleportEvent", "PlayerChangedWorldEvent", "PlayerQuitEvent", "PlayerDeathEvent", "PlayerRespawnEvent",
                  "PlayerPostRespawnEvent", "InventoryCloseEvent")
+# A listener of the arrival also shows its place among the join and the change of world.
+ARRIVAL_EVENTS = {"EntityAddToWorldEvent": ("PlayerJoinEvent", "EntityAddToWorldEvent")}
+ON_ARRIVAL = ("event getEntity", "playerA getWorld", "playerA isOnline", "playerA isValid", "playerB getWorld")
 GO_NETHER, GO_HOME = "bh call playerA teleport 0.5,200,0.5,world_nether", "bh call playerA teleport 0.5,200,0.5,world"
 TO_NETHER_READY = ("con advancement grant pt00000 only minecraft:story/enter_the_nether", f"{NETHER} forceload add 0 0", "wait 1",
                    f"{NETHER} fill -1 199 -1 4 199 1 glass")
@@ -1023,10 +1029,10 @@ NAMED = ',components:{"minecraft:custom_name":{text:"Kept",color:"red"},"minecra
 FRAME = ("con setblock -4 202 -4 stone", 'con summon item_frame -4 202 -3 {Tags:["bgone"],Facing:3b,Item:{id:"minecraft:diamond",count:1}}', "wait 0.5")
 UNHUNG = ("con setblock -4 202 -4 air", "wait 6")
 
-def physics(name, before, *steps, wait="wait 0.5", also=()):
+def physics(name, before, *steps, wait="wait 0.5", also=(), after=()):
     """Every BlockPhysicsEvent of the steps, in order, with the blocks it names."""
     return {"name": f"physics-{name}", "events": ("BlockPhysicsEvent", *also),
-            "steps": [*before, "bh trace BlockPhysicsEvent", *steps, wait, *QUIET_ITEM_KILL]}
+            "steps": [*before, "bh trace BlockPhysicsEvent", *steps, wait, *QUIET_ITEM_KILL, *after]}
 
 
 def blocks(*at):
@@ -1122,8 +1128,8 @@ PHYSICS = [
           ("tall-flower-dig", ["con setblock 1 199 1 dirt", "con setblock 1 200 1 sunflower[half=lower]", "con setblock 1 201 1 sunflower[half=upper]"],
            "1,201,1", ["a !dig 1 201 1"], ("1,200,1", "1,201,1")))),
     # A listener that changes the block of the event in it.
-    *(physics(f"own-{name}", before, inside("BlockPhysicsEvent", f"@block={at} {call}", f"world getType {at.replace(',', ' ')}", at=at), *steps,
-              *DROPPED, *blocks(*look), also=("BlockPlaceEvent",))
+    *(physics(f"own-{name}", [*NO_ONE_PICKS, *before], inside("BlockPhysicsEvent", f"@block={at} {call}", f"world getType {at.replace(',', ' ')}", at=at), *steps,
+              *DROPPED, *blocks(*look), also=("BlockPlaceEvent",), after=PICKS_AGAIN)
       for name, before, at, call, steps, look in (
           ("break-lamp", ["con setblock 5 200 5 redstone_lamp"], "5,200,5", "breakNaturally", ["con setblock 5 201 5 redstone_block"], ("5,200,5", "5,201,5")),
           ("break-set", [], "5,200,5", "breakNaturally", ["con setblock 5 200 5 stone"], ("5,200,5",)),
@@ -1272,14 +1278,14 @@ SCENARIOS = [
     {"name": "break-creative", "steps": ["bh call world setType 1 200 1 STONE", "a !dig 1 200 1"]},
     {"name": "break-cancel", "steps": ["bh call world setType 1 200 1 STONE", "bh policy BlockBreakEvent cancel",
                                        "a !dig 1 200 1"]},
-    {"name": "break-survival", "steps": [survival(), "bh call world setType 1 200 1 DIRT", "a !dig 1 200 1",
-                                         "wait 1.5", "a !finish 1 200 1", "wait 2"]},
+    {"name": "break-survival", "steps": [*NO_ONE_PICKS, survival(), "bh call world setType 1 200 1 DIRT", "a !dig 1 200 1",
+                                         "wait 1.5", "a !finish 1 200 1", "wait 2", *QUIET_ITEM_KILL, *PICKS_AGAIN]},
     {"name": "break-survival-nodrops", "steps": [survival(), "bh call world setType 1 200 1 DIRT",
                                                  "bh policy BlockBreakEvent set:setDropItems:1", "a !dig 1 200 1",
                                                  "wait 1.5", "a !finish 1 200 1", "wait 2"]},
-    {"name": "break-survival-exp", "steps": [survival(), "bh call world setType 1 200 1 STONE",
+    {"name": "break-survival-exp", "steps": [*NO_ONE_PICKS, survival(), "bh call world setType 1 200 1 STONE",
                                              "bh policy BlockBreakEvent set:setExpToDrop:3", give("DIAMOND_PICKAXE"),
-                                             "a !dig 1 200 1", "wait 1", "a !finish 1 200 1", "wait 2"]},
+                                             "a !dig 1 200 1", "wait 1", "a !finish 1 200 1", "wait 2", *QUIET_ITEM_KILL, *PICKS_AGAIN]},
     {"name": "damage-block", "steps": [survival(), "bh call world setType 1 200 1 STONE", "a !dig 1 200 1",
                                        "a !dig 1 200 1"]},
     # The acting player's data is out of its world in these events: calls that need it answer all the same.
@@ -1942,6 +1948,14 @@ SCENARIOS = [
     {"name": "chunk-removes", "events": (), "steps": [
         "bh chunkevents open", "bh chunkevents removes", "wait 8", "bh chunkevents removes-kept", "bh chunkevents said removed", "wait 12",
         "bh chunkevents removes-back", "bh chunkevents said back", "bh chunkevents end"]},
+    # What a plugin changes in entities of a chunk that is not loaded any more is saved with it, once.
+    {"name": "chunk-changes", "events": (), "steps": [
+        "bh chunkevents open", "bh chunkevents changes", "wait 1", "bh chunkevents said changed", "wait 12",
+        "bh chunkevents changes-back", "bh chunkevents said back", "bh chunkevents end"]},
+    # Paper refuses to teleport such entities; they ride and get off; changes after the world unloaded do no harm.
+    {"name": "chunk-moves", "events": (), "steps": [
+        "bh chunkevents open", "bh chunkevents moves", "wait 1", "bh chunkevents said moved-away", "wait 12",
+        "bh chunkevents moves-back", "bh chunkevents said moved-back", "bh chunkevents end"]},
     # What an entity a plugin made and did not add yet answers, takes, and is once it is added.
     *[{"name": f"draft-{kind.lower()}", "events": (), "steps": [f"bh draft {what} {kind}" for what in ("reads", "writes", "adds")]}
       for kind in DRAFTS],
@@ -2408,6 +2422,12 @@ SCENARIOS = [
         f"bh copies {way}" for way in ("player", "custom", "values", "open", "chest")]},
     {"name": "inventory-close-api", "steps": ["bh call playerA openInventory @inventory", "wait 1",
                                               "bh call playerA closeInventory"]},
+    {"name": "item-use-and-repair", "events": [], "steps": ["bh itemfacts"]},
+    # A raised shield blocks once its block delay is over (the item's use duration counts the ticks).
+    {"name": "use-shield-blocking", "events": [], "steps": [
+        give("SHIELD"), "wait 0.3", "bh call playerA isBlocking", "a !useitem", "wait 1.5",
+        "bh call playerA isBlocking", "bh call playerA hasActiveItem", "a !release", "wait 0.5",
+        "bh call playerA isBlocking"]},
     {"name": "use-snowball", "steps": [give("SNOWBALLx4"), "a !useitem", "wait 2"]},
     {"name": "use-snowball-cancel", "steps": [give("SNOWBALLx4"), "bh policy ProjectileLaunchEvent cancel",
                                               "a !useitem", "wait 1"]},
@@ -2965,9 +2985,9 @@ SCENARIOS = [
         "wait 4", "bh seq " + ";".join(GOT_ON_ARRIVAL)]} for mode in ("creative", "survival")),
     # A player that changes worlds has its real health, levels and items in every event of the change, and what a
     # listener writes there reaches its one inventory. Also one that is kicked in the middle of it.
-    *({"name": f"change-world-{name}", "events": CHANGE_EVENTS, "steps": [
+    *({"name": f"change-world-{name}", "events": CHANGE_EVENTS + ARRIVAL_EVENTS.get(event, ()), "steps": [
         survival(), "bh call playerA setFoodLevel 10", "bh call playerA setLevel 3", *FILLED, *TO_NETHER_READY,
-        inside(event, *IN_CHANGE), *step, "wait 2", *AFTER_CHANGE,
+        inside(event, *(ON_ARRIVAL if event in ARRIVAL_EVENTS else ()), *IN_CHANGE), *step, "wait 2", *AFTER_CHANGE,
         *(() if back is None else (inside(event, *IN_CHANGE), *back, "wait 2", *AFTER_CHANGE)), *HOME_FROM_NETHER]}
       for name, event, step, back in (
           ("teleport", "PlayerTeleportEvent", (GO_NETHER,), (GO_HOME,)),
@@ -2975,6 +2995,9 @@ SCENARIOS = [
           ("async", "PlayerChangedWorldEvent", ("bh call playerA teleportAsync 0.5,200,0.5,world_nether",), None),
           ("menu", "InventoryCloseEvent", ("bh call playerA openInventory @inventory", "wait 0.3", GO_NETHER), None),
           ("leaves", "EntityRemoveFromWorldEvent", (GO_NETHER,), None),
+          ("arrives", "EntityAddToWorldEvent", (GO_NETHER,), None),
+          # The chunks stay loaded: the first arrival is the player's, not that of the entities there.
+          ("joins", "EntityAddToWorldEvent", ("con forceload add -16 -16 15 15", "rejoin", "con forceload remove all"), None),
           ("respawn", "PlayerPostRespawnEvent", (GO_NETHER, "wait 1", f"{NETHER} gamerule keep_inventory true", "bh call playerA setHealth 0"), None))),
     {"name": "change-world-kick", "events": CHANGE_EVENTS, "steps": [
         survival(), "bh call playerA setFoodLevel 10", *FILLED, *TO_NETHER_READY,
@@ -3158,7 +3181,7 @@ SCENARIOS = [
         "con tp pt00000 0.5 200 0.5", *QUIET_BOLT_KILL, *APART_AFTER, "wait 1", "bh call playerA setCanPickupItems true"]},
     # Explosions: the damage comes first, then the event, only where blocks are touched.
     blast("tnt", "con " + IN_BLAST.format("tnt", ",fuse:1")),
-    blast("tnt-inside", inside("EntityExplodeEvent", "@tag:bbolt getHealth", "event getYield"), "con " + IN_BLAST.format("tnt", ",fuse:1")),
+    blast("tnt-inside", inside("EntityExplodeEvent", "@tag=bbolt getHealth", "event getYield"), "con " + IN_BLAST.format("tnt", ",fuse:1")),
     blast("tnt-cancel", "con " + IN_BLAST.format("tnt", ",fuse:1"), before=("bh policy EntityExplodeEvent cancel",)),
     blast("tnt-yield", "con " + IN_BLAST.format("tnt", ",fuse:1"), before=("bh policy EntityExplodeEvent set:setYield:1",)),
     blast("creeper", "con " + IN_BLAST.format("creeper", ",ignited:1b,Fuse:1s"), wait=2),
@@ -3178,7 +3201,7 @@ SCENARIOS = [
     blast("api-source-harmless", "bh call world createExplosion 16.5,230,-9.5 3 false false @playerB"),
     # What an explosion pushes (Bukkit's and Paper's event of it), and who is behind it.
     blast("push-tnt", "con " + IN_BLAST.format("tnt", ",fuse:1"), events=PUSHED),
-    blast("push-tnt-owner", "con " + IN_BLAST.format("tnt", ",fuse:3"), "bh call @tag:bboom setSource @playerA", events=PUSHED),
+    blast("push-tnt-owner", "con " + IN_BLAST.format("tnt", ",fuse:60"), "bh call @tag:bboom setSource @playerA", wait=4, events=PUSHED),
     blast("push-creeper", "con " + IN_BLAST.format("creeper", ",ignited:1b,Fuse:1s"), wait=2, events=PUSHED),
     blast("push-api", "bh call world createExplosion 16.5,230,-9.5 3 false true", events=PUSHED),
     blast("push-api-source", "bh call world createExplosion 16.5,230,-9.5 3 false true @playerB", events=PUSHED),
@@ -3205,7 +3228,7 @@ SCENARIOS = [
        "steps": [*APART, "con setblock 16 230 -10 tnt", *steps, "wait 1", *blocks("16,230,-10"), "con kill @e[type=tnt]", *QUIET_BOLT_KILL,
                  *APART_AFTER]} for how, steps in (
         ("chain", ("con summon tnt 17.5 230 -9.5 {fuse:1}",)),
-        ("chain-owner", ('con summon tnt 17.5 230 -9.5 {fuse:3,Tags:["bboom"]}', "bh call @tag:bboom setSource @playerA")),
+        ("chain-owner", ('con summon tnt 17.5 230 -9.5 {fuse:60,Tags:["bboom"]}', "bh call @tag:bboom setSource @playerA", "wait 3")),
         ("chain-api", ("bh call world createExplosion 17.5,230,-9.5 2 false true",)),
         ("arrow", ('con summon arrow 16.5 232 -9.5 {Fire:200s,Motion:[0.0d,-1.0d,0.0d]}',)),
         ("arrow-cancel", ("bh policy TNTPrimeEvent cancel", 'con summon arrow 16.5 232 -9.5 {Fire:200s,Motion:[0.0d,-1.0d,0.0d]}')),
@@ -3618,10 +3641,14 @@ SCENARIOS = [
             "@state:5,200,5 getSeed", "@last hasBeenFilled", "playerA openInventory @tile:5,200,5", "@last getSeed", "@last hasBeenFilled",
             "@live:5,200,5 getSeed", "@last hasBeenFilled", "@last getLootTable", "@last hasPendingRefill", "@last getNextRefill",
             "@last setNextRefill 5", "@last getSeed", "@last setNextRefill -1", "@state:5,200,5 getSeed", "@last hasBeenFilled", "@last setSeed 12",
-            "@last update", "@live:5,200,5 getSeed", "@last hasBeenFilled", "@last setLootTable #0", "@state:5,200,5 setLootTable null",
+            "@last update", "@live:5,200,5 getSeed", "@last hasBeenFilled", "@last setLootTable minecraft:chests/simple_dungeon", "@state:5,200,5 setLootTable null",
             "@last setSeed 13", "@last getSeed", "@last update", "@live:5,200,5 getLootTable", "@last getSeed")),
         "con data get block 5 200 5 LootTableSeed", "a !close"]}
       for kind in ("chest", "barrel", "hopper", "dispenser", "crafter", "shulker_box")),
+    {"name": "loot-decorated_pot-set", "steps": ["con setblock 5 200 5 decorated_pot", *(f"bh call {c}" for c in (
+        "@live:5,200,5 getLootTable", "@last getSeed", "@last setLootTable minecraft:chests/simple_dungeon", "@last setSeed 7", "@last getSeed",
+        "@state:5,200,5 getLootTable", "@last getSeed", "@last setLootTable null", "@last getLootTable", "@last update",
+        "@live:5,200,5 getLootTable", "@last setLootTable minecraft:chests/simple_dungeon 7", "@tile:5,200,5 getContents", "@live:5,200,5 getLootTable"))]},
     *({"name": f"loot-{kind}-filled", "steps": [
         f'con summon {kind} 5 200 5 {{Tags:["bent"],NoGravity:1b,LootTable:"minecraft:chests/simple_dungeon",LootTableSeed:7L}}',
         *(f"bh call @tag:bent {c}" for c in (
@@ -3789,6 +3816,8 @@ SCENARIOS += [
     settings("whitelist-player-command", ENFORCED, "a /whitelist on", "a /whitelist off"),
     settings("ban", "bh call playerB ban x null x", "con pardon pt00001", "bh call playerB ban x null x false", "con pardon pt00001", "bh call server banIP 127.0.0.1", "bh call server unbanIP 127.0.0.1",
              "con ban pt00001", "con pardon pt00001"),
+    {"name": "timed-bans", "events": (), "steps": [
+        "bh bans made", "wait 0.5", "bh bans changed", "wait 0.5", "bh bans ends", "wait 3", "bh bans over", "wait 0.5"]},
     settings("default-mode", *(f"bh call server setDefaultGameMode {mode}" for mode in ("ADVENTURE", "SURVIVAL", "null"))),
     settings("idle-timeout", *(f"bh call server setIdleTimeout {n}" for n in (30, -5, 0))),
     settings("max-players", *(f"bh call server setMaxPlayers {n}" for n in (7, 1, -1, 20))),

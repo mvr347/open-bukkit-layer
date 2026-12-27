@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.players 1.33: its constants, records and functions. */
+/** Interface soulshale.players 1.36: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulPlayers extends SoulPlayersPart1 {
     private SoulPlayers() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 33;
+    public static final int VERSION_MINOR = 36;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.players";
     public static final int MAJOR = 1;
-    public static final int MINOR = 33;
+    public static final int MINOR = 36;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1158,6 +1158,87 @@ public final class SoulPlayers extends SoulPlayersPart1 {
             throw Native.rethrow(t);
         } finally {
             if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_respawn_point {
+        static final MethodHandle H = Native.link(T.TABLE, "players.respawn_point", 584, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.respawn_point [read(player)] -> Each<RespawnPoint> (normal). */
+    public static int respawn_point(MemorySegment ctx, MemorySegment player, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("players.respawn_point");
+        Native.bump();
+        try {
+            return (int) H_respawn_point.H.invokeExact(ctx, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_respawn_point {
+        static final MethodHandle H = Native.link(T.TABLE, "players.set_respawn_point", 592, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.set_respawn_point [write(player)] (normal). */
+    public static int set_respawn_point(MemorySegment ctx, MemorySegment player, MemorySegment point) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_respawn_point");
+        Native.bump();
+        try {
+            return (int) H_set_respawn_point.H.invokeExact(ctx, player, point);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_clear_respawn_point {
+        static final MethodHandle H = Native.link(T.TABLE, "players.clear_respawn_point", 600, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT), false);
+    }
+    /** players.clear_respawn_point [write(player)] (normal). */
+    public static int clear_respawn_point(MemorySegment ctx, MemorySegment player) {
+        if (Native.CHECKS) WaitGuard.enter("players.clear_respawn_point");
+        Native.bump();
+        try {
+            return (int) H_clear_respawn_point.H.invokeExact(ctx, player);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_locale {
+        static final MethodHandle H = Native.link(T.TABLE, "players.locale", 608, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.locale [global] -> Str (normal). */
+    public static int locale(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_locale.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_save_soon {
+        static final MethodHandle H = Native.link(T.TABLE, "players.save_soon", 616, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** players.save_soon [global] -> u64 (normal). */
+    public static int save_soon(int plugin, MemorySegment player, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_save_soon.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
             Native.bump();
         }
     }

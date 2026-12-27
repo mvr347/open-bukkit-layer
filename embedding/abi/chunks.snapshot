@@ -1,4 +1,4 @@
-abi 1.13
+abi 1.17
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -10,8 +10,13 @@ const chunk_limits::MAX_CAPTURE_BATCH: u32 = 4096
 const chunk_limits::MAX_HOLDS: u32 = 512
 const chunk_limits::MAX_UPDATE_BLOCKS: u32 = 65536
 const chunk_limits::MAX_ON_DISK_BATCH: u32 = 1024
+const chunk_limits::MAX_SHARED_CAPTURES: u32 = 1024
 const block_update_flag::SHAPES: u32 = 1
 const block_update_flag::NEIGHBORS: u32 = 2
+const chunk_hold::FORCED: u32 = 1
+const chunk_hold::PLUGIN: u32 = 2
+const chunk_hold::KEPT: u32 = 3
+const chunk_hold::TRAVEL: u32 = 4
 const chunk_request_flag::GENERATE: u32 = 1
 const chunk_request_flag::HOLD: u32 = 2
 struct ChunkSection size=64 align=8
@@ -40,11 +45,16 @@ struct StructureRef size=32 align=4
   structure: Key @4
   min: BlockPos @8
   max: BlockPos @20
+struct ChunkHold size=32 align=8
+  size: u32 @0
+  kind: u32 @4
+  plugin: Str @8
+  chunks: u64 @24
 struct SectionMask size=24 align=8
   size: u32 @0
   y: i32 @4
   blocks: Items<u64> @8
-struct Chunks size=240 align=8
+struct Chunks size=296 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -74,3 +84,10 @@ struct Chunks size=240 align=8
   set_persistent(ctx:Ctx,world:WorldHandle,x:i32,z:i32,persistent:Bool)->Bool [write(world)] @216
   entities_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [read(world)] @224
   keep_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,ticks:u32) [write(world)] @232
+  write_as(ctx:Ctx,world:WorldHandle,data:InOut<ChunkData>,source:In<EditSource>) [write(world)] @240
+  write_as_queued(plugin:PluginId,world:WorldHandle,data:InOut<ChunkData>,source:In<EditSource>) [host] @248
+  capture_share(plugin:PluginId,capture:u64)->u64 [host] @256
+  save_mark(ctx:Ctx,world:WorldHandle)->u64 [read(world)] @264
+  on_disk_since(ctx:Ctx,world:WorldHandle,mark:u64,chunks:Items<i64>,out:ItemsMut<Bool>) [read(world)] @272
+  save_from_first_change(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [write(world)] @280
+  holds(ctx:Ctx,world:WorldHandle)->Each<ChunkHold> [read(world)] @288

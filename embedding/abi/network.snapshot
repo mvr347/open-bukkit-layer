@@ -1,4 +1,4 @@
-abi 1.7
+abi 1.8
 type PacketFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutPacketEvent)->Status
 type PacketSetFn = unsafeextern"C"fn(state:*mutc_void,body:Bytes)->Status
 type PacketInsertFn = unsafeextern"C"fn(state:*mutc_void,place:u32,body:Bytes)->Status
@@ -32,6 +32,7 @@ const http_event::REQUEST: u32 = 0
 const http_event::DATA: u32 = 1
 const http_event::WRITABLE: u32 = 2
 const http_event::CLOSED: u32 = 3
+const http_event_flag::TLS: u32 = 1
 const http_limits::MAX_HEAD: u32 = 8192
 const http_limits::MAX_BUFFERED: u32 = 4194304
 const http_limits::IDLE_SECONDS: u32 = 30
@@ -81,12 +82,13 @@ struct HttpSpec size=32 align=8
   run: HttpFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
-struct HttpEvent size=48 align=8
+struct HttpEvent size=56 align=8
   size: u32 @0
   kind: u32 @4
   connection: u64 @8
   address: Str @16
   data: Bytes @32
+  flags: u32 @48
 struct Network size=208 align=8
   subscribe(plugin:PluginId,spec:In<PacketSpec>)->u64 [host] @8
   unsubscribe(plugin:PluginId,listener:u64) [host] @16

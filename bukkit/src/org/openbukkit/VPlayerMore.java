@@ -612,7 +612,7 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
             String reason, java.util.Date expires, String source, boolean kickPlayer) {
         java.net.InetSocketAddress address = getAddress();
         if (address == null) {
-            throw new IllegalStateException("The player has no address");
+            throw new IllegalArgumentException("The Address of this Player is null");
         }
         org.bukkit.BanEntry<java.net.InetAddress> entry = VBanEntry.ip(address.getAddress(), reason, expires, source);
         if (kickPlayer) {

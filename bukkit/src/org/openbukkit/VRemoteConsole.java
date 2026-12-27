@@ -72,10 +72,13 @@ public abstract class VRemoteConsole extends VServerSender implements RemoteCons
     }
 
     /**
-     * Lets the client's answer wait for a command of {@code sender} that runs later; the returned
-     * action ends that.
+     * Lets the client's answer (a program's too) wait for a command of {@code sender} that runs
+     * later; the returned action ends that.
      */
     static Runnable hold(CommandSender sender) {
+        if (sender instanceof VProgram program) {
+            return program.hold();
+        }
         if (!(sender instanceof VRemoteConsole r) || r.answer == 0) {
             return () -> {};
         }

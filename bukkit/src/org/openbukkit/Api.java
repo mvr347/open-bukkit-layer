@@ -282,6 +282,16 @@ public final class Api {
      * servers before 1.13 also kick who is banned or not whitelisted any more, as the commands do. The call's status.
      */
     public static int accessSet(int list, UUID player, String name, boolean add, String reason) {
+        return accessSet(list, player, name, add, reason, "", 0, 0);
+    }
+
+    /**
+     * {@link #accessSet} for a ban with its source (empty: the server), its end (0: none) and the time it was made
+     * (0: now), both in milliseconds since the epoch. Servers before 1.17 know bans for good by the server only, those
+     * before 1.18 make every ban now.
+     */
+    static int accessSet(
+            int list, UUID player, String name, boolean add, String reason, String source, long expires, long created) {
         var s = Native.scratchKept();
         MemorySegment entry = s.alloc(SoulServer.AccessEntry.SIZE);
         entry.fill((byte) 0);
@@ -290,6 +300,9 @@ public final class Api {
         entry.asSlice(SoulServer.AccessEntry.player, SoulCore.Uuid.SIZE).copyFrom(s.uuid(player));
         entry.asSlice(SoulServer.AccessEntry.name, SoulCore.Str.SIZE).copyFrom(s.str(name == null ? "" : name));
         entry.asSlice(SoulServer.AccessEntry.reason, SoulCore.Str.SIZE).copyFrom(s.str(reason == null ? "" : reason));
+        entry.set(JAVA_LONG, SoulServer.AccessEntry.expires, expires);
+        entry.asSlice(SoulServer.AccessEntry.source, SoulCore.Str.SIZE).copyFrom(s.str(source));
+        entry.set(JAVA_LONG, SoulServer.AccessEntry.created, created);
         return SoulServer.hostMinor() < 13
                 ? SoulServer.access_set(Native.plugin, entry, add ? 1 : 0)
                 : SoulServer.access_write(Native.plugin, entry, add ? 1 : 0);
