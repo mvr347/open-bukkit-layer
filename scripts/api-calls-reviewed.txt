@@ -9,7 +9,6 @@ constant	org/bukkit/enchantments/Enchantment.getStartLevel()I	Paper reads Enchan
 constant	org/bukkit/entity/Player.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
 constant	org/bukkit/entity/Entity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
 constant	org/bukkit/entity/LivingEntity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
-constant	org/bukkit/Server.getUpdateFolder()Ljava/lang/String;	No bukkit.yml: Paper's default update folder.
 constant	org/bukkit/block/Campfire.getSize()I	Paper counts the campfire's item list, always 4 slots.
 constant	org/bukkit/generator/LimitedRegion.getBuffer()I	Paper's buffer is the constant 16 too.
 conditional	org/bukkit/entity/Player$Spigot.respawn()V	Throws only on a server older than players 1.17 (older host).

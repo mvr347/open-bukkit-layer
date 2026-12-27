@@ -85,6 +85,11 @@ final class SelfTestSmallThings {
         jukeboxDiscs();
         generatorSpawn();
         sharedRecords();
+        try {
+            SelfTestPluginUpdates.run();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
         check(
                 BlockEvents.signLine(Component.text("a"), true).toString().equals("{\"text\":\"a\"}"),
                 "an unformatted sign line takes the old style off");

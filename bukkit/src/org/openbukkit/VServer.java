@@ -843,12 +843,12 @@ public abstract class VServer extends VServerWorlds {
 
     @Override
     public File getUpdateFolderFile() {
-        return new File(pluginsFolder, "update");
+        return new File(pluginsFolder, PluginUpdates.folder());
     }
 
     @Override
     public String getUpdateFolder() {
-        return "update";
+        return PluginUpdates.folder();
     }
 
     /** Set when the server shuts the layer down. */

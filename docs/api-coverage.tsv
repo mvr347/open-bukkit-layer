@@ -4178,7 +4178,7 @@ org.bukkit.Server	getTicksPerWaterAmbientSpawns()I	implemented	server	behave	lay
 org.bukkit.Server	getTicksPerWaterSpawns()I	implemented	server	behave	layer overrides the default method
 org.bukkit.Server	getTicksPerWaterUndergroundCreatureSpawns()I	implemented	server	behave	layer overrides the default method
 org.bukkit.Server	getUnsafe()Lorg/bukkit/UnsafeValues;	implemented	server	behave	
-org.bukkit.Server	getUpdateFolder()Ljava/lang/String;	implemented	server	behave	constant body
+org.bukkit.Server	getUpdateFolder()Ljava/lang/String;	implemented	server	behave	
 org.bukkit.Server	getUpdateFolderFile()Ljava/io/File;	implemented	server	behave	
 org.bukkit.Server	getVersion()Ljava/lang/String;	implemented	server	behave,example:hello	
 org.bukkit.Server	getViewDistance()I	implemented	server	behave	

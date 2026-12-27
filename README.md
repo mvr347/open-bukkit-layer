@@ -21,7 +21,8 @@ flowchart LR
 You need a server that hosts the layer. [Soulshale](https://github.com/hthoene/soulshale) does, and it installs
 the layer and Java by itself.
 
-1. Put your plugin jars into the `plugins/` folder of the server.
+1. Put your plugin jars into the `plugins/` folder of the server. New versions can go into `plugins/update/`:
+   the next start replaces the old jar of the same plugin with them.
 2. Restart the server.
 
 **It works when** the console says `Loaded … Bukkit plugin(s)` and `/plugins` lists your plugins.
