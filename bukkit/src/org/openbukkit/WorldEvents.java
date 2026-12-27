@@ -553,6 +553,31 @@ final class WorldEvents {
     }
 
     /**
+     * The cause of damage that neither an entity nor a block did, as on Paper: types that only
+     * those do otherwise, such as {@code thrown}, have none of their own then.
+     */
+    static EntityDamageEvent.DamageCause causeOfNobody(String typeKey) {
+        return switch (typeKey) {
+            case "minecraft:out_of_world",
+                    "minecraft:lava",
+                    "minecraft:starve",
+                    "minecraft:wither",
+                    "minecraft:in_wall",
+                    "minecraft:drown",
+                    "minecraft:on_fire",
+                    "minecraft:magic",
+                    "minecraft:fall",
+                    "minecraft:fly_into_wall",
+                    "minecraft:cramming",
+                    "minecraft:dry_out",
+                    "minecraft:freeze",
+                    "minecraft:generic_kill",
+                    "minecraft:outside_border" -> cause(typeKey);
+            default -> EntityDamageEvent.DamageCause.CUSTOM;
+        };
+    }
+
+    /**
      * What a damage type key of an event means to the API, parsed once per key: its type (null
      * for one the registry lacks) and that type's {@link DamageModifiers#tags}.
      */
@@ -690,6 +715,10 @@ final class WorldEvents {
             } else {
                 event = ProtectionEvents.byBlock(e, w, victim, typeKey, cause, built, amount, m);
                 if (event == null) {
+                    // An attacker that is gone by now still counts.
+                    if (attackerId.equals(NIL) && directId.equals(NIL)) {
+                        cause = causeOfNobody(typeKey);
+                    }
                     event = m != null
                             ? new EntityDamageEvent(victim, cause, built, m.values(), m.functions())
                             : new EntityDamageEvent(victim, cause, built, amount);

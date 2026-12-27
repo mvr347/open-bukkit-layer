@@ -437,6 +437,7 @@ public final class SelfTest {
         SelfTestEvents.eventKinds();
         SelfTestEvents.restingEvents();
         SelfTestEvents.damageModifiersFromTheEvent();
+        SelfTestEvents.damageOfNobody();
         SelfTestEvents.shotForce();
         SelfTestEvents.scratchGrowth();
         SelfTestEvents.abi2Areas();
