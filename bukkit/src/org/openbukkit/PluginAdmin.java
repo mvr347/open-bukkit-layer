@@ -4,6 +4,12 @@ package org.openbukkit;
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static org.openbukkit.Notice.command;
+import static org.openbukkit.Notice.error;
+import static org.openbukkit.Notice.faulty;
+import static org.openbukkit.Notice.tell;
+import static org.openbukkit.Notice.text;
+import static org.openbukkit.Notice.value;
 
 import java.io.File;
 import java.io.IOException;
@@ -23,8 +29,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -117,11 +121,11 @@ final class PluginAdmin {
                 case DISABLE -> disable(name, who);
                 case RELOAD -> reload(name, who);
                 case LOAD -> load(name, who);
-                default -> tell(who, NamedTextColor.RED, "Unknown plugin operation " + op);
+                default -> tell(who, error("There is no plugin operation " + op + "."));
             }
         } catch (Throwable t) {
             Native.log(SoulCore.LOG_LEVEL_ERROR, "Plugin manager: " + Native.trace(t));
-            tell(who, NamedTextColor.RED, "That failed: " + t + " (see the server log)");
+            tell(who, error("That failed: " + t), text(" Details are in the server log."));
         } finally {
             Layer.server.pluginManager.reportHosted();
             if (!Commands.register()) {
@@ -130,14 +134,8 @@ final class PluginAdmin {
         }
     }
 
-    /** Answers the sender; a player's answer goes to the log as well. */
-    private static void tell(CommandSender who, NamedTextColor color, String text) {
-        who.sendMessage(Component.text(text, color));
-        if (who instanceof org.bukkit.entity.Player) {
-            Native.log(
-                    color == NamedTextColor.RED ? SoulCore.LOG_LEVEL_WARN : SoulCore.LOG_LEVEL_INFO,
-                    "[" + who.getName() + "] " + text);
-        }
+    private static void unknown(String name, CommandSender who) {
+        tell(who, error("There is no plugin named "), faulty(name), error("."));
     }
 
     private static Layer layer() {
@@ -177,16 +175,17 @@ final class PluginAdmin {
     private static void disable(String name, CommandSender who) {
         JavaPlugin plugin = find(name);
         if (plugin == null) {
-            tell(
-                    who,
-                    NamedTextColor.RED,
-                    parkedCandidate(name) != null ? name + " is disabled already" : "No plugin named " + name);
+            if (parkedCandidate(name) != null) {
+                tell(who, faulty(name), error(" is disabled already."));
+            } else {
+                unknown(name, who);
+            }
             return;
         }
         List<JavaPlugin> chain = new ArrayList<>(dependents(plugin));
         chain.addFirst(plugin);
         if (chain.stream().noneMatch(Plugin::isEnabled)) {
-            tell(who, NamedTextColor.RED, plugin.getName() + " is disabled already");
+            tell(who, faulty(plugin.getName()), error(" is disabled already."));
             return;
         }
         for (JavaPlugin p : chain.reversed()) {
@@ -196,10 +195,16 @@ final class PluginAdmin {
         List<JavaPlugin> others = chain.subList(1, chain.size());
         tell(
                 who,
-                NamedTextColor.GREEN,
-                "Disabled " + plugin.getName()
-                        + (others.isEmpty() ? "" : " and the plugins that need it: " + names(others))
-                        + ". They stay disabled after a restart until /soulshale plugins enable <plugin>.");
+                text("Disabled "),
+                value(plugin.getName()),
+                text(others.isEmpty() ? "" : " and the plugins that need it: "),
+                value(names(others)),
+                text(
+                        others.isEmpty()
+                                ? ". It stays disabled after a restart until "
+                                : ". They stay disabled after a restart until "),
+                command("/soulshale plugins enable " + plugin.getName()),
+                text("."));
     }
 
     private static void enable(String name, CommandSender who) {
@@ -210,7 +215,7 @@ final class PluginAdmin {
                 c = onDisk(name);
             }
             if (c == null) {
-                tell(who, NamedTextColor.RED, "No plugin named " + name);
+                unknown(name, who);
                 return;
             }
             park(List.of(), List.of(c.description().getName()));
@@ -220,7 +225,7 @@ final class PluginAdmin {
             return;
         }
         if (plugin.isEnabled()) {
-            tell(who, NamedTextColor.RED, plugin.getName() + " is enabled already");
+            tell(who, faulty(plugin.getName()), error(" is enabled already."));
             return;
         }
         List<String> missing = plugin.getDescription().getDepend().stream()
@@ -229,29 +234,39 @@ final class PluginAdmin {
         if (!missing.isEmpty()) {
             tell(
                     who,
-                    NamedTextColor.RED,
-                    plugin.getName() + " needs " + String.join(", ", missing) + ": enable that first");
+                    error(plugin.getName() + " needs "),
+                    faulty(String.join(", ", missing)),
+                    error("."),
+                    text(" Enable that first: "),
+                    command("/soulshale plugins enable " + missing.getFirst()));
             return;
         }
         manager().enablePlugin(plugin);
         park(List.of(), List.of(plugin.getName()));
         if (!plugin.isEnabled()) {
-            tell(who, NamedTextColor.RED, plugin.getName() + " failed to enable (see the server log)");
+            tell(who, faulty(plugin.getName()), error(" failed to enable."), text(" Details are in the server log."));
             return;
         }
         List<JavaPlugin> off =
                 dependents(plugin).stream().filter(p -> !p.isEnabled()).toList();
         tell(
                 who,
-                NamedTextColor.GREEN,
-                "Enabled " + plugin.getName() + " " + plugin.getDescription().getVersion()
-                        + (off.isEmpty() ? "" : "; still disabled: " + names(off)));
+                text("Enabled "),
+                value(plugin.getName() + " " + plugin.getDescription().getVersion()),
+                text(off.isEmpty() ? "." : ". Still disabled: "),
+                value(names(off)));
     }
 
     private static void reload(String name, CommandSender who) {
         JavaPlugin plugin = find(name);
         if (plugin == null) {
-            tell(who, NamedTextColor.RED, "No loaded plugin named " + name + " (/soulshale plugins enable or load it)");
+            tell(
+                    who,
+                    error("No plugin named "),
+                    faulty(name),
+                    error(" is loaded."),
+                    text(" Enable it first: "),
+                    command("/soulshale plugins enable " + name));
             return;
         }
         warnOnce(who);
@@ -276,6 +291,10 @@ final class PluginAdmin {
 
     /** Disables the plugins (in reverse order), forgets them and loads and enables their jars again in order. */
     private static void reloadChain(List<JavaPlugin> chain, CommandSender who) {
+        ServerPing.reloading(List.copyOf(chain), () -> reloadNow(chain, who));
+    }
+
+    private static void reloadNow(List<JavaPlugin> chain, CommandSender who) {
         for (JavaPlugin p : chain.reversed()) {
             manager().disablePlugin(p);
         }
@@ -303,7 +322,7 @@ final class PluginAdmin {
                 c = describe(e.getValue());
             }
             if (c == null) {
-                tell(who, NamedTextColor.RED, "The jar of " + e.getKey() + " is gone; it stays unloaded");
+                tell(who, error("The jar of "), faulty(e.getKey()), error(" is gone, it stays unloaded."));
             } else {
                 fresh.add(c);
             }
@@ -313,26 +332,32 @@ final class PluginAdmin {
 
     private static void load(String file, CommandSender who) {
         if (!file.endsWith(".jar") || file.contains("/") || file.contains("\\")) {
-            tell(who, NamedTextColor.RED, "Give the file name of a .jar in the plugins folder");
+            tell(
+                    who,
+                    faulty(file),
+                    error(" is no file name of a plugin."),
+                    text(" Give the name of a .jar in the plugins folder."));
             return;
         }
         File jar = pluginsDir().resolve(file).toFile();
         if (!jar.isFile()) {
-            tell(who, NamedTextColor.RED, "There is no file plugins/" + file);
+            tell(who, error("There is no file "), faulty("plugins/" + file), error("."));
             return;
         }
         Layer.Candidate c = describe(jar);
         if (c == null) {
-            tell(who, NamedTextColor.RED, file + " is no plugin (no plugin.yml or paper-plugin.yml)");
+            tell(who, faulty(file), error(" is no plugin."), text(" It has no plugin.yml or paper-plugin.yml."));
             return;
         }
         String name = c.description().getName();
         if (manager().getPlugin(name) != null) {
             tell(
                     who,
-                    NamedTextColor.RED,
-                    "A plugin named " + name + " is loaded already: /soulshale plugins reload " + name
-                            + " loads it anew");
+                    error("A plugin named "),
+                    faulty(name),
+                    error(" is loaded already."),
+                    text(" Load it anew: "),
+                    command("/soulshale plugins reload " + name));
             return;
         }
         park(List.of(), List.of(name));
@@ -354,15 +379,17 @@ final class PluginAdmin {
         }
         tell(
                 who,
-                NamedTextColor.YELLOW,
-                "Loading " + c.description().getName() + " " + c.description().getVersion()
-                        + ": the Java plugin layer started without plugins and loads anew with it");
+                text("Loading "),
+                value(c.description().getName() + " " + c.description().getVersion()),
+                text(". The Java plugin layer started without plugins and loads anew with it."));
         if (!Layer.server.dispatchCommand(who, "soulshale:soulshale plugins reload")) {
             tell(
                     who,
-                    NamedTextColor.RED,
-                    "Could not reload the Java plugins: /soulshale plugins reload loads "
-                            + c.description().getName() + " with them");
+                    error("The Java plugins could not be reloaded."),
+                    text(" Load "),
+                    value(c.description().getName()),
+                    text(" with them: "),
+                    command("/soulshale plugins reload"));
         }
         return true;
     }
@@ -380,15 +407,16 @@ final class PluginAdmin {
                     .filter(d -> !manager().isPluginEnabled(d) && !batch.contains(d))
                     .toList();
             if (!missing.isEmpty()) {
-                tell(who, NamedTextColor.RED, name + " needs " + String.join(", ", missing) + "; it is not loaded");
+                tell(who, error(name + " needs "), faulty(String.join(", ", missing)), error(", it is not loaded."));
                 continue;
             }
             if (!NmsMode.attached() && NmsMode.usesInternals(c.file(), Layer.replacedInternals(name)) != null) {
                 tell(
                         who,
-                        NamedTextColor.RED,
-                        name + " uses Minecraft's internals, which are not loaded now: "
-                                + "/soulshale plugins reload loads it with them");
+                        faulty(name),
+                        error(" uses Minecraft's internals, which are not loaded now."),
+                        text(" Load it with them: "),
+                        command("/soulshale plugins reload"));
                 continue;
             }
             try {
@@ -404,7 +432,7 @@ final class PluginAdmin {
             } catch (Throwable t) {
                 Native.log(
                         SoulCore.LOG_LEVEL_ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));
-                tell(who, NamedTextColor.RED, name + " failed to load (see the server log)");
+                tell(who, faulty(name), error(" failed to load."), text(" Details are in the server log."));
             }
         }
         List<JavaPlugin> enabled = new ArrayList<>();
@@ -413,27 +441,27 @@ final class PluginAdmin {
             if (p.isEnabled()) {
                 enabled.add(p);
             } else {
-                tell(who, NamedTextColor.RED, p.getName() + " failed to enable (see the server log)");
+                tell(who, faulty(p.getName()), error(" failed to enable."), text(" Details are in the server log."));
             }
         }
         if (!enabled.isEmpty()) {
             tell(
                     who,
-                    NamedTextColor.GREEN,
-                    "Loaded and enabled "
-                            + String.join(
-                                    ", ",
-                                    enabled.stream()
-                                            .map(p -> p.getName() + " "
-                                                    + p.getDescription().getVersion())
-                                            .toList()));
+                    text("Loaded and enabled "),
+                    value(String.join(
+                            ", ",
+                            enabled.stream()
+                                    .map(p -> p.getName() + " "
+                                            + p.getDescription().getVersion())
+                                    .toList())),
+                    text("."));
         }
         if (layer.kinds.size() > kinds || layer.packetEvents.size() > packets) {
             tell(
                     who,
-                    NamedTextColor.YELLOW,
-                    "Some events these plugins listen to were not needed so far: "
-                            + "they reach them after /soulshale plugins reload");
+                    text("Some events these plugins listen to were not needed so far. They reach them after "),
+                    command("/soulshale plugins reload"),
+                    text("."));
         }
     }
 
@@ -442,9 +470,10 @@ final class PluginAdmin {
             warned = true;
             tell(
                     who,
-                    NamedTextColor.YELLOW,
-                    "Reloading a single plugin can break plugins that keep state in static fields or in other plugins;"
-                            + " /soulshale plugins reload loads all plugins anew and is the safe way.");
+                    text("Reloading a single plugin can break plugins that keep state in static fields or in other"
+                            + " plugins. The safe way is "),
+                    command("/soulshale plugins reload"),
+                    text(", it loads all plugins anew."));
         }
     }
 

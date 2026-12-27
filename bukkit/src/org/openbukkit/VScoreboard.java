@@ -21,7 +21,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
@@ -192,7 +191,7 @@ public abstract class VScoreboard extends org.bukkit.craftbukkit.scoreboard.Craf
     public org.bukkit.scoreboard.Objective registerNewObjective(
             String name, String criteria, String displayName, org.bukkit.scoreboard.RenderType renderType) {
         return VMainObjectives.register(
-                name, VCriteria.of(criteria), displayName == null ? null : Texts.legacy(displayName), renderType);
+                name, VCriteria.of(criteria), displayName == null ? null : Texts.fromString(displayName), renderType);
     }
 
     @Override
@@ -301,7 +300,6 @@ public abstract class VScoreboard extends org.bukkit.craftbukkit.scoreboard.Craf
         /** Vanilla's collision values in the order of {@link Team.OptionStatus}. */
         private static final List<String> COLLISION = List.of("always", "never", "pushOtherTeams", "pushOwnTeam");
 
-        private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
         private final String name;
 
         protected VTeam(String name) {
@@ -442,33 +440,33 @@ public abstract class VScoreboard extends org.bukkit.craftbukkit.scoreboard.Craf
 
         @Override
         public String getDisplayName() {
-            return LEGACY.serialize(displayName());
+            return Texts.toLegacy(displayName());
         }
 
         @Override
         public void setDisplayName(String s) {
             if (s == null) throw new IllegalArgumentException("Display name cannot be null");
-            modify("displayName", Texts.legacyJson(s == null ? "" : s));
+            modify("displayName", Texts.json(Texts.fromString(s == null ? "" : s)));
         }
 
         @Override
         public String getPrefix() {
-            return LEGACY.serialize(prefix());
+            return Texts.toLegacy(prefix());
         }
 
         @Override
         public void setPrefix(String s) {
-            modify("prefix", Texts.legacyJson(s == null ? "" : s));
+            modify("prefix", Texts.json(Texts.fromString(s == null ? "" : s)));
         }
 
         @Override
         public String getSuffix() {
-            return LEGACY.serialize(suffix());
+            return Texts.toLegacy(suffix());
         }
 
         @Override
         public void setSuffix(String s) {
-            modify("suffix", Texts.legacyJson(s == null ? "" : s));
+            modify("suffix", Texts.json(Texts.fromString(s == null ? "" : s)));
         }
 
         private String colorName() {

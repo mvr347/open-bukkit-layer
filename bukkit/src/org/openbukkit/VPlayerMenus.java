@@ -91,12 +91,17 @@ public abstract class VPlayerMenus extends VPlayerProps {
         }
     }
 
-    /** The player's own inventory as a view. */
+    private VInventoryView ownView;
+
+    /** The player's own inventory as a view: as on Paper always the same one. */
     VInventoryView ownView() {
-        return VInventoryView.create(
-                (VPlayer) this,
-                VMenuInventory.create((VPlayer) this, "minecraft:inventory"),
-                Component.translatable("container.crafting"));
+        if (ownView == null) {
+            ownView = VInventoryView.create(
+                    (VPlayer) this,
+                    VMenuInventory.create((VPlayer) this, "minecraft:inventory"),
+                    Component.translatable("container.crafting"));
+        }
+        return ownView;
     }
 
     @Override
@@ -209,7 +214,7 @@ public abstract class VPlayerMenus extends VPlayerProps {
             // The server opens the entity's own menu; the name is only the type the view reports. A
             // container entity's opens in another world too, a mount's not: a client shows a mount's
             // screen only for an entity it tracks.
-            if (SoulMenuTargets.hostMinor() < 1 || !entity.isValid()) return null;
+            if (SoulMenuTargets.hostMinor() < 1 || !VEntityBase.there(entity)) return null;
             if (!(top instanceof VMountInventory))
                 return VCustomInventory.menuType(top.getType().name(), top.getSize());
             return entity.getWorld() == getWorld() ? "minecraft:mount" : null;
@@ -515,6 +520,7 @@ public abstract class VPlayerMenus extends VPlayerProps {
             view.containerId = windowId.get(JAVA_INT, 0);
             view.window = view.containerId;
             closedWindow = 0;
+            if (view.top instanceof VMenuInventory again) again.closed = false;
             openView = view;
             view.openedDead = isDead();
             view.watchValidator();
@@ -561,6 +567,16 @@ public abstract class VPlayerMenus extends VPlayerProps {
         };
     }
 
+    /** The player left: nobody looks at its inventory, and a menu a handler of the quit opened closes. */
+    void closeLeft() {
+        ((VPlayerInventory) getInventory()).closeViews();
+        if (openView == null) return;
+        // The core gives back what the menu holds, without an event.
+        Layer.server.pluginManager.fire(new org.bukkit.event.inventory.InventoryCloseEvent(
+                openView, org.bukkit.event.inventory.InventoryCloseEvent.Reason.UNLOADED));
+        menuClosed();
+    }
+
     /** The open menu closed (its event, or the player left). */
     void menuClosed() {
         menuClosed(false);
@@ -572,6 +588,9 @@ public abstract class VPlayerMenus extends VPlayerProps {
         if (view != null && view.top instanceof VMenuInventory m && m.merchant != null && m.merchant.trader == this) {
             m.merchant.closed(refreshed);
         }
+        if (view != null && view.top instanceof VMenuInventory menu) menu.closed = true;
+        // Nobody looks at it any more, also for the rest of the event it closed in.
+        eventTop = null;
         openView = null;
         closeAnnounced = null;
         if (view != null && view.backing != null) {
@@ -591,7 +610,18 @@ public abstract class VPlayerMenus extends VPlayerProps {
             if (NmsMode.running() && NmsMode.closePluginMenu(uuid, reason)) {
                 return;
             }
+            VInventoryView told = openView;
+            if (told == null || told != closeAnnounced && Events.depth > 0) {
+                // The core tells no close of the player's own inventory, and none to a plugin whose handler
+                // runs: the event comes here, as on Paper before the close.
+                Layer.server.pluginManager.fire(new org.bukkit.event.inventory.InventoryCloseEvent(
+                        told != null ? MenuStates.closingView((VPlayer) this, told) : getOpenInventory(), reason));
+                // What is open now closes: the menu a handler opened meanwhile, without another event.
+                if (told != null && openView == null) return;
+                closeAnnounced = openView;
+            }
             VInventoryView view = openView;
+            long shown = view == null ? 0 : view.session;
             if (view != null && view.top instanceof VMenuInventory m && m.merchant != null) {
                 // The trades' uses, read while the menu is still open.
                 m.merchant.refresh();
@@ -599,13 +629,13 @@ public abstract class VPlayerMenus extends VPlayerProps {
             closeReason = reason;
             closeFired = false;
             try {
-                if (session != 0) {
+                if (shown != 0) {
                     var scratch = Native.scratch();
                     var closed = scratch.alloc(4);
-                    int status = requested.remote
-                            ? SoulMenuTargets.close_remote(Ctx.current(), scratch.uuid(uuid), session, closed)
-                            : SoulMenuTargets.close_target(Ctx.current(), scratch.uuid(uuid), session, closed);
-                    if (status == SoulCore.STATUS_WRONG_OWNER && Events.depth > 0) closeAfterEvent(requested, reason);
+                    int status = view.remote
+                            ? SoulMenuTargets.close_remote(Ctx.current(), scratch.uuid(uuid), shown, closed)
+                            : SoulMenuTargets.close_target(Ctx.current(), scratch.uuid(uuid), shown, closed);
+                    if (status == SoulCore.STATUS_WRONG_OWNER && Events.depth > 0) closeAfterEvent(view, reason);
                     if (status != SoulCore.STATUS_OK) return;
                     if (closed.get(JAVA_INT, 0) == 0) {
                         // The server closed it itself after its event was told.
@@ -615,21 +645,20 @@ public abstract class VPlayerMenus extends VPlayerProps {
                 } else {
                     int status = SoulInventories.close_menu(
                             Ctx.current(), Native.scratch().uuid(uuid));
-                    if (requested != null && status == SoulCore.STATUS_WRONG_OWNER && Events.depth > 0) {
-                        closeAfterEvent(requested, reason);
+                    if (view != null && status == SoulCore.STATUS_WRONG_OWNER && Events.depth > 0) {
+                        closeAfterEvent(view, reason);
                         return;
                     }
                     // The server may close it only after the running step: its event comes now, not then.
-                    if (requested != null && !closeFired && Events.depth > 0) closedWindow = requested.window;
+                    if (view != null && !closeFired && Events.depth > 0) closedWindow = view.window;
                 }
             } finally {
                 closeReason = null;
             }
             // Where the core's close event re-entered this plugin call it was dropped: fire it here.
-            // With no menu open, Paper closes the player's own inventory view, with its event.
-            if (!closeFired && (view == null || view != closeAnnounced)) {
+            if (!closeFired && view != null && view != closeAnnounced) {
                 Layer.server.pluginManager.fire(new org.bukkit.event.inventory.InventoryCloseEvent(
-                        view != null ? MenuStates.closingView((VPlayer) this, view) : getOpenInventory(), reason));
+                        MenuStates.closingView((VPlayer) this, view), reason));
             }
             if (openView == view) {
                 menuClosed(true);
@@ -729,7 +758,6 @@ public abstract class VPlayerMenus extends VPlayerProps {
         } finally {
             Api.release(handle);
         }
-        if (openView != null) openView.cursor(item);
     }
 
     @Override

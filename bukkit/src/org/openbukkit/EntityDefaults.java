@@ -34,8 +34,13 @@ final class EntityDefaults {
     private static final Map<String, Double> MISSING = new java.util.HashMap<>();
 
     private static Map<String, Double> read(EntityType type) {
-        var entry =
-                VWorldRules.registryEntry("minecraft:entity_type", type.getKey().toString());
+        com.google.gson.JsonObject entry;
+        try {
+            entry = VWorldRules.registryEntry(
+                    "minecraft:entity_type", type.getKey().toString());
+        } catch (UnsupportedOperationException older) {
+            return MISSING; // a server without registry entries
+        }
         if (!(entry.get("attributes") instanceof com.google.gson.JsonObject o)) return MISSING;
         Map<String, Double> read = new java.util.HashMap<>();
         for (var e : o.entrySet()) read.put(e.getKey(), e.getValue().getAsDouble());

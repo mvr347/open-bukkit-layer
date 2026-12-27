@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BlocksAttacks;
 import java.util.Map;
@@ -18,15 +20,22 @@ import org.openbukkit.jvm.Native;
 /**
  * What a player sees of others: entities and players hidden from it by plugins (Paper keeps a set
  * of plugins per hidden entity; the entity is hidden while any of them hides it), players taken
- * off its player list, and the blocking state of its shield.
+ * off its player list, and the blocking state of its shield. For the server the Bukkit plugins
+ * are one plugin with one say ({@link Sight}); the server counts the native plugins next to it.
  */
 public interface VPlayerViews extends Player {
-    /** Per viewer: the entities whose visibility plugins inverted, with those plugins (a null key for none). */
-    Map<UUID, Map<UUID, Set<Object>>> INVERTED = new ConcurrentHashMap<>();
+    /** Per viewer: the entities plugins hid from it or showed it, with those plugins. */
+    Map<UUID, Map<UUID, Sight>> TOLD = new ConcurrentHashMap<>();
     /** Per viewer: the players taken off its player list. */
     Map<UUID, Set<UUID>> UNLISTED = new ConcurrentHashMap<>();
     /** The plugin key of the deprecated methods without a plugin. */
     Object NO_PLUGIN = new Object();
+    /**
+     * The keys of the plugins, as Paper's weak references to them: what a plugin hid stays when it is
+     * disabled, and the key does not keep its classes. A new instance has the key of the old one
+     * (plugins are equal by name) while that one is still in memory.
+     */
+    Map<Plugin, Object> KEYS = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * Whether the server ends a hide with the hidden player's session, or when another entity
@@ -41,10 +50,10 @@ public interface VPlayerViews extends Player {
      * others had it hidden ({@code CraftPlayer.onEntityRemove}).
      */
     static void forget(UUID player) {
-        INVERTED.remove(player);
+        TOLD.remove(player);
         UNLISTED.remove(player);
         if (endsWithEntity()) {
-            forgetInverted(player);
+            forgetTold(player);
         }
     }
 
@@ -54,20 +63,20 @@ public interface VPlayerViews extends Player {
      */
     static void removed(UUID entity) {
         if (endsWithEntity()) {
-            forgetInverted(entity);
+            forgetTold(entity);
         }
     }
 
-    /** No plugin inverts the entity's visibility for anybody any more. */
-    private static void forgetInverted(UUID entity) {
-        for (Map<UUID, Set<Object>> mine : INVERTED.values()) {
+    /** No plugin hides the entity from anybody or shows it any more. */
+    private static void forgetTold(UUID entity) {
+        for (Map<UUID, Sight> mine : TOLD.values()) {
             mine.remove(entity);
         }
     }
 
-    /** Whether a plugin inverted the entity's visibility for a player. */
-    static boolean inverted(UUID entity) {
-        for (Map<UUID, Set<Object>> mine : INVERTED.values()) {
+    /** Whether a plugin hid the entity from a player or showed it one. */
+    static boolean told(UUID entity) {
+        for (Map<UUID, Sight> mine : TOLD.values()) {
             if (mine.containsKey(entity)) {
                 return true;
             }
@@ -75,16 +84,29 @@ public interface VPlayerViews extends Player {
         return false;
     }
 
-    private Set<Object> inverters(UUID target, boolean create) {
-        Map<UUID, Set<Object>> mine = create
-                ? INVERTED.computeIfAbsent(getUniqueId(), k -> new ConcurrentHashMap<>())
-                : INVERTED.getOrDefault(getUniqueId(), Map.of());
-        return create
-                ? mine.computeIfAbsent(target, k -> ConcurrentHashMap.newKeySet())
-                : mine.getOrDefault(target, Set.of());
+    /** What the Bukkit plugins say about the entity to this player; null for nothing. */
+    private Sight sight(UUID target, boolean byDefault) {
+        Map<UUID, Sight> mine = TOLD.getOrDefault(getUniqueId(), Map.of());
+        Sight said = Sight.current(mine.get(target), byDefault);
+        if (said == null || !said.shows() || SoulPlayers.hostMinor() < 30) {
+            return said;
+        }
+        Sight checked = Sight.checked(said, toldByOthers(target), seesNow(target));
+        if (checked != null && checked.arrived() != said.arrived()) {
+            mine.replace(target, said, checked);
+        }
+        return checked;
     }
 
-    private void invert(Object plugin, Entity entity, boolean hide) {
+    /** Whether the server lets this player see an entity that is hidden by default. */
+    private boolean seesNow(UUID entity) {
+        var s = Native.scratch();
+        var out = s.alloc(4);
+        int status = SoulPlayers.can_see(Native.plugin, s.uuid(getUniqueId()), s.uuid(entity), out);
+        return Ctx.found(status, "Player visibility") && out.get(JAVA_INT, 0) != 0;
+    }
+
+    private void tell(Object plugin, Entity entity, boolean hide) {
         if (entity == null) {
             throw new IllegalArgumentException("entity cannot be null");
         }
@@ -94,77 +116,110 @@ public interface VPlayerViews extends Player {
         if (entity.getUniqueId().equals(getUniqueId())) {
             return;
         }
+        Object key = plugin instanceof Plugin p ? KEYS.computeIfAbsent(p, k -> new Object()) : plugin;
         ((VPlayer) this).change(() -> {
             if (entity instanceof VPlayer target) {
                 target.requireSession();
             }
-            boolean add = hide == entity.isVisibleByDefault();
-            Set<Object> by = inverters(entity.getUniqueId(), add);
-            if (add == by.contains(plugin)) {
+            UUID id = entity.getUniqueId();
+            boolean byDefault = entity.isVisibleByDefault();
+            Sight before = sight(id, byDefault);
+            Sight after = Sight.with(before, key, hide, byDefault, SoulPlayers.hostMinor() >= 33);
+            boolean same = Sight.same(before, after);
+            if (same && (after == null || !after.shows())) {
                 return;
             }
-            boolean changed = add ? by.isEmpty() : by.size() == 1;
-            if (changed) {
-                PaperRefusals.visibility(this, entity, hide);
-                if (!hide && entity instanceof VPlayer shown && NmsMode.running()) {
-                    NmsMode.syncProfile(shown);
-                }
-                Ctx.check(send(getUniqueId(), entity.getUniqueId(), hide), "Player visibility");
+            int others = toldByOthers(id);
+            boolean known = SoulPlayers.hostMinor() < 30 || Sight.known(before, others);
+            if (same && known) {
+                return;
             }
-            if (add) {
-                by.add(plugin);
+            boolean saw = Sight.sees(before, byDefault, others);
+            boolean sees = Sight.sees(after, byDefault, others);
+            boolean shown = Sight.sees(after, byDefault, -1);
+            if (shown != Sight.sees(before, byDefault, -1)) {
+                PaperRefusals.visibility(this, entity, !shown);
+                if (shown && entity instanceof VPlayer player && NmsMode.running()) {
+                    NmsMode.syncProfile(player);
+                }
+            }
+            if (Sight.say(before) != Sight.say(after) || !known) {
+                Ctx.check(send(getUniqueId(), id, Sight.say(after), byDefault), "Player visibility");
+            }
+            if (after == null) {
+                TOLD.getOrDefault(getUniqueId(), Map.of()).remove(id);
+            } else {
+                TOLD.computeIfAbsent(getUniqueId(), k -> new ConcurrentHashMap<>())
+                        .put(id, after);
+                sight(id, byDefault); // notes whether the server has it already
                 if (endsWithEntity()) {
                     Facades.watchHidden(entity);
                 }
-            } else {
-                by.remove(plugin);
             }
-            if (changed) {
-                if (by.isEmpty()) {
-                    INVERTED.get(getUniqueId()).remove(entity.getUniqueId());
-                }
+            if (saw != sees) { // else a native plugin hides or shows it too: the same for the player
                 var unlisted = UNLISTED.get(getUniqueId());
-                if (hide && unlisted != null) {
-                    unlisted.remove(entity.getUniqueId());
+                if (saw && unlisted != null) {
+                    unlisted.remove(id);
                 }
-                ClientEvents.visibility(this, entity, hide);
+                ClientEvents.visibility(this, entity, saw);
             }
         });
     }
 
-    private static int send(UUID viewer, UUID entity, boolean hidden) {
+    /** Tells the server the say of the Bukkit plugins as {@link #toldByOthers} has it for the others. */
+    private static int send(UUID viewer, UUID entity, int say, boolean byDefault) {
         var s = Native.scratch();
+        // Nothing said: showing what is visible by default takes a hide back, and before players 1.33
+        // hiding what is hidden by default takes a show back.
+        boolean hidden = say < 0 ? !byDefault : say == 0;
         return SoulPlayers.set_entity_hidden(Ctx.current(), s.uuid(viewer), s.uuid(entity), hidden ? 1 : 0);
+    }
+
+    /**
+     * What native plugins told this player about the entity: 0 not to see it, 1 to see it, -1
+     * nothing (also on a server that does not tell, before players 1.30).
+     */
+    private int toldByOthers(UUID entity) {
+        if (SoulPlayers.hostMinor() < 30) {
+            return -1;
+        }
+        var s = Native.scratch();
+        var out = s.alloc(4);
+        int status = SoulPlayers.told_by_others(Native.plugin, s.uuid(getUniqueId()), s.uuid(entity), out);
+        return Ctx.found(status, "Player visibility") ? out.get(JAVA_INT, 0) : -1;
     }
 
     @Override
     default void hideEntity(Plugin plugin, Entity entity) {
-        invert(Objects.requireNonNull(plugin, "plugin"), entity, true);
+        tell(Objects.requireNonNull(plugin, "plugin"), entity, true);
     }
 
     @Override
     default void showEntity(Plugin plugin, Entity entity) {
-        invert(Objects.requireNonNull(plugin, "plugin"), entity, false);
+        tell(Objects.requireNonNull(plugin, "plugin"), entity, false);
     }
 
     @Override
     @Deprecated
     default void hidePlayer(Player player) {
-        invert(NO_PLUGIN, player, true);
+        tell(NO_PLUGIN, player, true);
     }
 
     @Override
     @Deprecated
     default void showPlayer(Player player) {
-        invert(NO_PLUGIN, player, false);
+        tell(NO_PLUGIN, player, false);
     }
 
     @Override
     default boolean canSee(Entity entity) {
-        // a player always sees itself (SPIGOT-7312)
-        return entity.getUniqueId().equals(getUniqueId())
-                || entity.isVisibleByDefault()
-                        == inverters(entity.getUniqueId(), false).isEmpty();
+        UUID id = entity.getUniqueId();
+        if (id.equals(getUniqueId())) {
+            return true; // a player always sees itself (SPIGOT-7312)
+        }
+        boolean byDefault = entity.isVisibleByDefault();
+        Sight said = sight(id, byDefault);
+        return Sight.say(said) != 0 && Sight.sees(said, byDefault, toldByOthers(id));
     }
 
     @Override
@@ -191,11 +246,11 @@ public interface VPlayerViews extends Player {
     }
 
     private boolean listed(Player other, boolean listed) {
-        if (!isValid() || !other.isValid()) {
+        if (!VEntityBase.there(this) || !VEntityBase.there(other)) {
             return false;
         }
         return ((VPlayer) this).live(() -> {
-            if (!other.isValid()) {
+            if (!VEntityBase.there(other)) {
                 return false;
             }
             if (!canSee(other)) {

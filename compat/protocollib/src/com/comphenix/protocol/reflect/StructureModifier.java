@@ -103,7 +103,7 @@ public class StructureModifier<T> {
         if (generic instanceof net.kyori.adventure.text.Component text) {
             generic = com.comphenix.protocol.wrappers.WrappedChatComponent.fromHandle(text);
         }
-        fields.set(slot(index), generic);
+        fields.set(slot(index), org.openbukkit.compat.protocollib.Handles.wrap(generic));
         return this;
     }
 
@@ -164,6 +164,9 @@ public class StructureModifier<T> {
     public StructureModifier<T> withTarget(Object target) {
         if (target instanceof com.comphenix.protocol.events.PacketContainer p) {
             return p.getModifier().withType(type, converter);
+        }
+        if (target != null && target == getTarget()) {
+            return this;
         }
         throw new FieldAccessException("Open Bukkit Layer: only packets can be targets");
     }

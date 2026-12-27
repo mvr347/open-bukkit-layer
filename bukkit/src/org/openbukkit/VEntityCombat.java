@@ -92,6 +92,7 @@ final class VEntityCombat {
         /** Vanilla's {@code getExperienceReward} as it would drop now (with the mob's equipment). */
         @Override
         default int getPossibleExperienceReward() {
+            if (VWorldGaps.Unspawned.isUnspawned(this)) return DraftProps.experience(this);
             return (int) NativeProps.actInt(
                     this, SoulEntities.ENTITY_ACTION_XP_REWARD, 0, "Mob.getPossibleExperienceReward");
         }
@@ -99,6 +100,7 @@ final class VEntityCombat {
         /** Vanilla's {@code isSunBurnTick} without the burning: daylight on the mob's eyes, not in water or snow. */
         @Override
         default boolean isInDaylight() {
+            if (VWorldGaps.Unspawned.isUnspawned(this)) return false;
             return NativeProps.actInt(this, SoulEntities.ENTITY_ACTION_IN_DAYLIGHT, 0, "Mob.isInDaylight") != 0;
         }
     }

@@ -238,27 +238,32 @@ public final class VMetaKinds {
             pages(p);
         }
 
+        /** A writable book keeps its codes in the plain text. */
+        private Component page(String text) {
+            return text == null ? Component.empty() : written() ? Texts.fromText(text) : Component.text(text);
+        }
+
         @Override
         public String getPage(int page) {
-            return LEGACY.serialize(page(page));
+            return Texts.toLegacy(page(page));
         }
 
         @Override
         public void setPage(int page, String text) {
-            page(page, Texts.legacy(text));
+            page(page, page(text));
         }
 
         @Override
         public List<String> getPages() {
             List<String> out = new ArrayList<>();
-            pages().forEach(c -> out.add(LEGACY.serialize(c)));
+            pages().forEach(c -> out.add(Texts.toLegacy(c)));
             return out;
         }
 
         @Override
         public void setPages(List<String> pages) {
             List<Component> p = new ArrayList<>();
-            pages.forEach(s -> p.add(Texts.legacy(s)));
+            pages.forEach(s -> p.add(page(s)));
             pages(p);
         }
 
@@ -271,7 +276,7 @@ public final class VMetaKinds {
         public void addPage(String... pages) {
             List<Component> p = pages();
             for (String s : pages) {
-                p.add(Texts.legacy(s));
+                p.add(page(s));
             }
             pages(p);
         }

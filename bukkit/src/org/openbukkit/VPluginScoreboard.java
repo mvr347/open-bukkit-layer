@@ -18,7 +18,6 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
@@ -41,7 +40,6 @@ import org.bukkit.scoreboard.Team;
  * Criteria other than dummy and trigger are not tracked on it.
  */
 public final class VPluginScoreboard implements Scoreboard {
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
     /** Vanilla's {@code ChatFormatting} colours in id order (team colours, team display slots). */
     static final List<NamedTextColor> COLORS = List.of(
             NamedTextColor.BLACK,
@@ -223,7 +221,7 @@ public final class VPluginScoreboard implements Scoreboard {
         return registerNewObjective(
                 name,
                 criteria,
-                LEGACY.deserialize(java.util.Objects.requireNonNull(displayName, "displayName")),
+                Texts.fromString(java.util.Objects.requireNonNull(displayName, "displayName")),
                 renderType);
     }
 
@@ -520,12 +518,12 @@ public final class VPluginScoreboard implements Scoreboard {
 
         @Override
         public String getDisplayName() {
-            return LEGACY.serialize(displayName());
+            return Texts.toLegacy(displayName());
         }
 
         @Override
         public void setDisplayName(String s) {
-            displayName(s == null ? null : LEGACY.deserialize(s));
+            displayName(s == null ? null : Texts.fromString(s));
         }
 
         @Override
@@ -1021,33 +1019,33 @@ public final class VPluginScoreboard implements Scoreboard {
 
         @Override
         public String getDisplayName() {
-            return LEGACY.serialize(displayName());
+            return Texts.toLegacy(displayName());
         }
 
         @Override
         public void setDisplayName(String s) {
             if (s == null) throw new IllegalArgumentException("Display name cannot be null");
-            displayName(LEGACY.deserialize(s));
+            displayName(Texts.fromString(s));
         }
 
         @Override
         public String getPrefix() {
-            return LEGACY.serialize(prefix());
+            return Texts.toLegacy(prefix());
         }
 
         @Override
         public void setPrefix(String s) {
-            prefix(s == null ? null : LEGACY.deserialize(s));
+            prefix(s == null ? null : Texts.fromString(s));
         }
 
         @Override
         public String getSuffix() {
-            return LEGACY.serialize(suffix());
+            return Texts.toLegacy(suffix());
         }
 
         @Override
         public void setSuffix(String s) {
-            suffix(s == null ? null : LEGACY.deserialize(s));
+            suffix(s == null ? null : Texts.fromString(s));
         }
 
         @Override

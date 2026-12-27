@@ -6,22 +6,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.foreign.MemorySegment;
-import java.net.URI;
 import java.net.URL;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HexFormat;
+import java.util.Arrays;
 import java.util.List;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.JvmPlugin;
 import org.openbukkit.jvm.Native;
+import org.openbukkit.jvm.StartRefused;
 
 /**
  * Starts the layer: makes sure the Paper API and its libraries are present (downloaded from
@@ -33,14 +27,6 @@ public final class Bootstrap implements JvmPlugin {
     private static final String[] REPOSITORIES = {
         "https://repo.papermc.io/repository/maven-public/", "https://repo.maven.apache.org/maven2/",
     };
-
-    /** Library downloads: connecting, and the whole download of one jar. */
-    private static final java.time.Duration CONNECT_TIMEOUT = java.time.Duration.ofSeconds(10),
-            DOWNLOAD_TIMEOUT = java.time.Duration.ofMinutes(2);
-
-    /** Libraries downloaded at this start (not found or damaged in the libraries folder). */
-    private static final java.util.concurrent.atomic.AtomicInteger DOWNLOADED =
-            new java.util.concurrent.atomic.AtomicInteger();
 
     private JvmPlugin layer;
     /** The layer's own class loader; null when the layer is on the JVM's class path. */
@@ -60,25 +46,8 @@ public final class Bootstrap implements JvmPlugin {
             urls.add(Path.of(System.getProperty("openbukkit.jvm.main-jar"))
                     .toUri()
                     .toURL());
-            // Checked (SHA-256) or downloaded side by side: one after the other took a tenth of
-            // a second of every start (#594). The order stays.
-            long checking = System.nanoTime();
-            for (Path library : lines("/libraries.txt").parallelStream()
-                    .map(line -> {
-                        try {
-                            return library(dir, line);
-                        } catch (Exception e) {
-                            throw new IllegalStateException(e);
-                        }
-                    })
-                    .toList()) {
+            for (Path library : libraries(dir)) {
                 urls.add(library.toUri().toURL());
-            }
-            if (DOWNLOADED.get() > 0) {
-                Native.log(
-                        SoulCore.LOG_LEVEL_INFO,
-                        "Downloaded " + DOWNLOADED.get() + " libraries of the layer into " + dir + " (once) in "
-                                + (System.nanoTime() - checking) / 1_000_000 + " ms");
             }
             loader = new LayerLoader(urls.toArray(URL[]::new), ClassLoader.getSystemClassLoader());
             this.loader = (LayerLoader) loader;
@@ -146,52 +115,65 @@ public final class Bootstrap implements JvmPlugin {
         }
     }
 
-    /** {@code group:artifact:version sha256}: the jar, downloaded once into {@code dir}. */
-    private static Path library(Path dir, String line) throws Exception {
+    /**
+     * The jars of {@code libraries.txt}, in its order. Checked or downloaded side by side: one after
+     * the other took a tenth of a second of every start (#594).
+     */
+    private static List<Path> libraries(Path dir) throws Exception {
+        long start = System.nanoTime();
+        List<LibraryDownload.Library> libraries =
+                lines("/libraries.txt").stream().map(line -> library(dir, line)).toList();
+        LibraryDownload.Result result = LibraryDownload.fetch(libraries, LibraryDownload.LIMITS);
+        if (result.downloaded() > 0) {
+            Native.log(
+                    SoulCore.LOG_LEVEL_INFO,
+                    "Downloaded " + result.downloaded() + " libraries of the layer into " + dir + " (once) in "
+                            + (System.nanoTime() - start) / 1_000_000 + " ms");
+        }
+        if (!result.missing().isEmpty()) {
+            boolean running = worldsExist();
+            String message = missing(result.missing(), running);
+            // As Paper, whose launcher ends the process when a file it needs cannot be downloaded:
+            // a server without its plugins has no protection either. A running server goes on.
+            throw running ? new IOException(message) : new StartRefused(message);
+        }
+        return libraries.stream().map(LibraryDownload.Library::file).toList();
+    }
+
+    /** A line of {@code libraries.txt}: {@code group:artifact:version sha256}. */
+    private static LibraryDownload.Library library(Path dir, String line) {
         String[] parts = line.split("\\s+");
         String[] gav = parts[0].split(":");
         String path = gav[0].replace('.', '/') + "/" + gav[1] + "/" + gav[2] + "/" + gav[1] + "-" + gav[2] + ".jar";
-        Path file = dir.resolve(path);
-        if (Files.isRegularFile(file) && sha256(file).equals(parts[1])) {
-            return file;
-        }
-        Files.createDirectories(file.getParent());
-        HttpClient http = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(CONNECT_TIMEOUT)
-                .build();
-        for (String repo : REPOSITORIES) {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(repo + path))
-                    .timeout(DOWNLOAD_TIMEOUT)
-                    .build();
-            Path tmp = file.resolveSibling(file.getFileName() + ".part");
-            HttpResponse<Path> response;
-            try {
-                response = http.send(request, HttpResponse.BodyHandlers.ofFile(tmp));
-            } catch (IOException e) {
-                // unreachable or too slow: the next repository
-                Files.deleteIfExists(tmp);
-                continue;
-            }
-            if (response.statusCode() == 200 && sha256(tmp).equals(parts[1])) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-                DOWNLOADED.incrementAndGet();
-                Native.log(SoulCore.LOG_LEVEL_DEBUG, "Downloaded " + parts[0] + " from " + repo);
-                return file;
-            }
-            Files.deleteIfExists(tmp);
-        }
-        throw new IOException("cannot download " + parts[0] + " (checked SHA-256 " + parts[1] + ")");
+        return new LibraryDownload.Library(
+                dir.resolve(path),
+                parts[1],
+                Arrays.stream(REPOSITORIES).map(repo -> repo + path).toList());
     }
 
-    private static String sha256(Path file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buf = new byte[64 * 1024];
-            for (int n; (n = in.read(buf)) > 0; ) {
-                digest.update(buf, 0, n);
-            }
+    /** What the console says about libraries that are not there: which, from where, why and what to do. */
+    static String missing(List<LibraryDownload.Missing> missing, boolean running) {
+        StringBuilder out = new StringBuilder(
+                "Java plugins cannot run: " + missing.size() + " of the layer's libraries could not be downloaded:\n");
+        for (LibraryDownload.Missing m : missing) {
+            out.append("  ")
+                    .append(m.library().file().toAbsolutePath().normalize())
+                    .append(" from ")
+                    .append(m.library().urls().getFirst())
+                    .append(" (")
+                    .append(m.reason())
+                    .append(")\n");
         }
-        return HexFormat.of().formatHex(digest.digest());
+        return out.append("Check the server's internet connection (DNS, firewall, proxy) and ")
+                .append(running ? "load the plugins again" : "start the server again")
+                .append(", or download these files on another computer and place them at these paths.")
+                .toString();
+    }
+
+    /** Whether the server runs already and loads the layer now: it has worlds to save. */
+    private static boolean worldsExist() {
+        boolean[] any = {false};
+        Native.forEach(sink -> SoulWorlds.list(Native.plugin, sink), world -> any[0] = true);
+        return any[0];
     }
 }

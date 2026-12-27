@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.services 1.2: its constants, records and functions. */
+/** Interface soulshale.services 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServices {
     private SoulServices() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 2;
+    public static final int VERSION_MINOR = 3;
 
     // Constants service_priority.
     public static final int SERVICE_PRIORITY_LOWEST = 0;
@@ -175,13 +175,15 @@ public final class SoulServices {
     /** Record ProtectionQuery: layout, size and field offsets. */
     public static final class ProtectionQuery {
         private ProtectionQuery() {}
-        public static final long SIZE = 64;
+        public static final long SIZE = 72;
         public static final long size = 0;
         public static final long action = 4;
         public static final long player = 8;
         public static final long world = 24;
         public static final long pos = 32;
         public static final long target = 48;
+        public static final long state = 64;
+        public static final long entity_type = 68;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("action"),
@@ -189,7 +191,9 @@ public final class SoulServices {
             SoulCore.WorldHandle.LAYOUT.withName("world"),
             SoulCore.BlockPos.LAYOUT.withName("pos"),
             MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("target")).withName("ProtectionQuery");
+            SoulCore.Uuid.LAYOUT.withName("target"),
+            JAVA_INT.withName("state"),
+            JAVA_INT.withName("entity_type")).withName("ProtectionQuery");
     }
 
     /** Record ProtectionSpec: layout, size and field offsets. */
@@ -294,7 +298,7 @@ public final class SoulServices {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.services";
     public static final int MAJOR = 1;
-    public static final int MINOR = 2;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

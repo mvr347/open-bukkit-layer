@@ -95,9 +95,17 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
         return VStoredData.chunk(world, x, z);
     }
 
+    /** Whether the chunk's stored entities are in the world: with the chunk, or shortly after it. */
     @Override
     public boolean isEntitiesLoaded() {
-        return state(world, x, z) == SoulChunks.CHUNK_STATE_ENTITY_TICKING;
+        if (!isLoaded()) return false;
+        if (SoulEntities.hostMinor() < 30) return true;
+        // Only the answer counts: a list of one block's entities at most, refused while they load.
+        var s = Native.scratch();
+        int y = world.getMinHeight();
+        MemorySegment area = WorldApi.aabb(x << 4, y, z << 4, (x << 4) + 1, y + 1, (z << 4) + 1);
+        int status = SoulEntities.read_box(Ctx.current(), world.nativeWorld(), area, 1, Native.sink(s));
+        return status != SoulCore.STATUS_NOT_LOADED;
     }
 
     @Override
@@ -116,11 +124,13 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
         return VChunkSnapshot.take(world, x, z).contains(biome);
     }
 
-    /** Loads the chunk now, generating it when it never was. */
+    /** Loads the chunk now, generating it when it never was, and keeps it loaded for 30 seconds. */
     @Override
     public boolean load() {
         PaperRefusals.CHUNK_LOAD.check();
-        return isLoaded() || (NativeAccess.loadChunk(world.id, x, z) && isLoaded());
+        if (!isLoaded() && !(NativeAccess.loadChunk(world.id, x, z) && isLoaded())) return false;
+        ChunkLoads.keep(world, x, z);
+        return true;
     }
 
     /** Loads the chunk now; without {@code generate} only a chunk that was generated in full. */

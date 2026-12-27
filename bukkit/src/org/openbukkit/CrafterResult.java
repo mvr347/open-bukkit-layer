@@ -52,7 +52,7 @@ final class CrafterResult {
 
     /** What the server's menu of {@code top} shows as it opens: {@code own}, its result, once the grid changed. */
     ItemStack opening(VInventory top, ItemStack own) {
-        if (grid == null || !Arrays.equals(grid, copy(top))) return own;
+        if (grid == null || !VItemStack.unchanged(Arrays.asList(grid), Arrays.asList(copy(top)))) return own;
         return staged == null ? VItemStack.empty() : staged;
     }
 

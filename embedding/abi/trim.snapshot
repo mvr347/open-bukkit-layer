@@ -1,4 +1,4 @@
-abi 1.1
+abi 1.2
 const trim_keep::NONE: u32 = 0
 const trim_keep::INHABITED: u32 = 1
 const trim_keep::BLOCK_ENTITY: u32 = 2

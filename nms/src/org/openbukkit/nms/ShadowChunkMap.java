@@ -4,10 +4,13 @@ package org.openbukkit.nms;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
 import org.bukkit.Chunk;
 import org.bukkit.entity.Player;
 
@@ -57,6 +60,24 @@ final class ShadowChunkMap extends ChunkMap {
             return !sent.contains(wanted) || borderOnly && sent.containsAll(square);
         });
         return viewers;
+    }
+
+    /** Whether a player who is no spectator is within 128 blocks of the chunk's middle (monsters may spawn there). */
+    @Override
+    public boolean anyPlayerCloseEnoughForSpawning(ChunkPos pos) {
+        Vec3 middle = new Vec3(pos.getMiddleBlockX(), 0, pos.getMiddleBlockZ());
+        return anyPlayer(at -> at.multiply(1, 0, 1).closerThan(middle, 128));
+    }
+
+    @Override
+    public boolean anyPlayerCloseEnoughTo(BlockPos pos, int maxDistance) {
+        Vec3 target = new Vec3(pos);
+        return anyPlayer(at -> at.closerThan(target, maxDistance));
+    }
+
+    private boolean anyPlayer(Predicate<Vec3> near) {
+        ShadowLevel level = (ShadowLevel) Fields.get(this, ChunkMap.class, "level");
+        return level.playerList().stream().anyMatch(p -> !p.isSpectator() && near.test(p.position()));
     }
 
     /** The keys of the three by three chunks with {@code middle} in their middle. */

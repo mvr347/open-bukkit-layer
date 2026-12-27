@@ -26,6 +26,9 @@ final class WorldInit {
         // Before the Java listeners, whose dispatch skips the layer's later handlers (Events.take).
         subscribe(SoulEvents.EVENT_WORLD_LOAD, SoulCore.PRIORITY_LOWEST);
         subscribe(SoulEvents.EVENT_WORLD_UNLOAD, SoulCore.PRIORITY_LOWEST);
+        if (NmsMode.attached()) {
+            subscribe(SoulEvents.EVENT_WORLD_SAVE, SoulCore.PRIORITY_LOWEST);
+        }
     }
 
     private static void subscribe(int kind, int priority) {
@@ -43,6 +46,12 @@ final class WorldInit {
         MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
         try {
+            if (header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind)
+                    == SoulEvents.EVENT_WORLD_SAVE) {
+                Layer.server.saving(
+                        Native.handle(header.reinterpret(SoulEvents.WorldEvent.SIZE), SoulEvents.WorldEvent.world));
+                return SoulCore.STATUS_OK;
+            }
             MemorySegment world = header.reinterpret(SoulEvents.WorldLoadEvent.SIZE);
             String key = Events.str(world, SoulEvents.WorldLoadEvent.dimension);
             long handle = Native.handle(world, SoulEvents.WorldLoadEvent.world);

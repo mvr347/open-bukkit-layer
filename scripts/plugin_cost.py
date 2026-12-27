@@ -31,7 +31,6 @@ import re
 import shlex
 import shutil
 import statistics
-import subprocess
 import sys
 import time
 
@@ -91,12 +90,7 @@ class CostSide(st.Side):
             props = [f"CPUWeight={self.args.weight or 100}"] + self.args.limit
             cmd = ["systemd-run", "--scope", "--quiet", "--collect",
                    f"--unit=plugin-cost-{self.port}-{int(time.time())}"] + [a for p in props for a in ("-p", p)] + ["--"] + cmd
-        self.server = pt.Server.__new__(pt.Server)
-        self.server.workdir, self.server.port = self.work, self.port
-        self.server.logpath = os.path.join(self.work, "server.log")
-        self.server.logfile = open(self.server.logpath, "w")
-        self.server.proc = subprocess.Popen(cmd, cwd=self.work, stdin=subprocess.PIPE, stdout=self.server.logfile,
-                                            stderr=subprocess.STDOUT, text=True)
+        self.server = pt.Server(cmd, self.work, self.port, pt.layer_env())
 
     def ready(self):
         if self.kind == "soulshale" and not self.layer:

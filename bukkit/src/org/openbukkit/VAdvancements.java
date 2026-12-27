@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.NamespacedKey;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.advancement.AdvancementDisplayType;
@@ -295,12 +294,12 @@ final class VAdvancements {
 
         @Override
         public String getTitle() {
-            return LegacyComponentSerializer.legacySection().serialize(title);
+            return Texts.toLegacy(title);
         }
 
         @Override
         public String getDescription() {
-            return LegacyComponentSerializer.legacySection().serialize(description);
+            return Texts.toLegacy(description);
         }
 
         @Override

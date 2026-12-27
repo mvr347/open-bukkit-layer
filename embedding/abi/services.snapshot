@@ -1,4 +1,4 @@
-abi 1.2
+abi 1.3
 type PlaceholderFn = unsafeextern"C"fn(user:*mutc_void,player:*constUuid,params:Str,out:*constByteSink,)->Status
 type EconomyHasFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid,out:*mutBool)->Status
 type EconomyCreateFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid)->Status
@@ -84,13 +84,15 @@ struct GroupsListener size=32 align=8
   user: *mutc_void @8
   drop: Option<DropFn> @16
   changed: GroupsChangedFn @24
-struct ProtectionQuery size=64 align=8
+struct ProtectionQuery size=72 align=8
   size: u32 @0
   action: u32 @4
   player: Uuid @8
   world: WorldHandle @24
   pos: BlockPos @32
   target: Uuid @48
+  state: BlockState @64
+  entity_type: Key @68
 struct ProtectionSpec size=32 align=8
   size: u32 @0
   priority: u32 @4

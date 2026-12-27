@@ -15,12 +15,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEntities;
+import org.openbukkit.abi.SoulInterop;
 import org.openbukkit.abi.SoulServices;
 import org.openbukkit.jvm.Native;
 
@@ -592,9 +594,20 @@ public final class NativeServices {
         /**
          * One of {@code SoulServices.protection_answer} for {@code player} (null: none) doing
          * {@code action} ({@code SoulServices.protection_action}) at a block; {@code target} is the
-         * entity a damage hits (null otherwise).
+         * entity that is hit or used, {@code block} the block that is used, broken or placed and
+         * {@code type} the kind of the entity ({@code UNKNOWN}: one the API does not have), each null
+         * when the asking plugin does not name it.
          */
-        int check(UUID player, int action, World world, int x, int y, int z, UUID target);
+        int check(
+                UUID player,
+                int action,
+                World world,
+                int x,
+                int y,
+                int z,
+                UUID target,
+                Material block,
+                EntityType type);
     }
 
     private static volatile Protection protection;
@@ -630,6 +643,7 @@ public final class NativeServices {
      * The entity a protection question is about, for its type and what plugins noted on it; null when
      * it is unknown or cannot be read now. The question may come in the middle of another plugin's
      * callback, whose context reads nothing meanwhile: this thread's own context asks the server then.
+     * That may wait for the entity's world, so a question that must not wait ends here.
      */
     public static Entity entity(World world, UUID id) {
         Player player = Layer.server.players.get(id);
@@ -639,6 +653,9 @@ public final class NativeServices {
         Entity npc = Npcs.facade(id);
         if (npc != null) {
             return npc;
+        }
+        if (!Ctx.mine() && PluginCalls.mustNotWait()) {
+            throw new MustNotWait();
         }
         var s = Native.scratch();
         MemorySegment entity = s.uuid(id);
@@ -650,6 +667,15 @@ public final class NativeServices {
         String name = Api.keyName(kind.get(JAVA_INT, 0));
         EntityType type = name == null ? null : VEntity.typeOf(name);
         return type == null ? null : VEntity.create((VWorld) world, id, type);
+    }
+
+    /** The answer needs a world this thread must not wait for. */
+    private static final class MustNotWait extends RuntimeException {
+        private static final long serialVersionUID = 1;
+
+        MustNotWait() {
+            super("the answer needs a world this thread must not wait for", null, false, false);
+        }
     }
 
     /** Withdraws the layer's protection. */
@@ -669,6 +695,10 @@ public final class NativeServices {
             int answer = SoulServices.PROTECTION_ANSWER_ABSTAIN;
             if (p != null && world != null) {
                 long pos = SoulServices.ProtectionQuery.pos;
+                // a host before services 1.3 passes a shorter record
+                boolean named = q.get(JAVA_INT, SoulServices.ProtectionQuery.size) >= SoulServices.ProtectionQuery.SIZE;
+                int state = named ? q.get(JAVA_INT, SoulServices.ProtectionQuery.state) : SoulCore.BLOCK_STATE_NONE;
+                int type = named ? q.get(JAVA_INT, SoulServices.ProtectionQuery.entity_type) : 0;
                 answer = p.check(
                         nonZero(Native.uuid(q.asSlice(SoulServices.ProtectionQuery.player, SoulCore.Uuid.SIZE))),
                         q.get(JAVA_INT, SoulServices.ProtectionQuery.action),
@@ -676,10 +706,14 @@ public final class NativeServices {
                         q.get(JAVA_INT, pos + SoulCore.BlockPos.x),
                         q.get(JAVA_INT, pos + SoulCore.BlockPos.y),
                         q.get(JAVA_INT, pos + SoulCore.BlockPos.z),
-                        nonZero(Native.uuid(q.asSlice(SoulServices.ProtectionQuery.target, SoulCore.Uuid.SIZE))));
+                        nonZero(Native.uuid(q.asSlice(SoulServices.ProtectionQuery.target, SoulCore.Uuid.SIZE))),
+                        state == SoulCore.BLOCK_STATE_NONE ? null : Materials.of(state),
+                        type == 0 ? null : VEntityBase.typeOfKind(type));
             }
             out.reinterpret(4).set(JAVA_INT, 0, answer);
             return SoulCore.STATUS_OK;
+        } catch (MustNotWait e) {
+            return SoulInterop.INTEROP_STATUS_BUSY;
         } catch (Throwable t) {
             return failed("A protection check", t);
         }

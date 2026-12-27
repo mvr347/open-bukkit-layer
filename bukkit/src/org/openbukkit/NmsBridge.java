@@ -121,19 +121,6 @@ final class NmsBridge extends NmsWorldHost {
         return Nms.server();
     }
 
-    static NmsMode.WirePacket wire(Object packet) {
-        if (!(packet instanceof net.minecraft.network.protocol.Packet<?> p)) {
-            return null;
-        }
-        byte[] body = Nms.encode(p);
-        return body == null
-                ? null
-                : new NmsMode.WirePacket(
-                        p.type().id().getPath(),
-                        p.type().flow() == net.minecraft.network.protocol.PacketFlow.CLIENTBOUND,
-                        body);
-    }
-
     static Object commandSource(org.bukkit.command.CommandSender sender) {
         if (sender instanceof VPlayer p) {
             return ((net.minecraft.server.level.ServerPlayer) handle(p)).createCommandSourceStack();
@@ -747,6 +734,16 @@ final class NmsBridge extends NmsWorldHost {
     }
 
     @Override
+    public double attributeMax(String attribute) {
+        return VEntityCore.attributeMax(attribute);
+    }
+
+    @Override
+    public boolean attributeMax(String attribute, double max) {
+        return VEntityCore.setAttributeMax(attribute, max);
+    }
+
+    @Override
     public void registerAttribute(UUID entity, String attribute) {
         org.bukkit.attribute.Attribute a =
                 org.bukkit.Registry.ATTRIBUTE.get(org.bukkit.NamespacedKey.fromString(attribute));
@@ -801,6 +798,11 @@ final class NmsBridge extends NmsWorldHost {
         return generator == null
                 ? vanilla
                 : new org.bukkit.craftbukkit.generator.CustomChunkGenerator(level, vanilla, generator);
+    }
+
+    @Override
+    public java.nio.file.Path dimensionFolder(String dimension) {
+        return world(dimension).getWorldPath();
     }
 
     @Override
@@ -1327,7 +1329,9 @@ final class NmsBridge extends NmsWorldHost {
         if (now == null) {
             return (T) ItemStack.EMPTY;
         }
-        return now.equals(left) ? rest : (T) org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(now);
+        return VItemStack.unchanged(now, left)
+                ? rest
+                : (T) org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(now);
     }
 
     @Override

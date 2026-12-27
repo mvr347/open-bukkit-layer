@@ -387,7 +387,7 @@ public interface VPlayerPaper extends Player, VEntityCombat.KCombat, VEntityComb
         if (((VPlayer) this).answersKept()) {
             return ((VPlayer) this).finalVirtualHost();
         }
-        if (!isValid() || !NativeProps.hasPlayers()) {
+        if (!VEntityBase.there(this) || !NativeProps.hasPlayers()) {
             return null;
         }
         var s = Native.scratch();

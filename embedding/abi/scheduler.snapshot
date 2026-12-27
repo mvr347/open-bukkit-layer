@@ -1,6 +1,7 @@
-abi 1.2
+abi 1.3
 type TaskFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx)->Status
 const task_flag::BETWEEN_TICKS: u32 = 1
+const task_flag::CONCURRENT: u32 = 2
 struct TaskSpec size=104 align=8
   size: u32 @0
   owner: Owner @8

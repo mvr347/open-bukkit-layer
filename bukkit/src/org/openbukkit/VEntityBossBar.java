@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
@@ -105,8 +104,7 @@ final class VEntityBossBar implements BossBar {
 
     @Override
     public String getTitle() {
-        return LegacyComponentSerializer.legacySection()
-                .serialize(GsonComponentSerializer.gson().deserialize(info().name()));
+        return Texts.toLegacy(GsonComponentSerializer.gson().deserialize(info().name()));
     }
 
     @Override
@@ -116,7 +114,7 @@ final class VEntityBossBar implements BossBar {
                 SoulBossBars.set_entity_bar_name(
                         Ctx.current(),
                         s.uuid(entity),
-                        s.text(Texts.legacyJson(title == null ? "" : title), SoulCore.TEXT_FORMAT_JSON)),
+                        s.text(Texts.json(Texts.fromText(title == null ? "" : title)), SoulCore.TEXT_FORMAT_JSON)),
                 "BossBar.setTitle");
     }
 

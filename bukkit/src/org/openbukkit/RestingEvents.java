@@ -47,6 +47,7 @@ final class RestingEvents {
         HEARD_BY[SoulEvents.EVENT_BLOCK_BURN] = new Class<?>[] {BlockBurnEvent.class};
         HEARD_BY[SoulEvents.EVENT_BLOCK_PHYSICS] = new Class<?>[] {BlockPhysicsEvent.class};
         HEARD_BY[SoulEvents.EVENT_BLOCK_REDSTONE] = new Class<?>[] {BlockRedstoneEvent.class};
+        HEARD_BY[SoulEvents.EVENT_VEHICLE_STEER] = new Class<?>[] {org.bukkit.event.player.PlayerMoveEvent.class};
         // removals of entities the layer watches come while it rests ({@link Facades})
         HEARD_BY[SoulEvents.EVENT_ENTITY_WORLD_CHANGE] = new Class<?>[] {
             com.destroystokyo.paper.event.entity.EntityAddToWorldEvent.class,

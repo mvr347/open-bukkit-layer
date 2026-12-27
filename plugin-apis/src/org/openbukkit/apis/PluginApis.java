@@ -37,6 +37,8 @@ import org.openbukkit.apis.PluginCallException.Code;
  * }
  * }</pre>
  *
+ * {@link #protection} asks the server's protection plugins, before your plugin changes blocks by itself.
+ *
  * <h2>Open or restricted?</h2>
  *
  * <ul>
@@ -159,7 +161,7 @@ public final class PluginApis {
             return () -> {};
         }
         long id = Bridge.listen(plugin, event, (bytes, cancelled) -> {
-            PluginEvent received = new PluginEvent(event, Data.decode(bytes), cancelled);
+            PluginEvent received = new PluginEvent(event, bytes, cancelled);
             try {
                 listener.handle(received);
             } catch (RuntimeException e) {
@@ -170,6 +172,11 @@ public final class PluginApis {
             return received.isCancelled();
         });
         return () -> Bridge.unlisten(plugin, id);
+    }
+
+    /** The protection plugins of this server, to ask whether a player may change or use something. */
+    public Protection protection() {
+        return new Protection(plugin);
     }
 
     private static String checked(String event) {

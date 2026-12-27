@@ -40,6 +40,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     static final long NO_CHUNK = Long.MIN_VALUE;
 
+    /** The new chunks whose populate event follows their entities' load event ({@link #packChunk}). */
+    final java.util.Set<Long> populating = new java.util.HashSet<>();
+
     static long packChunk(int x, int z) {
         return ((long) x << 32) | (z & 0xffffffffL);
     }
@@ -483,7 +486,7 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         List<Player> out = new ArrayList<>();
         for (VPlayer p : Layer.server.joinOrder) {
             // as Paper, the quit listeners still find the leaving player in its world
-            if (p.isValid() && p.worldId() == id) {
+            if (p.there() && p.worldId() == id) {
                 out.add(p);
             }
         }
@@ -1060,7 +1063,40 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
             throw new IllegalStateException("World.save requires a loaded world");
         }
         if (SoulWorlds.hostMinor() < 19) throw new UnsupportedOperationException("World.save requires worlds 1.19");
-        Ctx.check(SoulWorlds.save_now(Ctx.current(), Native.scratch().world(handle), flush ? 1 : 0), "World.save");
+        int status = SoulWorlds.save_now(Ctx.current(), Native.scratch().world(handle), flush ? 1 : 0);
+        if (status == SoulCore.STATUS_WRONG_OWNER && !flush && Ctx.mine()) {
+            saveBetweenTicks();
+            return;
+        }
+        Ctx.check(status, "World.save");
+    }
+
+    /** Whether a save asked for in an event waits for the end of the tick. */
+    private final java.util.concurrent.atomic.AtomicBoolean saveWaits = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * {@link #save()} in an event: Paper hands the chunks to its writer there and returns before
+     * they are on disk. Here a step of the world still runs (a chunk half loaded, an item on its way),
+     * so the save starts once the server is between ticks, one for all that asked by then.
+     */
+    private void saveBetweenTicks() {
+        if (!saveWaits.compareAndSet(false, true)) return;
+        try {
+            Layer.server.scheduler.betweenTicks(this::saveWaiting);
+        } catch (RuntimeException e) {
+            saveWaits.set(false);
+            throw e;
+        }
+    }
+
+    /** Starts the save that waits, if one does: also before the world unloads. */
+    final void saveWaiting() {
+        if (!saveWaits.get() || Layer.server.world(id) != this) return;
+        int status = SoulWorlds.save_now(Ctx.current(), Native.scratch().world(handle), 0);
+        if (status == SoulCore.STATUS_WRONG_OWNER) return;
+        // What the listeners of its WorldSaveEvent asked for is this save.
+        saveWaits.set(false);
+        Ctx.check(status, "World.save");
     }
 
     @Override

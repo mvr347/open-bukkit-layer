@@ -63,7 +63,7 @@ public abstract class VPlayerInventory extends VHumanInventory {
             return VPlayerInventory.kept(last);
         }
         String[] snbt = new String[1];
-        int status = player.isValid() ? EntityApi.slot(player.getUniqueId(), slot, snbt) : SoulCore.STATUS_NOT_FOUND;
+        int status = player.there() ? EntityApi.slot(player.getUniqueId(), slot, snbt) : SoulCore.STATUS_NOT_FOUND;
         if (status == SoulCore.STATUS_NOT_FOUND) {
             // the read waited for the world while the player quit
             last = player.finalSlot(slot);
@@ -128,6 +128,16 @@ public abstract class VPlayerInventory extends VHumanInventory {
 
     @Override
     void put(int index, VItemStack stack) {
+        put(index, stack, false);
+    }
+
+    /** As Paper: the player goes on eating or shooting with the changed stack. */
+    @Override
+    void change(int index, VItemStack stack) {
+        put(index, stack, true);
+    }
+
+    private void put(int index, VItemStack stack, boolean kept) {
         if (index >= SLOTS.length && index != MAIN_HAND) {
             // as Paper: reading past the end is empty, writing fails
             throw new ArrayIndexOutOfBoundsException(index);
@@ -136,7 +146,7 @@ public abstract class VPlayerInventory extends VHumanInventory {
         player.requireSession();
         WornItem.replace(player, this, index);
         MenuStates.checkInventory(
-                EntityApi.setSlot(player.getUniqueId(), slotName(index), VItemStack.snbt(stack)),
+                EntityApi.setSlot(player.getUniqueId(), slotName(index), VItemStack.snbt(stack), kept),
                 "PlayerInventory.setItem");
     }
 

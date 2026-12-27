@@ -354,6 +354,62 @@ public final class Snbt {
         }
     }
 
+    /**
+     * Whether two parsed values are the same NBT, whatever the order of a compound's keys; a boolean is the
+     * byte the server has for it.
+     */
+    static boolean same(Object a, Object b) {
+        if (a instanceof Map<?, ?> x && b instanceof Map<?, ?> y) {
+            if (x.size() != y.size()) {
+                return false;
+            }
+            for (var e : x.entrySet()) {
+                Object other = y.get(e.getKey());
+                if (other == null || !same(e.getValue(), other)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof List<?> x && b instanceof List<?> y) {
+            if (x.size() != y.size()) {
+                return false;
+            }
+            for (int i = 0; i < x.size(); i++) {
+                if (!same(x.get(i), y.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return java.util.Objects.deepEquals(bool(a), bool(b));
+    }
+
+    /** A hash that is equal for {@link #same} values. */
+    static int hash(Object v) {
+        return switch (v) {
+            case Map<?, ?> m -> {
+                int h = 0;
+                for (var e : m.entrySet()) {
+                    h += e.getKey().hashCode() ^ hash(e.getValue());
+                }
+                yield h;
+            }
+            case List<?> l -> {
+                int h = 1;
+                for (Object x : l) {
+                    h = h * 31 + hash(x);
+                }
+                yield h;
+            }
+            case null, default -> java.util.Arrays.deepHashCode(new Object[] {bool(v)});
+        };
+    }
+
+    private static Object bool(Object v) {
+        return v instanceof Boolean on ? (Object) (byte) (on ? 1 : 0) : v;
+    }
+
     private static void key(StringBuilder b, String k) {
         boolean bare = !k.isEmpty();
         for (int n = 0; n < k.length() && bare; n++) {

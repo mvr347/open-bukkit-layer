@@ -185,9 +185,11 @@ for compat in compat/*/; do
     fi
     cp="${CLASSES[jvm]}:${CLASSES[bukkit]}:$CLASSPATH_LIBS:$CLASSPATH_COMPAT:$CLASSPATH_MC$STUBS"
     classes "compat-$name"
-    step "compat-$name" "$needs" compile "compat-$name" "$cp" "$compat/src"
+    sources=("$compat/src")
+    [[ ! -d "$compat/test" ]] || sources+=("$compat/test")
+    step "compat-$name" "$needs" compile "compat-$name" "$cp" "${sources[@]}"
 done
-EXAMPLES="examples/hello/src examples/bench/src examples/writeload/src examples/probe/src examples/behave/src examples/registries/src examples/containers/src examples/clientviews/src examples/connectpacks/src examples/servercommands/src examples/worldguard/src examples/otherworlds/src examples/attributes/src"
+EXAMPLES="examples/hello/src examples/bench/src examples/writeload/src examples/probe/src examples/behave/src examples/registries/src examples/containers/src examples/clientviews/src examples/connectpacks/src examples/servercommands/src examples/laterlisteners/src examples/worldguard/src examples/otherworlds/src examples/attributes/src"
 classes examples
 # shellcheck disable=SC2086
 step examples "" compile examples "$CLASSPATH_LIBS" $EXAMPLES

@@ -22,7 +22,8 @@ final class SelfTestWorldNames {
     }
 
     /** Worlds of other plugins never share a name with a listed world. */
-    private static void unique() {
+    private static void unique(File dir) {
+        KeptWorldNames none = new KeptWorldNames(new File(dir, "none.yml"));
         List<VWorld> listed = new java.util.ArrayList<>();
         String[][] worlds = {
             {"minecraft:the_nether", "false", "world_nether"},
@@ -36,7 +37,7 @@ final class SelfTestWorldNames {
             {"e:f", "true", "e:f"},
         };
         for (String[] w : worlds) {
-            String name = WorldNames.unique(w[0], w[1].equals("true"), listed);
+            String name = WorldNames.unique(w[0], w[1].equals("true"), listed, none);
             check(name.equals(w[2]), w[0] + " is named " + name);
             try {
                 listed.add((VWorld) VWorld.NEW.invokeExact(0L, w[0], name));
@@ -44,7 +45,38 @@ final class SelfTestWorldNames {
                 throw new AssertionError(t);
             }
         }
-        check(WorldNames.unique("c:d", true, listed).equals("world_c_d"), "a listed world keeps its name");
+        check(WorldNames.unique("c:d", true, listed, none).equals("world_c_d"), "a listed world keeps its name");
+    }
+
+    /** Worlds that share a name have theirs again after a restart, whichever loads first. */
+    private static void restarts(File dir) throws IOException {
+        File file = new File(dir, "openbukkit/world-names.yml");
+        String[] keys = {"a:b_c.d", "a_b:c.d", "minecraft:a_b_c.d"};
+        String[] names = {"a_b_c.d", "world_a_b_c.d", "world_minecraft_a_b_c.d"};
+        KeptWorldNames first = new KeptWorldNames(file);
+        for (int i = 0; i < keys.length; i++) {
+            File folder = new File(dir, "w" + i);
+            Files.createDirectory(folder.toPath());
+            String name = WorldNames.unique(keys[i], true, List.of(), first);
+            check(name.equals(names[i]), keys[i] + " is named " + name);
+            first.keep(keys[i], name, folder.getPath());
+        }
+        for (int i = keys.length - 1; i >= 0; i--) {
+            String name = WorldNames.unique(keys[i], true, List.of(), new KeptWorldNames(file));
+            check(name.equals(names[i]), keys[i] + " is named " + name + " after a restart");
+        }
+        Files.delete(new File(dir, "w0").toPath());
+        KeptWorldNames later = new KeptWorldNames(file);
+        String name = WorldNames.unique("a_b:c.d", true, List.of(), later);
+        check(name.equals(names[1]), "a world keeps its name when the other one is deleted: " + name);
+        name = WorldNames.unique("a_b_c:d", true, List.of(), later);
+        check(name.equals("a_b_c_d"), "an own name is free: " + name);
+        name = WorldNames.unique("a:b_c.d", true, List.of(), later);
+        check(name.equals(names[0]), "the name of a deleted world is free: " + name);
+        Files.delete(new File(dir, "w1").toPath());
+        Files.delete(new File(dir, "w2").toPath());
+        Files.delete(file.toPath());
+        Files.delete(file.getParentFile().toPath());
     }
 
     static void run() throws IOException {
@@ -55,10 +87,11 @@ final class SelfTestWorldNames {
         check(VWorld.defaultName("worlds:scen", true).equals("worlds_scen"), "plugin world");
         check(VWorld.defaultName("minecraft:lobby", true).equals("lobby"), "extra world");
         check(WorldNames.legacyName("worlds:scen").equals("world_worlds_scen"), "former name");
-        unique();
 
         File dir = Files.createTempDirectory("world-names").toFile();
         try {
+            unique(dir);
+            restarts(dir);
             File bukkit = new File(dir, "bukkit.yml");
             File spigot = new File(dir, "spigot.yml");
             Files.writeString(

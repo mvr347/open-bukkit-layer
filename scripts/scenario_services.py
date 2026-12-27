@@ -63,11 +63,20 @@ class Services:
         self.temp = tempfile.mkdtemp(prefix="mariadb-")
         data, sock = os.path.join(self.dir, "mariadb"), os.path.join(self.temp, "sock")
         user = getpass.getuser()
-        subprocess.run(["mariadb-install-db", "--no-defaults", f"--datadir={data}", f"--user={user}",
-                        "--auth-root-authentication-method=normal", "--skip-test-db"],
-                       check=True, capture_output=True)
+        # A starting MariaDB deletes every "#sql*" file in its temporary folder, also those of
+        # another one that is being set up there: each gets a folder of its own.
+        tmp = os.path.join(self.temp, "tmp")
+        os.mkdir(tmp)
+        made = subprocess.run(["mariadb-install-db", "--no-defaults", f"--datadir={data}", f"--user={user}",
+                               f"--tmpdir={tmp}",
+                               "--auth-root-authentication-method=normal", "--skip-test-db"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        if made.returncode:
+            # The cause stands above the general help it ends with.
+            lines = [x for x in made.stdout.splitlines() if "ERROR" in x or "rror:" in x] or made.stdout.splitlines()
+            raise RuntimeError(f"service mariadb: mariadb-install-db: exit {made.returncode}: {' | '.join(lines[:8])}")
         mariadbd = shutil.which("mariadbd") or "/usr/sbin/mariadbd"
-        self.spawn("mariadb", [mariadbd, "--no-defaults", f"--datadir={data}", f"--socket={sock}",
+        self.spawn("mariadb", [mariadbd, "--no-defaults", f"--datadir={data}", f"--socket={sock}", f"--tmpdir={tmp}",
                                f"--port={self.ports['mysql_port']}", "--bind-address=127.0.0.1",
                                f"--user={user}", f"--pid-file={data}/mariadbd.pid", "--skip-name-resolve",
                                "--performance-schema=OFF", "--innodb-buffer-pool-size=16M"])

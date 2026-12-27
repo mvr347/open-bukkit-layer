@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.openbukkit.Events.uuid;
@@ -52,13 +51,10 @@ final class BlockSystemEventsMore {
         Block block = block(w, pos(e, SoulEvents.BlockBreakBlockEvent.pos));
         Block source = block(w, pos(e, SoulEvents.BlockBreakBlockEvent.source));
         List<ItemStack> drops = WorldEvents.stacks(e, SoulEvents.BlockBreakBlockEvent.drops);
-        List<ItemStack> before = BlockSystemEvents.copy(drops);
         var event = new BlockBreakBlockEvent(block, source, drops);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getDrops().equals(before)) {
-                WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.BlockBreakBlockEvent.drops_out), event.getDrops());
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e, SoulEvents.BlockBreakBlockEvent.drops, SoulEvents.BlockBreakBlockEvent.drops_out, drops));
     }
 
     private static Events.State progress(MemorySegment e) {
@@ -98,7 +94,6 @@ final class BlockSystemEventsMore {
             return null;
         }
         List<ItemStack> drops = WorldEvents.stacks(e, SoulEvents.ShearBlockEvent.drops);
-        List<ItemStack> before = BlockSystemEvents.copy(drops);
         EquipmentSlot hand =
                 e.get(JAVA_INT, SoulEvents.ShearBlockEvent.hand) == 0 ? EquipmentSlot.HAND : EquipmentSlot.OFF_HAND;
         var event = new PlayerShearBlockEvent(
@@ -107,11 +102,9 @@ final class BlockSystemEventsMore {
                 WorldEvents.stack(e, SoulEvents.ShearBlockEvent.item),
                 hand,
                 drops);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getDrops().equals(before)) {
-                WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.ShearBlockEvent.drops_out), event.getDrops());
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e, SoulEvents.ShearBlockEvent.drops, SoulEvents.ShearBlockEvent.drops_out, drops));
     }
 
     private static Events.State target(MemorySegment e) {

@@ -1,4 +1,4 @@
-abi 1.12
+abi 1.15
 const tick_flag::FROZEN: u32 = 1
 const tick_flag::SPRINTING: u32 = 2
 const tick_flag::STEPPING: u32 = 4
@@ -9,6 +9,11 @@ const access_list::WHITELIST: u32 = 1
 const access_list::BAN: u32 = 2
 const access_list::IP_BAN: u32 = 3
 const access_list::WHITELIST_ON: u32 = 4
+const server_setting::WHITELIST: u32 = 0
+const server_setting::WHITELIST_ENFORCED: u32 = 1
+const server_setting::IDLE_TIMEOUT: u32 = 2
+const server_setting::MAX_PLAYERS: u32 = 3
+const server_setting::DEFAULT_GAME_MODE: u32 = 4
 struct ServerStats size=48 align=8
   size: u32 @0
   tick: u64 @8
@@ -45,7 +50,7 @@ struct AccessEntry size=56 align=8
   player: Uuid @8
   name: Str @24
   reason: Str @40
-struct Server size=304 align=8
+struct Server size=344 align=8
   stats(plugin:PluginId)->ServerStats [global] @8
   set_motd(plugin:PluginId,motd:Text) [global] @16
   broadcast(plugin:PluginId,message:Text) [global] @24
@@ -83,3 +88,8 @@ struct Server size=304 align=8
   version(plugin:PluginId)->Each<ServerVersion> [global] @280
   motd(plugin:PluginId)->Str [global] @288
   resources(plugin:PluginId)->ServerResources [global] @296
+  set_setting(plugin:PluginId,setting:u32,value:i32) [global] @304
+  access_write(plugin:PluginId,entry:In<AccessEntry>,add:Bool) [global] @312
+  reload_whitelist(plugin:PluginId) [global] @320
+  utc_offset(plugin:PluginId,unix_ms:i64)->i32 [global] @328
+  uptime(plugin:PluginId)->u64 [global] @336

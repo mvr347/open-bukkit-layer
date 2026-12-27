@@ -636,6 +636,34 @@ public final class NmsMode {
         }
     }
 
+    /** A world is saved: with it what plugins keep in {@code getDataStorage()}. */
+    static void saveData(VWorld world) {
+        if (running()) {
+            org.openbukkit.nms.Nms.saveData(world.dimensionKey());
+        }
+    }
+
+    /** {@link #saveData} at once: the world unloads, its folder may be deleted right after. */
+    static void closeData(VWorld world) {
+        if (running()) {
+            org.openbukkit.nms.Nms.closeData(world.dimensionKey());
+        }
+    }
+
+    /** {@link #saveData} of all worlds at once: the layer stops, its plugins are disabled. */
+    static void saveAllData() {
+        if (running()) {
+            org.openbukkit.nms.Nms.saveAllData();
+        }
+    }
+
+    /** The plugins' network handlers see the end of the connections closed so far, for a moment at most. */
+    static void awaitCloses() {
+        if (running()) {
+            org.openbukkit.nms.Nms.awaitCloses();
+        }
+    }
+
     /** Ends NMS mode's threads (the layer is unloaded). */
     static void unload() {
         if (attached) {
@@ -675,6 +703,7 @@ public final class NmsMode {
                         int tick = Layer.server.getCurrentTick();
                         VFolia.tick = tick;
                         org.openbukkit.nms.PaperMembers.serverTick(tick);
+                        org.openbukkit.nms.AttributeMaxima.tick();
                     },
                     0,
                     1,
@@ -686,6 +715,16 @@ public final class NmsMode {
         } catch (Throwable t) {
             off = "the shadow server failed to start: " + t;
             Native.log(SoulCore.LOG_LEVEL_ERROR, "NMS mode is off: " + Native.trace(t));
+        }
+    }
+
+    /**
+     * Before an attribute is written and after a plugin loaded or enabled: the server gets the
+     * maxima plugins changed in Mojang's attributes ({@code RangedAttribute.maxValue}).
+     */
+    static void syncAttributeMaxima() {
+        if (attached) {
+            org.openbukkit.nms.AttributeMaxima.sync();
         }
     }
 
@@ -776,7 +815,12 @@ public final class NmsMode {
      * mode, for anything else than a packet and for a packet the play protocol cannot encode.
      */
     public static WirePacket wire(Object packet) {
-        return attached() && packet != null ? NmsBridge.wire(packet) : null;
+        return attached() && packet != null ? NmsPackets.wire(packet) : null;
+    }
+
+    /** Mojang's packet object of a play packet's wire body ({@code PacketContainer.getHandle()}); null when it has none. */
+    public static Object packet(boolean clientbound, byte[] body) {
+        return attached() ? NmsPackets.packet(clientbound, body) : null;
     }
 
     /** The shadow server ({@code CraftServer.getServer()}). */

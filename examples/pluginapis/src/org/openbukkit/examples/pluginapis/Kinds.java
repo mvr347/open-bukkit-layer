@@ -237,13 +237,14 @@ final class Kinds {
     /** What one call costs, from every kind to every kind. */
     void bench() {
         List<String> from = List.of("apisclient", "apis-rust", "apis-wasm");
-        List<String> to = List.of("apis-native", "apisshop", "apis-rust", "apis-wasm");
+        List<String> to = List.of("apis-native", "apisshop", "apis-rust", "apis-wasm", SECOND_WASM);
         for (String by : from) {
             for (String target : to) {
-                if (by.equals(target)) {
+                // Every kind calls every kind; the second WebAssembly plugin is for calls between two.
+                if (by.equals(target) || (target.equals(SECOND_WASM) && !by.equals("apis-wasm"))) {
                     continue;
                 }
-                for (int bytes : new int[] {0, 1000}) {
+                for (int bytes : new int[] {0, 1000, 8192}) {
                     Data data = bytes == 0 ? DIAMOND : new Data().with("bytes", new byte[bytes]);
                     long best = Long.MAX_VALUE;
                     List<Long> all = new ArrayList<>();
@@ -263,6 +264,7 @@ final class Kinds {
     }
 
     private static final int TIMES = 500;
+    private static final String SECOND_WASM = "apis-wasm-2";
 
     private long own(PluginApi to, Data data) {
         long start = System.nanoTime();

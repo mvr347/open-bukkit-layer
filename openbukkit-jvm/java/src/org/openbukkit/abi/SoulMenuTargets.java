@@ -81,14 +81,12 @@ public final class SoulMenuTargets {
     /** menu_targets.identity [read(world, pos)] -> u32 (normal). */
     public static int identity(MemorySegment ctx, MemorySegment world, MemorySegment pos, MemorySegment out) {
         if (Native.CHECKS) WaitGuard.enter("menu_targets.identity");
-        Native.bump();
         try {
             return (int) H_identity.H.invokeExact(ctx, world, pos, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
             if (Native.CHECKS) WaitGuard.leave();
-            Native.bump();
         }
     }
 

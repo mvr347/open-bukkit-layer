@@ -221,7 +221,7 @@ public final class VEntityKinds {
     }
 
     /** Changes the data of an entity the server does not have (removed, detached or in a shadow); false for one it has. */
-    private static boolean changedHere(Entity e, java.util.function.Consumer<Map<String, Object>> change) {
+    static boolean changedHere(Entity e, java.util.function.Consumer<Map<String, Object>> change) {
         if (VEntity.editRemoved(e, change)) {
             return true;
         }

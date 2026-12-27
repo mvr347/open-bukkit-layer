@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.openbukkit.Events.str;
 import static org.openbukkit.Events.uuid;
@@ -247,7 +246,7 @@ final class PlayerMenuEvents {
         if (main && p.toldSlots != null) {
             int index = slot % MAIN_SLOTS;
             before = p.toldSlots[index];
-            if (now.equals(before)) {
+            if (VItemStack.unchanged(now, before)) {
                 return null;
             }
             p.toldSlots[index] = now.clone();
@@ -273,7 +272,6 @@ final class PlayerMenuEvents {
         }
         String type = str(e, SoulEvents.MenuSelectEvent.menu_type);
         String id = str(e, SoulEvents.MenuSelectEvent.key);
-        MemorySegment out = e.get(ADDRESS, SoulEvents.MenuSelectEvent.key_out);
         if (type.equals("minecraft:stonecutter")) {
             if (!Events.listens(PlayerStonecutterRecipeSelectEvent.class)
                     || !(recipe(id) instanceof StonecuttingRecipe recipe)
@@ -281,10 +279,14 @@ final class PlayerMenuEvents {
                 return null;
             }
             var event = new PlayerStonecutterRecipeSelectEvent(p, inv, recipe);
-            return EventStates.Fire.of(
-                    e,
-                    event,
-                    written(id, () -> event.getStonecuttingRecipe().getKey().toString(), out));
+            return EventStates.Fire.of(e, event)
+                    .shares(selected(
+                            e,
+                            () -> event.getStonecuttingRecipe().getKey().toString(),
+                            now -> {
+                                if (recipe(now) instanceof StonecuttingRecipe r) event.setStonecuttingRecipe(r);
+                            },
+                            id));
         }
         NamespacedKey key = NamespacedKey.fromString(id);
         PatternType pattern = key == null ? null : Registry.BANNER_PATTERN.get(key);
@@ -295,20 +297,25 @@ final class PlayerMenuEvents {
             return null;
         }
         var event = new PlayerLoomPatternSelectEvent(p, inv, pattern);
-        return EventStates.Fire.of(
-                e, event, written(id, () -> event.getPatternType().getKey().toString(), out));
+        return EventStates.Fire.of(e, event)
+                .shares(selected(
+                        e,
+                        () -> event.getPatternType().getKey().toString(),
+                        now -> {
+                            NamespacedKey k = NamespacedKey.fromString(now);
+                            PatternType other = k == null ? null : Registry.BANNER_PATTERN.get(k);
+                            if (other != null) event.setPatternType(other);
+                        },
+                        id));
     }
 
-    /** Writes a text through a {@code TextOut} when it changed since it was last written. */
-    private static Runnable written(String first, java.util.function.Supplier<String> now, MemorySegment out) {
-        String[] last = {first};
-        return () -> {
-            String v = now.get();
-            if (!v.equals(last[0])) {
-                last[0] = v;
-                Events.setText(out, v, SoulCore.TEXT_FORMAT_PLAIN);
-            }
-        };
+    /** The id of the selected recipe or pattern. */
+    private static Shared<String> selected(
+            MemorySegment e,
+            java.util.function.Supplier<String> ours,
+            java.util.function.Consumer<String> set,
+            String first) {
+        return Shared.text(e, SoulEvents.MenuSelectEvent.key, SoulEvents.MenuSelectEvent.key_out, ours, set, first);
     }
 
     private static PotionEffectType effect(int key) {
@@ -390,8 +397,8 @@ final class PlayerMenuEvents {
                 return null;
             }
             var event = new PlayerInsertLecternBookEvent(p, block, book);
-            return EventStates.Fire.of(
-                    e, event, ContainerEvents.stackBack(e, SoulEvents.LecternEvent.book, event::getBook, book));
+            return EventStates.Fire.of(e, event)
+                    .shares(Shared.stack(e, SoulEvents.LecternEvent.book, event::getBook, event::setBook, book));
         }
         boolean take = kind == SoulEvents.EVENT_LECTERN_TAKE;
         VInventoryView view = p.openView;

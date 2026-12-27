@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
@@ -10,9 +9,11 @@ import static org.openbukkit.Events.uuid;
 import static org.openbukkit.WorldEvents.block;
 import static org.openbukkit.WorldEvents.pos;
 
+import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import io.papermc.paper.event.entity.EntityPortalReadyEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
+import io.papermc.paper.event.server.WhitelistStateUpdateEvent;
 import io.papermc.paper.event.world.WorldDifficultyChangeEvent;
 import io.papermc.paper.event.world.WorldGameRuleChangeEvent;
 import io.papermc.paper.event.world.border.WorldBorderBoundsChangeEvent;
@@ -69,6 +70,8 @@ final class WorldSystemEvents {
         m.put(SpawnChangeEvent.class, SoulEvents.EVENT_SPAWN_CHANGE);
         m.put(WorldDifficultyChangeEvent.class, SoulEvents.EVENT_DIFFICULTY_CHANGE);
         m.put(WorldGameRuleChangeEvent.class, SoulEvents.EVENT_GAME_RULE_CHANGE);
+        m.put(WhitelistToggleEvent.class, SoulEvents.EVENT_WHITELIST_TOGGLE);
+        m.put(WhitelistStateUpdateEvent.class, SoulEvents.EVENT_WHITELIST_CHANGE);
         m.put(WorldBorderBoundsChangeEvent.class, SoulEvents.EVENT_BORDER_SIZE_CHANGE);
         m.put(WorldBorderBoundsChangeFinishEvent.class, SoulEvents.EVENT_BORDER_SIZE_FINISH);
         m.put(WorldBorderCenterChangeEvent.class, SoulEvents.EVENT_BORDER_CENTER_CHANGE);
@@ -91,6 +94,8 @@ final class WorldSystemEvents {
             case SoulEvents.EVENT_SPAWN_CHANGE -> spawn(h.reinterpret(SoulEvents.SpawnChangeEvent.SIZE));
             case SoulEvents.EVENT_DIFFICULTY_CHANGE -> difficulty(h.reinterpret(SoulEvents.DifficultyEvent.SIZE));
             case SoulEvents.EVENT_GAME_RULE_CHANGE -> gameRule(h.reinterpret(SoulEvents.GameRuleEvent.SIZE));
+            case SoulEvents.EVENT_WHITELIST_TOGGLE -> whitelist(h.reinterpret(SoulEvents.WhitelistToggleEvent.SIZE));
+            case SoulEvents.EVENT_WHITELIST_CHANGE -> listed(h.reinterpret(SoulEvents.WhitelistChangeEvent.SIZE));
             case SoulEvents.EVENT_BORDER_SIZE_CHANGE,
                     SoulEvents.EVENT_BORDER_SIZE_FINISH,
                     SoulEvents.EVENT_BORDER_CENTER_CHANGE -> border(kind, h.reinterpret(SoulEvents.BorderEvent.SIZE));
@@ -159,7 +164,6 @@ final class WorldSystemEvents {
         var context =
                 new org.bukkit.loot.LootContext.Builder(at).lootedEntity(player).build();
         List<ItemStack> loot = WorldEvents.stacks(e, SoulEvents.LootEvent.drops);
-        List<ItemStack> before = BlockSystemEvents.copy(loot);
         var event = new LootGenerateEvent(
                 w,
                 player,
@@ -168,11 +172,9 @@ final class WorldSystemEvents {
                 context,
                 loot,
                 false);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getLoot().equals(before)) {
-                WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.LootEvent.drops_out), event.getLoot());
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e, SoulEvents.LootEvent.drops, SoulEvents.LootEvent.drops_out, event::getLoot, event::setLoot));
     }
 
     /** Set while Server.setRespawnWorld moves the respawn world: Paper fires no SpawnChangeEvent there. */
@@ -218,14 +220,34 @@ final class WorldSystemEvents {
         CommandSender sender = player != null ? player : Layer.server.getConsoleSender();
         String value = str(e, SoulEvents.GameRuleEvent.value);
         var event = new WorldGameRuleChangeEvent(w, sender, rule, value);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!value.equals(event.getValue())) {
-                Events.setText(
-                        e.get(ADDRESS, SoulEvents.GameRuleEvent.value_out),
-                        event.getValue(),
-                        org.openbukkit.abi.SoulCore.TEXT_FORMAT_PLAIN);
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.text(
+                        e,
+                        SoulEvents.GameRuleEvent.value,
+                        SoulEvents.GameRuleEvent.value_out,
+                        event::getValue,
+                        event::setValue,
+                        value));
+    }
+
+    /** {@code /whitelist on|off}, or another plugin; {@code Server.setWhitelist} fires its own. */
+    private static Events.State whitelist(MemorySegment e) {
+        return Events.listens(WhitelistToggleEvent.class)
+                ? EventStates.Fire.of(
+                        e, new WhitelistToggleEvent(e.get(JAVA_INT, SoulEvents.WhitelistToggleEvent.on) != 0))
+                : null;
+    }
+
+    /** {@code /whitelist add|remove}, or another plugin; {@code setWhitelisted} fires its own. */
+    private static Events.State listed(MemorySegment e) {
+        return Events.listens(WhitelistStateUpdateEvent.class)
+                ? EventStates.Fire.of(
+                        e,
+                        VOfflinePlayer.whitelistEvent(
+                                Events.uuid(e, SoulEvents.WhitelistChangeEvent.player),
+                                Events.str(e, SoulEvents.WhitelistChangeEvent.name),
+                                e.get(JAVA_INT, SoulEvents.WhitelistChangeEvent.add) != 0))
+                : null;
     }
 
     private static Events.State border(int kind, MemorySegment e) {

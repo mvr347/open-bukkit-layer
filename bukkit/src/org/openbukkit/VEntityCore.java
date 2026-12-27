@@ -41,7 +41,7 @@ final class VEntityCore {
     private static final java.util.Map<EntityType, float[]> DIMENSIONS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final float[] NO_DIMENSIONS = new float[0];
 
-    /** The type's default height and eye height, null for a type the server does not know. */
+    /** The type's default height, eye height and width, null for a type the server does not know. */
     static float[] dimensions(EntityType type) {
         float[] dims = DIMENSIONS.computeIfAbsent(type, t -> {
             NamespacedKey key = t.getKey();
@@ -54,7 +54,8 @@ final class VEntityCore {
             }
             return new float[] {
                 info.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulData.EntityTypeInfo.height),
-                info.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulData.EntityTypeInfo.eye_height)
+                info.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulData.EntityTypeInfo.eye_height),
+                info.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulData.EntityTypeInfo.width)
             };
         });
         return dims.length == 0 ? null : dims;
@@ -109,6 +110,26 @@ final class VEntityCore {
                 key == 0 ? SoulCore.STATUS_NOT_FOUND : SoulData.attribute(Native.plugin, key, info),
                 "Attribute " + name);
         return info;
+    }
+
+    /** The highest value of an attribute, as the server limits it now; NaN for an unknown one. */
+    static double attributeMax(String name) {
+        var s = Native.scratch();
+        MemorySegment info = s.alloc(SoulData.AttributeInfo.SIZE);
+        info.set(JAVA_INT, SoulData.AttributeInfo.size, (int) SoulData.AttributeInfo.SIZE);
+        int key = Api.key(name);
+        return key != 0 && SoulData.attribute(Native.plugin, key, info) == SoulCore.STATUS_OK
+                ? info.get(JAVA_DOUBLE, SoulData.AttributeInfo.max)
+                : Double.NaN;
+    }
+
+    /** Sets the highest value of an attribute for the whole server; false when it refuses the value. */
+    static boolean setAttributeMax(String name, double max) {
+        if (SoulData.hostMinor() < 13) {
+            return false;
+        }
+        int key = Api.key(name);
+        return key != 0 && SoulData.set_attribute_max(Native.plugin, key, max) == SoulCore.STATUS_OK;
     }
 
     /** The value of an attribute with this base and these modifiers ({@code AttributeInstance.calculateValue}). */

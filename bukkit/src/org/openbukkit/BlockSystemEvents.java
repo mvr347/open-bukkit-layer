@@ -24,6 +24,7 @@ import io.papermc.paper.event.block.PlayerShearBlockEvent;
 import io.papermc.paper.event.block.TargetHitEvent;
 import io.papermc.paper.event.block.VaultChangeStateEvent;
 import io.papermc.paper.event.entity.EntityCompostItemEvent;
+import io.papermc.paper.event.entity.EntityIgniteEvent;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -89,6 +90,7 @@ final class BlockSystemEvents {
         m.put(BellResonateEvent.class, SoulEvents.EVENT_BELL_RESONATE);
         m.put(BellRevealRaiderEvent.class, SoulEvents.EVENT_BELL_RESONATE);
         m.put(TNTPrimeEvent.class, SoulEvents.EVENT_TNT_PRIME);
+        m.put(EntityIgniteEvent.class, SoulEvents.EVENT_TNT_PRIME);
         m.put(com.destroystokyo.paper.event.block.TNTPrimeEvent.class, SoulEvents.EVENT_TNT_PRIME);
         m.put(SpongeAbsorbEvent.class, SoulEvents.EVENT_SPONGE_ABSORB);
         m.put(MoistureChangeEvent.class, SoulEvents.EVENT_MOISTURE_CHANGE);
@@ -304,18 +306,36 @@ final class BlockSystemEvents {
         return fire.apart();
     }
 
+    /** A sulfur cube whose swallowed TNT is about to be lit: no TNT event, as on Paper. */
+    private static Events.State ignite(MemorySegment e, VWorld w, UUID cube) {
+        if (!Events.listens(EntityIgniteEvent.class) || !(WorldEvents.entity(w, cube, null) instanceof Entity who)) {
+            return null;
+        }
+        int fuse = e.get(JAVA_INT, SoulEvents.TntPrimeEvent.fuse);
+        var event = new EntityIgniteEvent(who, fuse);
+        return EventStates.Fire.of(e, event, () -> e.set(JAVA_INT, SoulEvents.TntPrimeEvent.fuse, event.getFuseTime()))
+                .follows(JAVA_INT, SoulEvents.TntPrimeEvent.fuse, v -> event.setFuseTime(Math.max(1, (int) v)));
+    }
+
     private static Events.State tnt(MemorySegment e) {
         VWorld w = w(e, SoulEvents.TntPrimeEvent.world);
+        boolean named = NativeProps.hasEvents75();
+        if (w != null && named && !uuid(e, SoulEvents.TntPrimeEvent.cube).equals(WorldEvents.NIL)) {
+            return ignite(e, w, uuid(e, SoulEvents.TntPrimeEvent.cube));
+        }
         if (w == null
                 || !EventStates.listens(TNTPrimeEvent.class, com.destroystokyo.paper.event.block.TNTPrimeEvent.class)) {
             return null;
         }
         Block block = block(w, pos(e, SoulEvents.TntPrimeEvent.pos));
-        Entity entity = WorldEvents.entity(w, uuid(e, SoulEvents.TntPrimeEvent.entity), null);
+        int cause = e.get(JAVA_INT, SoulEvents.TntPrimeEvent.cause);
+        // Paper names the exploding entity or the projectile, not who is behind it.
+        boolean direct = named && (cause == SoulEvents.TNT_CAUSE_EXPLOSION || cause == SoulEvents.TNT_CAUSE_PROJECTILE);
+        Entity entity = WorldEvents.entity(
+                w, uuid(e, direct ? SoulEvents.TntPrimeEvent.direct : SoulEvents.TntPrimeEvent.entity), null);
         Block source = e.get(JAVA_INT, SoulEvents.TntPrimeEvent.has_source) != 0
                 ? block(w, pos(e, SoulEvents.TntPrimeEvent.source))
                 : null;
-        int cause = e.get(JAVA_INT, SoulEvents.TntPrimeEvent.cause);
         TNTPrimeEvent.PrimeCause primeCause = switch (cause) {
             case SoulEvents.TNT_CAUSE_REDSTONE -> TNTPrimeEvent.PrimeCause.REDSTONE;
             case SoulEvents.TNT_CAUSE_PLAYER -> TNTPrimeEvent.PrimeCause.PLAYER;
@@ -329,17 +349,12 @@ final class BlockSystemEvents {
         if (Events.listens(TNTPrimeEvent.class)) {
             events.add(new TNTPrimeEvent(block, primeCause, entity, source));
         }
-        if (Events.listens(com.destroystokyo.paper.event.block.TNTPrimeEvent.class)) {
-            var reason = switch (cause) {
-                case SoulEvents.TNT_CAUSE_REDSTONE ->
-                    com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.REDSTONE;
-                case SoulEvents.TNT_CAUSE_EXPLOSION ->
-                    com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.EXPLOSION;
-                case SoulEvents.TNT_CAUSE_PROJECTILE ->
-                    com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.PROJECTILE;
-                case SoulEvents.TNT_CAUSE_PLAYER -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.ITEM;
-                default -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE;
-            };
+        // Paper's older event comes only for fire and for what a dragon flies through.
+        if ((cause == SoulEvents.TNT_CAUSE_FIRE || entity instanceof org.bukkit.entity.EnderDragon)
+                && Events.listens(com.destroystokyo.paper.event.block.TNTPrimeEvent.class)) {
+            var reason = cause == SoulEvents.TNT_CAUSE_FIRE
+                    ? com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE
+                    : com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.EXPLOSION;
             events.add(new com.destroystokyo.paper.event.block.TNTPrimeEvent(block, reason, entity));
         }
         return new EventStates.Fire(e, events, null);
@@ -582,21 +597,22 @@ final class BlockSystemEvents {
             if (!(entity instanceof LivingEntity l)) {
                 return null;
             }
-            ItemStack[] written = {item.clone()};
             var event = new BlockDispenseArmorEvent(block, item, l);
-            return EventStates.Fire.of(e, event, () -> {
-                if (!event.getItem().equals(written[0])) {
-                    written[0] = event.getItem().clone();
-                    e.set(JAVA_LONG, SoulEvents.DispenseEntityEvent.item, Api.stack(VItemStack.snbt(written[0])));
-                }
-            });
+            return EventStates.Fire.of(e, event)
+                    .shares(Shared.stack(e, SoulEvents.DispenseEntityEvent.item, event::getItem, event::setItem, item));
         }
-        return entity == null
-                ? null
-                : EventStates.Fire.of(
+        if (entity == null) {
+            return null;
+        }
+        var event = new BlockShearEntityEvent(
+                block, entity, item, WorldEvents.stacks(e, SoulEvents.DispenseEntityEvent.drops));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
                         e,
-                        new BlockShearEntityEvent(
-                                block, entity, item, WorldEvents.stacks(e, SoulEvents.DispenseEntityEvent.drops)));
+                        SoulEvents.DispenseEntityEvent.drops,
+                        SoulEvents.DispenseEntityEvent.drops_out,
+                        event::getDrops,
+                        event::setDrops));
     }
 
     private static Events.State dispenseLoot(MemorySegment e) {
@@ -607,23 +623,14 @@ final class BlockSystemEvents {
         Block block = block(w, pos(e, SoulEvents.LootEvent.pos));
         Player player = Layer.server.players.get(uuid(e, SoulEvents.LootEvent.player));
         List<ItemStack> loot = WorldEvents.stacks(e, SoulEvents.LootEvent.drops);
-        List<ItemStack> before = copy(loot);
         var event = new BlockDispenseLootEvent(player, block, loot, lootTable(str(e, SoulEvents.LootEvent.loot_table)));
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getDispensedLoot().equals(before)) {
-                WorldEvents.setStacks(
-                        e.get(java.lang.foreign.ValueLayout.ADDRESS, SoulEvents.LootEvent.drops_out),
-                        event.getDispensedLoot());
-            }
-        });
-    }
-
-    static List<ItemStack> copy(List<ItemStack> stacks) {
-        List<ItemStack> out = new ArrayList<>(stacks.size());
-        for (ItemStack s : stacks) {
-            out.add(s == null ? null : s.clone());
-        }
-        return out;
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e,
+                        SoulEvents.LootEvent.drops,
+                        SoulEvents.LootEvent.drops_out,
+                        event::getDispensedLoot,
+                        event::setDispensedLoot));
     }
 
     static org.bukkit.loot.LootTable lootTable(String key) {
@@ -672,15 +679,14 @@ final class BlockSystemEvents {
             return null;
         }
         ItemStack item = WorldEvents.stack(e, SoulEvents.BlockItemEvent.item);
-        ItemStack[] written = {item == null ? null : item.clone()};
         var event = new VaultDisplayItemEvent(block(w, pos(e, SoulEvents.BlockItemEvent.pos)), item);
-        return EventStates.Fire.of(e, event, () -> {
-            ItemStack now = event.getDisplayItem();
-            if (now != null && !now.equals(written[0])) {
-                written[0] = now.clone();
-                e.set(JAVA_LONG, SoulEvents.BlockItemEvent.item, Api.stack(VItemStack.snbt(now)));
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(
+                        e,
+                        SoulEvents.BlockItemEvent.item,
+                        () -> event.getDisplayItem() == null ? item : event.getDisplayItem(),
+                        event::setDisplayItem,
+                        item));
     }
 
     private static Vault.State vault(int state) {

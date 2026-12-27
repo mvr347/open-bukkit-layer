@@ -69,6 +69,9 @@ final class NativeProps {
         static final boolean EVENTS_59 = on(SoulEvents.NAME, SoulEvents.MAJOR, 59);
         static final boolean EVENTS_63 = on(SoulEvents.NAME, SoulEvents.MAJOR, 63);
         static final boolean EVENTS_65 = on(SoulEvents.NAME, SoulEvents.MAJOR, 65);
+        static final boolean EVENTS_75 = on(SoulEvents.NAME, SoulEvents.MAJOR, 75);
+        static final boolean EVENTS_81 = on(SoulEvents.NAME, SoulEvents.MAJOR, 81);
+        static final boolean EVENTS_87 = on(SoulEvents.NAME, SoulEvents.MAJOR, 87);
         static final boolean ENTITIES_27 = on(SoulEntities.NAME, SoulEntities.MAJOR, 27);
         static final boolean ENTITIES_28 = on(SoulEntities.NAME, SoulEntities.MAJOR, 28);
         static final boolean BLOCKS_16 = on(SoulBlocks.NAME, SoulBlocks.MAJOR, 16);
@@ -94,8 +97,7 @@ final class NativeProps {
     }
 
     /**
-     * The set mode bit that removes a replaced block entity without drops as Bukkit's
-     * {@code Block.setType} (blocks 1.8); 0 on older servers, which drop as Vanilla.
+     * The set mode bit that removes a replaced block entity without drops (blocks 1.8); 0 on older servers, which drop as Vanilla.
      */
     static int skipBlockEntityDrops() {
         return Has.BLOCKS_8 ? SoulBlocks.SET_MODE_SKIP_BLOCK_ENTITY_DROPS : 0;
@@ -276,6 +278,27 @@ final class NativeProps {
     /** Events 1.65: the experience of furnaces and grindstones without a {@code FURNACE_EXTRACT} has its event. */
     static boolean hasEvents65() {
         return Has.EVENTS_65;
+    }
+
+    /**
+     * Events 1.75: the push of an explosion or a mace, what set off TNT itself, the bolt of a
+     * transformation, breeding with an egg, and what the layer must not report (a golem's items).
+     */
+    static boolean hasEvents75() {
+        return Has.EVENTS_75;
+    }
+
+    /** Events 1.81: what sets a respawn point, and its place, whether it is forced and what the player is told. */
+    static boolean hasEvents81() {
+        return Has.EVENTS_81;
+    }
+
+    /**
+     * Events 1.87: a respawn point cleared at a respawn, the lines of a sign with their style, and
+     * where the last teleport put the rider of a steered vehicle.
+     */
+    static boolean hasEvents87() {
+        return Has.EVENTS_87;
     }
 
     /** Entities 1.16: an entity's motion without its whole data ({@code entities.velocity}). */

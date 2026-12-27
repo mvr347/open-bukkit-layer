@@ -71,6 +71,10 @@ public final class Taps {
     private static boolean lateLogged;
     private static final Map<Long, TapChannel> BY_CONNECTION = new ConcurrentHashMap<>();
     private static final Map<UUID, TapChannel> BY_PLAYER = new ConcurrentHashMap<>();
+    /** Closing: the plugins' handlers have not all seen it yet. */
+    private static final java.util.Set<TapChannel> CLOSING = ConcurrentHashMap.newKeySet();
+    /** At most this long a player's new connection waits for the end of the old one. */
+    private static final long CLOSE_NANOS = TimeUnit.SECONDS.toNanos(1);
     /** Connections in their login by the (lower case) name of their hello. */
     private static final Map<String, TapChannel> LOGGING_IN = new ConcurrentHashMap<>();
 
@@ -268,6 +272,9 @@ public final class Taps {
         if (state == LOGIN && direction == CLIENTBOUND && c.profile == null) {
             c.profile = profile(body);
         }
+        if (c.state != PLAY && !CLOSING.isEmpty()) {
+            awaitOld(c);
+        }
         if (state == LOGIN && direction == SERVERBOUND && c.loginName == null) {
             String name = helloName(body);
             if (name != null) {
@@ -314,7 +321,9 @@ public final class Taps {
                             NmsHost.INFO,
                             "A plugin changed the protocol version of a client's handshake (" + protocol(body) + " -> "
                                     + protocol(out) + "); the server keeps the client's version");
-            closeQuietly(c);
+            // Here on the network thread: its next packet must not find the channel any more.
+            c.quiet = true;
+            c.close();
             return null;
         }
         return out;
@@ -493,9 +502,66 @@ public final class Taps {
         connections.remove(c.connection);
     }
 
+    /**
+     * Closes a channel on Soulshale's side: on a thread of its loop, which is never the server
+     * thread nor the timers' thread, as plugins' handlers and close listeners run there.
+     */
     private static void closeQuietly(TapChannel c) {
         c.quiet = true;
-        c.close();
+        if (c.closingSince != 0) {
+            return;
+        }
+        c.closingSince = System.nanoTime() | 1;
+        CLOSING.add(c);
+        c.loop.handOver(() -> {
+            try {
+                c.close();
+            } finally {
+                // Behind channelInactive, which Netty queues at the close.
+                c.loop.handOver(() -> {
+                    CLOSING.remove(c);
+                    c.closed.complete(null);
+                });
+            }
+        });
+    }
+
+    /**
+     * On the network thread of a player's new connection, before its packet passes the handlers:
+     * plugins that keep connections by player saw the old one's end first, as on Paper. A handler
+     * that blocks does not hold the login up for longer than {@link #CLOSE_NANOS}.
+     */
+    private static void awaitOld(TapChannel c) {
+        UUID player = c.player != null ? c.player : c.profile != null ? c.profile.id() : null;
+        if (player == null) {
+            return;
+        }
+        for (TapChannel old : CLOSING) {
+            if (old != c && player.equals(old.player)) {
+                awaitClosed(old, old.closingSince + CLOSE_NANOS - System.nanoTime());
+            }
+        }
+    }
+
+    /**
+     * The layer stops: the channels of the players who left finish closing while the plugins are
+     * still there. Their handlers may wait for the server thread, so it only waits this long.
+     */
+    static void awaitCloses() {
+        long end = System.nanoTime() + CLOSE_NANOS;
+        for (TapChannel c : CLOSING) {
+            awaitClosed(c, end - System.nanoTime());
+        }
+    }
+
+    private static void awaitClosed(TapChannel c, long nanos) {
+        try {
+            c.closed.get(Math.max(nanos, 0), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            // a plugin's handler blocks: it goes on without it
+        }
     }
 
     /** The tapped channel of an online player, null when the player's connection is not tapped. */
@@ -524,8 +590,9 @@ public final class Taps {
     }
 
     /**
-     * A player left: the channel closes (plugins see the disconnect). When the same player logs in
-     * again meanwhile, that connection waits in its configuration for this quit: it stays.
+     * A player left: the channel closes (plugins see the disconnect, off the server thread). When
+     * the same player logs in again meanwhile, that connection waits in its configuration for this
+     * quit: it stays.
      */
     static void quit(UUID player) {
         TapChannel c = Mirrors.tap(player);

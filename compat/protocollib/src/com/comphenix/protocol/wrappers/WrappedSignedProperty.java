@@ -2,6 +2,8 @@
 package com.comphenix.protocol.wrappers;
 
 import java.util.Objects;
+import org.openbukkit.MojangValues;
+import org.openbukkit.compat.protocollib.Handles;
 
 /** A game profile property (e.g. {@code textures}) with its optional signature. */
 public class WrappedSignedProperty extends AbstractWrapper {
@@ -18,7 +20,22 @@ public class WrappedSignedProperty extends AbstractWrapper {
     }
 
     public static WrappedSignedProperty fromHandle(Object handle) {
-        return (WrappedSignedProperty) handle;
+        if (!Handles.is(handle, MojangValues.Kind.PROPERTY)) {
+            return (WrappedSignedProperty) handle;
+        }
+        MojangValues.Property p = MojangValues.readProperty(handle);
+        return new WrappedSignedProperty(p.name(), p.value(), p.signature());
+    }
+
+    /** Mojang's property in NMS mode. */
+    @Override
+    public Object getHandle() {
+        return Handles.or(MojangValues.property(new MojangValues.Property(name, value, signature)), handle);
+    }
+
+    @Override
+    public Class<?> getHandleType() {
+        return Handles.type(MojangValues.Kind.PROPERTY, handleType);
     }
 
     public static WrappedSignedProperty fromValues(String name, String value, String signature) {

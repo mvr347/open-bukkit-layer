@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -261,8 +260,6 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     // ----- Names and lore
 
-    static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
-
     @Override
     public boolean hasDisplayName() {
         return hasNameText();
@@ -295,12 +292,12 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public String getDisplayName() {
-        return hasNameText() ? LEGACY.serialize(nameText()) : "";
+        return hasNameText() ? OldItemTexts.toLegacy(nameText()) : "";
     }
 
     @Override
     public void setDisplayName(String name) {
-        nameText(name == null ? null : LEGACY.deserialize(name));
+        nameText(name == null || name.isEmpty() ? null : Texts.fromString(name));
     }
 
     @Override
@@ -320,12 +317,12 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public String getItemName() {
-        return itemName == null ? "" : LEGACY.serialize(itemName);
+        return itemName == null ? "" : OldItemTexts.toLegacy(itemName);
     }
 
     @Override
     public void setItemName(String name) {
-        itemName = name == null ? null : LEGACY.deserialize(name);
+        itemName = name == null || name.isEmpty() ? null : Texts.fromString(name);
     }
 
     @Override
@@ -350,7 +347,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
             return null;
         }
         List<String> out = new ArrayList<>();
-        lore.forEach(c -> out.add(LEGACY.serialize(c)));
+        lore.forEach(c -> out.add(OldItemTexts.toLegacy(c)));
         return out;
     }
 
@@ -362,7 +359,7 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
             return;
         }
         List<Component> lore = new ArrayList<>();
-        lines.forEach(l -> lore.add(LEGACY.deserialize(l)));
+        lines.forEach(l -> lore.add(l == null ? Component.empty() : Texts.fromString(l)));
         loreText(lore);
     }
 
@@ -1422,12 +1419,17 @@ public abstract class VItemMeta extends org.bukkit.craftbukkit.inventory.CraftMe
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof VItemMeta m && Snbt.write(toComponents()).equals(Snbt.write(m.toComponents()));
+        return o instanceof VItemMeta m && OldItemTexts.same(toComponents(), m.toComponents());
+    }
+
+    /** Whether the server has the same components for both ({@link #equals} also takes texts of older layers). */
+    boolean exactly(VItemMeta m) {
+        return m == this || Snbt.same(toComponents(), m.toComponents());
     }
 
     @Override
     public int hashCode() {
-        return Snbt.write(toComponents()).hashCode();
+        return Snbt.hash(OldItemTexts.alike(toComponents()));
     }
 
     @Override

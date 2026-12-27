@@ -278,8 +278,8 @@ public final class Api {
     // ----- Access lists
 
     /**
-     * Adds or removes an entry of an access list ({@code SoulServer.access_list}), as the
-     * {@code /op}, {@code /whitelist} and {@code /ban} commands do; the call's status.
+     * Adds or removes an entry of an access list ({@code SoulServer.access_list}) and nothing else, as Bukkit does:
+     * servers before 1.13 also kick who is banned or not whitelisted any more, as the commands do. The call's status.
      */
     public static int accessSet(int list, UUID player, String name, boolean add, String reason) {
         var s = Native.scratchKept();
@@ -290,7 +290,21 @@ public final class Api {
         entry.asSlice(SoulServer.AccessEntry.player, SoulCore.Uuid.SIZE).copyFrom(s.uuid(player));
         entry.asSlice(SoulServer.AccessEntry.name, SoulCore.Str.SIZE).copyFrom(s.str(name == null ? "" : name));
         entry.asSlice(SoulServer.AccessEntry.reason, SoulCore.Str.SIZE).copyFrom(s.str(reason == null ? "" : reason));
-        return SoulServer.access_set(Native.plugin, entry, add ? 1 : 0);
+        return SoulServer.hostMinor() < 13
+                ? SoulServer.access_set(Native.plugin, entry, add ? 1 : 0)
+                : SoulServer.access_write(Native.plugin, entry, add ? 1 : 0);
+    }
+
+    /**
+     * Changes a server setting ({@code SoulServer.server_setting}) and nothing else, as Bukkit's setters do; false from
+     * a server before 1.13, which only has the ways of its commands.
+     */
+    static boolean setting(int setting, int value, String what) {
+        if (SoulServer.hostMinor() < 13) {
+            return false;
+        }
+        Ctx.check(SoulServer.set_setting(Native.plugin, setting, value), what);
+        return true;
     }
 
     // ----- Values

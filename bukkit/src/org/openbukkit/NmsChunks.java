@@ -266,6 +266,26 @@ final class NmsChunks extends NmsEdits implements ChunkHost {
     }
 
     @Override
+    public void updateNeighbors(String dimension, int x, int y, int z, int source, int skip) {
+        NativeAccess.neighborUpdate(
+                NmsWorldHost.world(dimension),
+                x,
+                y,
+                z,
+                (ctx, world, pos) -> SoulBlocks.update_neighbors(ctx, world, pos, source, skip));
+    }
+
+    @Override
+    public void neighborChanged(String dimension, int x, int y, int z, int source, int state, boolean moved) {
+        NativeAccess.neighborUpdate(
+                NmsWorldHost.world(dimension),
+                x,
+                y,
+                z,
+                (ctx, world, pos) -> SoulBlocks.neighbor_changed(ctx, world, pos, source, state, moved ? 1 : 0));
+    }
+
+    @Override
     public void tickLater(String dimension, int x, int y, int z, boolean fluid, long delay, BooleanSupplier still) {
         VWorld w = NmsWorldHost.world(dimension);
         Layer.server.scheduler.sync(

@@ -226,7 +226,7 @@ final class VEntityBody {
         /** Null while the entity is in its world; then the cause the layer saw, a player's quit. */
         @Override
         default EntityRemoveEvent.Cause getRemoveEventCause() {
-            if (isValid()) {
+            if (VEntityBase.there(this)) {
                 return null;
             }
             int cause = removeCause(this);
@@ -379,7 +379,9 @@ final class VEntityBody {
                 Bukkit.getPluginManager().callEvent(event);
             }
             if (!event.isCancelled()) {
-                setHealth(Math.clamp(health + event.getAmount(), 0, getMaxHealth()));
+                double to = Math.clamp(health + event.getAmount(), 0, getMaxHealth());
+                if (this instanceof VEntity v && !(this instanceof Player) && to >= 0) v.setCheckedHealth(to);
+                else setHealth(to);
             }
         }
 

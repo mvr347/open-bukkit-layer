@@ -13,8 +13,8 @@ import org.openbukkit.jvm.Native;
 
 /**
  * One facade per entity, as Paper has one entity object: every lookup of an entity in its world
- * answers the facade the plugins already hold while one does. The facade of a living entity an
- * event or a lookup hands out watches its removal ({@code entities.watch_removal}, 1.22): when the
+ * answers the facade the plugins already hold while one does. The facade of an entity an
+ * event or a lookup hands out (but {@link #passing}) watches its removal ({@code entities.watch_removal}, 1.22): when the
  * server removes or unloads it, the facade keeps its last state ({@link VEntityCommon#keepRemoved})
  * and answers from it, as Paper's removed entity answers its fields (not one moved to another
  * world: it lives on). A facade no plugin holds any more is dropped and its watch
@@ -77,7 +77,7 @@ final class Facades {
     }
 
     /**
-     * {@code e}, a facade an event or a lookup hands to plugins, which may keep it: a living entity's
+     * {@code e}, a facade an event or a lookup hands to plugins, which may keep it: its
      * removal is watched from now on (a facade of a bulk lookup, such as {@code getEntities}, only
      * once a plugin asks it for more than its place: {@link VEntityBase#checkReadable}).
      */
@@ -89,11 +89,17 @@ final class Facades {
         return e;
     }
 
+    /** Whether it is of a kind that comes and goes by the hundreds and that plugins do not keep. */
+    private static boolean passing(VEntity v) {
+        return switch (v.knownType) {
+            case null -> !(v instanceof org.bukkit.entity.LivingEntity);
+            case ITEM, EXPERIENCE_ORB, FALLING_BLOCK, TNT, AREA_EFFECT_CLOUD, LIGHTNING_BOLT -> true;
+            default -> v instanceof org.bukkit.entity.Projectile;
+        };
+    }
+
     private static void watchNow(VEntity v) {
-        if (!WATCH
-                || !(v instanceof org.bukkit.entity.LivingEntity)
-                || v instanceof org.bukkit.entity.Player
-                || v.knownType == EntityType.PLAYER) {
+        if (!WATCH || passing(v) || v instanceof org.bukkit.entity.Player || v.knownType == EntityType.PLAYER) {
             return;
         }
         Ref ref = BY_UUID.get(v.uuid);
@@ -106,6 +112,16 @@ final class Facades {
             // another facade took its place meanwhile: it is not watched
             unwatch(v.uuid);
         }
+    }
+
+    /**
+     * The entity {@code v}, made outside the world (a spawn consumer's), is in it now: lookups find
+     * the object the plugin got, and its removal is watched.
+     */
+    static void added(VEntity v) {
+        put(v);
+        v.watched = false;
+        watch(v);
     }
 
     /** The entity of the facade {@code v} goes on in another world: lookups there find the same object, as on Paper. */
@@ -127,7 +143,7 @@ final class Facades {
 
     /** Ends the server's watch of an entity's removal, unless a hide still needs it. */
     private static void unwatch(UUID uuid) {
-        if (!VPlayerViews.inverted(uuid)) {
+        if (!VPlayerViews.told(uuid)) {
             var s = Native.scratch();
             SoulEntities.watch_removal(Native.plugin, s.uuid(uuid), 0);
         }

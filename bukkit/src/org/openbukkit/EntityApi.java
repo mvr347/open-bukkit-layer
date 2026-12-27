@@ -62,8 +62,17 @@ final class EntityApi {
 
     /** Puts a stack (SNBT; empty or {@code {}} for none) into a slot of an entity; the call's status. */
     static int setSlot(UUID holder, String slot, String snbt) {
+        return setSlot(holder, slot, snbt, false);
+    }
+
+    /** {@link #setSlot(UUID, String, String)}; {@code kept}: it is the stack that lies there, only changed. */
+    static int setSlot(UUID holder, String slot, String snbt, boolean kept) {
         long stack = Api.inventoryStack(snbt);
         try {
+            if (kept && SoulInventories.hostMinor() >= 15) {
+                var s = Native.scratch();
+                return SoulInventories.change_slot(Ctx.current(), s.uuid(holder), s.str(slot), stack);
+            }
             return setSlot(holder, slot, stack);
         } finally {
             Api.release(stack);

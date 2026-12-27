@@ -67,6 +67,15 @@ record VMenuTarget(int kind, long world, UUID owner, Location pos, Location othe
                 other == null ? 0 : identity(world, other));
     }
 
+    /** The identity of the block entity there, 0 without one or on a server that has none. */
+    static int entityAt(VWorld world, int x, int y, int z) {
+        if (!SoulMenuTargets.available()) return 0;
+        var s = Native.scratch();
+        var out = s.alloc(4);
+        int status = SoulMenuTargets.identity(Ctx.current(), s.world(world.handle), s.pos(x, y, z), out);
+        return status == SoulCore.STATUS_OK ? out.get(JAVA_INT, 0) : 0;
+    }
+
     static boolean original(VirtualStorage.Block block) {
         var s = Native.scratch();
         var out = s.alloc(4);

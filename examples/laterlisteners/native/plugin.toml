@@ -1,0 +1,6 @@
+# The native side of scripts/later-listeners-test.sh.
+id = "later-native"
+name = "Later Native"
+version = "1.0.0"
+api = "1.0"
+library = "later_native"

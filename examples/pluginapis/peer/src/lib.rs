@@ -25,15 +25,19 @@ const WASM: bool = cfg!(target_arch = "wasm32");
 const ID: &str = if WASM { "apis-wasm" } else { "apis-rust" };
 const OTHER: &str = if WASM { "apis-rust" } else { "apis-wasm" };
 const SOLD: &str = if WASM { "apis-wasm:sold" } else { "apis-rust:sold" };
+/// A second WebAssembly plugin, only there while the costs are measured (`plugin-apis-test.sh`
+/// builds it from this source with this id in place of the first one's).
+const SECOND: &str = "apis-wasm-2";
 
 /// The plugins it calls.
-static APIS: [PluginApi; 4] = [
+static APIS: [PluginApi; 5] = [
     PluginApi::new("apisshop", (1, 0)),
     PluginApi::new(OTHER, (1, 0)),
     PluginApi::new("apis-native", (1, 0)),
     PluginApi::new(ID, (1, 0)),
+    PluginApi::new(SECOND, (1, 0)),
 ];
-const NAMES: [&str; 4] = ["apisshop", OTHER, "apis-native", ID];
+const NAMES: [&str; 5] = ["apisshop", OTHER, "apis-native", ID, SECOND];
 
 /// The number of the last order.
 static ORDERS: AtomicU64 = AtomicU64::new(0);

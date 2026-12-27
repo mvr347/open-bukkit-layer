@@ -4,13 +4,27 @@ package com.comphenix.protocol.wrappers;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
+import org.openbukkit.MojangValues;
 import org.openbukkit.NativeAccess;
+import org.openbukkit.compat.protocollib.Handles;
 
-/** A block state; on Soulshale its handle is the numeric block state id. */
+/** A block state; outside NMS mode its handle is the numeric block state id. */
 public abstract class WrappedBlockData extends AbstractWrapper implements ClonableWrapper {
     public WrappedBlockData(Object handle) {
         super(Integer.class);
-        this.handle = handle;
+        this.handle =
+                Handles.is(handle, MojangValues.Kind.BLOCK_STATE) ? (Object) MojangValues.blockStateId(handle) : handle;
+    }
+
+    /** Mojang's block state in NMS mode. */
+    @Override
+    public Object getHandle() {
+        return Handles.or(MojangValues.blockState(getStateId()), handle);
+    }
+
+    @Override
+    public Class<?> getHandleType() {
+        return Handles.type(MojangValues.Kind.BLOCK_STATE, handleType);
     }
 
     public abstract Material getType();
@@ -60,6 +74,9 @@ public abstract class WrappedBlockData extends AbstractWrapper implements Clonab
         }
         if (data instanceof WrappedBlockData w) {
             return w.deepClone();
+        }
+        if (Handles.is(data, MojangValues.Kind.BLOCK_STATE)) {
+            return fromStateId(MojangValues.blockStateId(data));
         }
         throw new IllegalArgumentException("Open Bukkit Layer: not a block state: " + data);
     }

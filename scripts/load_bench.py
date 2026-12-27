@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -132,7 +133,8 @@ def measure(args, side):
         # VBench on the loaded server: an entity near 0 65 0 for its getLocation loop.
         server.send("summon armor_stand 0.5 65 0.5")
         time.sleep(1)
-        runs = [vbench_run(args, side) for _ in range(args.vbench_runs)]
+        deadline = time.time() + args.vbench_timeout
+        runs = [vbench_run(args, side, deadline) for _ in range(args.vbench_runs)]
         result["vbench_runs"] = runs
         result["vbench"] = median_calls(runs)
         return result
@@ -140,21 +142,41 @@ def measure(args, side):
         load.quit()
 
 
-def vbench_run(args, side):
-    """One `/vbench` on the started side: ns per call by call name."""
+def vbench_run(args, side, deadline):
+    """One `/vbench` on the started side: ns per call by call name. The runs of a side share one
+    deadline: on a slow host the first, not yet compiled one takes as long as the others together."""
     server = side.server
     mark, started = len(server.text()), time.time()
     server.send("vbench")
-    end = started + args.vbench_timeout
     while "vbench done" not in server.text()[mark:]:
-        if time.time() > end or server.proc.poll() is not None:
-            raise RuntimeError(f"VBench did not finish within {args.vbench_timeout} s")
+        if server.proc.poll() is not None:
+            raise RuntimeError("the server ended during VBench")
+        if time.time() > deadline:
+            state = "in its loops" if not VBENCH.search(pt.strip_ansi(server.text()[mark:])) else "in its per tick part"
+            stuck(side)
+            raise RuntimeError(f"VBench did not finish, its {args.vbench_runs} runs may take {args.vbench_timeout} s: "
+                               f"this one ran {time.time() - started:.0f} s and is {state}")
         time.sleep(0.5)
     text = pt.strip_ansi(server.text()[mark:])
     calls = {m.group(1).strip(): float(m.group(2)) for m in VBENCH.finditer(text)}
     calls.update({f"scan {m.group(1)}": float(m.group(2)) for m in SCAN.finditer(text)})
     pt.log(f"{side.kind}: VBench run in {time.time() - started:.0f} s")
     return calls
+
+
+def stuck(side):
+    """Prints the end of the server's log and, on Paper, where its main thread is (slow or hanging?)."""
+    server = side.server
+    print("\n".join(pt.strip_ansi(server.text()).splitlines()[-15:]), flush=True)
+    if side.kind != "paper":
+        return
+    for _ in range(3):
+        mark = len(server.text())
+        server.proc.send_signal(signal.SIGQUIT)
+        time.sleep(2)
+        dump = server.text()[mark:]
+        at = dump.find('"Server thread"')
+        print("\n".join(dump[at:].splitlines()[:20]) if at >= 0 else "no thread dump", flush=True)
 
 
 def median_calls(runs):
@@ -254,7 +276,7 @@ def main():
     ap.add_argument("--settle", type=int, default=30, help="seconds after the last join before measuring")
     ap.add_argument("--hold", type=int, default=120, help="seconds measured")
     ap.add_argument("--join-timeout", type=int, default=180)
-    ap.add_argument("--vbench-timeout", type=int, default=300, help="seconds per VBench run")
+    ap.add_argument("--vbench-timeout", type=int, default=900, help="seconds for all VBench runs of a side")
     ap.add_argument("--vbench-runs", type=int, default=3, help="VBench runs per side; a call's value is their median")
     ap.add_argument("--port", type=int, default=30900)
     ap.add_argument("--start-timeout", type=int, default=300)

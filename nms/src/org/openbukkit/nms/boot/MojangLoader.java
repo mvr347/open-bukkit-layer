@@ -623,6 +623,26 @@ public final class MojangLoader extends URLClassLoader {
                         .areturn());
     }
 
+    /** The field of {@code RangedAttribute} with the maximum it was made with. */
+    public static final String MADE_WITH = "openbukkit$maxValue";
+
+    /**
+     * {@code RangedAttribute} keeps the maximum it was made with: what a plugin wrote into {@code
+     * maxValue} while Mojang's bootstrap still ran is known by it ({@code AttributeMaxima}).
+     */
+    private static Map.Entry<String, Addition> attributeMaximum() {
+        String attribute = "net/minecraft/world/entity/ai/attributes/RangedAttribute";
+        Init init = new Init(
+                MADE_WITH,
+                "D",
+                false,
+                code -> code.aload(0)
+                        .getfield(ClassDesc.ofInternalName(attribute), "maxValue", ConstantDescs.CD_double));
+        return Map.entry(
+                attribute,
+                new Addition(List.of(), List.of(new Field(MADE_WITH, "D")), List.of(), List.of(), List.of(init)));
+    }
+
     /** Paper's {@code ChunkAccess.setBiome(x, y, z, biome)}: {@code PaperBridge.setBiome}. */
     private static Member setBiome() {
         return new Member(
@@ -1088,6 +1108,7 @@ public final class MojangLoader extends URLClassLoader {
                     List.of(bridge("getBukkitSender", "org/bukkit/command/CommandSender", "bukkitSender", false)),
                     List.of()),
             MirrorMembers.entity(),
+            attributeMaximum(),
             dataFixers());
 
     /** Classes Paper adds to Mojang's packages, built whole by internal name ({@link PaperMemberTable#classes}). */

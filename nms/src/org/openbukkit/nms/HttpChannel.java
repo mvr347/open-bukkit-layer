@@ -5,6 +5,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.AbstractChannel;
 import io.netty.channel.ChannelConfig;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelMetadata;
@@ -188,6 +189,21 @@ public final class HttpChannel extends AbstractChannel {
                 declined = true;
             }
         }
+    }
+
+    /** The server thread does not run the close itself: plugins' handlers see it ({@link InlineLoop}). */
+    @Override
+    public ChannelFuture close() {
+        return close(newPromise());
+    }
+
+    @Override
+    public ChannelFuture close(ChannelPromise promise) {
+        if (Nms.host().isServerThread()) {
+            loop.handOver(() -> super.close(promise));
+            return promise;
+        }
+        return super.close(promise);
     }
 
     @Override

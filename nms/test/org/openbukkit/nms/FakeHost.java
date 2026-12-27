@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.world.level.block.Block;
 
 /** A host with three worlds and one player at (1.5, 70, 1.5); records sent packets. */
@@ -29,6 +30,24 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         return chunks.running;
     }
 
+    /** From chunk 0, 0 eastwards: entities tick, blocks tick, loaded, then nothing is loaded. */
+    @Override
+    public FullChunkStatus chunkStatus(String dimension, int chunkX, int chunkZ) {
+        return chunkZ != 0
+                ? FullChunkStatus.INACCESSIBLE
+                : switch (chunkX) {
+                    case 0 -> FullChunkStatus.ENTITY_TICKING;
+                    case 1 -> FullChunkStatus.BLOCK_TICKING;
+                    case 2 -> FullChunkStatus.FULL;
+                    default -> FullChunkStatus.INACCESSIBLE;
+                };
+    }
+
+    @Override
+    public boolean entitiesLoaded(String dimension, int chunkX, int chunkZ) {
+        return chunkStatus(dimension, chunkX, chunkZ) != FullChunkStatus.INACCESSIBLE;
+    }
+
     private int nextId = 1_000_000;
     volatile UUID creative;
 
@@ -37,9 +56,11 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         System.out.println("[NMS] " + message);
     }
 
+    private final Thread serverThread = Thread.currentThread();
+
     @Override
     public boolean isServerThread() {
-        return true;
+        return Thread.currentThread() == serverThread;
     }
 
     /** Entities plugins added to a shadow level, by type. */
@@ -78,8 +99,13 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         SelfTest.SENT.computeIfAbsent(player, k -> new CopyOnWriteArrayList<>()).add(body);
     }
 
+    /** The players {@link #kick} was called for. */
+    final List<UUID> kicked = new CopyOnWriteArrayList<>();
+
     @Override
-    public void kick(UUID player, String reasonJson) {}
+    public void kick(UUID player, String reasonJson) {
+        kicked.add(player);
+    }
 
     @Override
     public boolean receiveConnection(long connection, byte[] body) {
@@ -90,6 +116,13 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
     @Override
     public boolean packetTap(boolean on) {
         return true;
+    }
+
+    java.nio.file.Path worldFolder;
+
+    @Override
+    public java.nio.file.Path dimensionFolder(String dimension) {
+        return worldFolder.resolve(dimension.replace(':', '/'));
     }
 
     @Override
@@ -205,6 +238,23 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
     @Override
     public boolean receivePacket(UUID player, byte[] body) {
         fed.add(body);
+        return true;
+    }
+
+    /** The server's highest attribute values other than Vanilla's. */
+    final Map<String, Double> maxima = new ConcurrentHashMap<>(Map.of("minecraft:attack_damage", 4000.0));
+
+    @Override
+    public double attributeMax(String attribute) {
+        return maxima.getOrDefault(attribute, Double.NaN);
+    }
+
+    @Override
+    public boolean attributeMax(String attribute, double max) {
+        if (!Double.isFinite(max)) {
+            return false;
+        }
+        maxima.put(attribute, max);
         return true;
     }
 

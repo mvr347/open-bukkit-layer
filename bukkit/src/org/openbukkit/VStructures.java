@@ -290,7 +290,7 @@ final class VStructures implements StructureManager {
                 World world = (World) region;
                 int state = ((VBlockData) d).stateId();
                 // As Vanilla's placeInWorld: a block that cannot be set is skipped, never an error.
-                if (!NativeAccess.setBukkitState(world, x, y, z, state, false)) continue;
+                if (!NativeAccess.setStructureState(world, x, y, z, state, false)) continue;
                 if (b.nbt() != null) {
                     Map<String, Object> nbt = new LinkedHashMap<>(b.nbt());
                     nbt.remove("id");

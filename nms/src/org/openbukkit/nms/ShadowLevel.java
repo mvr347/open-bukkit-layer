@@ -10,11 +10,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSources;
 import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -115,6 +117,7 @@ final class ShadowLevel extends ServerLevel {
                 ServerLevel.class,
                 "fluidTicks",
                 new ShadowTicks<net.minecraft.world.level.material.Fluid>(level, true));
+        Fields.set(level, Level.class, "neighborUpdater", new ShadowNeighborUpdater(level));
         ShadowTracking.install(level);
         ShadowGeneration.install(level, type);
         ShadowEntities.install(level);
@@ -261,6 +264,53 @@ final class ShadowLevel extends ServerLevel {
     static boolean networkThread() {
         return io.netty.util.internal.ThreadExecutorMap.currentExecutor() != null
                 && !Nms.host().isServerThread();
+    }
+
+    /** How far Soulshale has loaded a chunk and what ticks in it. */
+    FullChunkStatus chunkStatus(int x, int z) {
+        return Nms.host().chunkStatus(dimensionName, x, z);
+    }
+
+    /** Whether entities at a position tick (EliteMobs, MythicMobs), as Soulshale ticks its chunk. */
+    @Override
+    public boolean isPositionEntityTicking(BlockPos pos) {
+        return chunkStatus(pos.getX() >> 4, pos.getZ() >> 4) == FullChunkStatus.ENTITY_TICKING;
+    }
+
+    @Override
+    public boolean shouldTickBlocksAt(long chunkKey) {
+        return chunkStatus(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)).isOrAfter(FullChunkStatus.BLOCK_TICKING);
+    }
+
+    /** As on Paper: whether the chunk's blocks tick. */
+    @Override
+    public boolean isPositionTickingWithEntitiesLoaded(long chunkKey) {
+        return shouldTickBlocksAt(chunkKey);
+    }
+
+    /** Sends the block to the players near it; the paths of Soulshale's mobs follow its own blocks. */
+    @Override
+    public void sendBlockUpdated(BlockPos pos, BlockState old, BlockState current, int updateFlags) {
+        getChunkSource().blockChanged(pos);
+    }
+
+    /** Saves Soulshale's world, as {@code World.save}. */
+    @Override
+    public void save(net.minecraft.util.ProgressListener progress, boolean flush, boolean noSave) {
+        if (!noSave) {
+            ((org.bukkit.World) Nms.host().bukkitWorld(dimensionName)).save(flush);
+        }
+    }
+
+    /** Force-loads a chunk of Soulshale's world or ends it; whether that changed anything. */
+    @Override
+    public boolean setChunkForced(int chunkX, int chunkZ, boolean forced) {
+        org.bukkit.World world = (org.bukkit.World) Nms.host().bukkitWorld(dimensionName);
+        if (world.isChunkForceLoaded(chunkX, chunkZ) == forced) {
+            return false;
+        }
+        world.setChunkForceLoaded(chunkX, chunkZ, forced);
+        return true;
     }
 
     @Override

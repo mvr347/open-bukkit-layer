@@ -60,7 +60,7 @@ interface VWorldGaps extends World {
         if (material == null || !material.isBlock()) {
             throw new IllegalArgumentException("Material " + material + " is not a block");
         }
-        ((VBlock) self().getBlockAt(x, y, z)).setDropping(Materials.state(material), "World.setType");
+        self().getBlockAt(x, y, z).setType(material);
     }
 
     @Override
@@ -72,7 +72,7 @@ interface VWorldGaps extends World {
     default void setBlockData(int x, int y, int z, org.bukkit.block.data.BlockData data) {
         // as Paper's world: no argument check, a missing data fails as it is used
         java.util.Objects.requireNonNull(data, "blockData");
-        ((VBlock) self().getBlockAt(x, y, z)).setDropping(((VBlockData) data).state, "World.setBlockData");
+        self().getBlockAt(x, y, z).setBlockData(data);
     }
 
     @Override
@@ -90,8 +90,11 @@ interface VWorldGaps extends World {
         if (type == null || !type.isSpawnable() || type == EntityType.PLAYER) {
             throw new IllegalArgumentException("Cannot create an entity for " + clazz.getName());
         }
-        T entity = clazz.cast(Unspawned.create(self(), type, location, Map.of()));
-        if (entity instanceof org.bukkit.entity.Mob) Unspawned.state(entity).fresh = entity;
+        T entity = clazz.cast(Unspawned.create(self(), type, location, DraftProps.data(type, location)));
+        // A server that does not tell a type's attributes keeps a finalized mob for it.
+        if (entity instanceof org.bukkit.entity.Mob && !EntityDefaults.known(type)) {
+            Unspawned.state(entity).fresh = entity;
+        }
         return entity;
     }
 
@@ -134,6 +137,9 @@ interface VWorldGaps extends World {
             String mojangData;
             private Entity fresh;
             volatile long prepared;
+            /** Its goals once a plugin asked for them, null before ({@link VMobGoals}). */
+            VMobGoals.Draft goals;
+
             private java.lang.ref.Cleaner.Cleanable cleanup;
 
             long handle() {
@@ -155,6 +161,18 @@ interface VWorldGaps extends World {
                 // Another thread was first, or the entity is in the world or gone.
                 SoulEntities.discard_prepared(Native.plugin, made);
                 return prepared;
+            }
+
+            /** What {@code read} answers for the server's mob, one made only for it when the draft keeps none. */
+            <T> T withMob(Entity entity, java.util.function.LongFunction<T> read) {
+                long kept = handle();
+                if (kept != 0 || removed) return read.apply(kept);
+                long made = make(entity, entity.getLocation());
+                try {
+                    return read.apply(made);
+                } finally {
+                    if (made != 0) SoulEntities.discard_prepared(Native.plugin, made);
+                }
             }
 
             void prepare(Entity entity, Location at) {
@@ -202,7 +220,10 @@ interface VWorldGaps extends World {
              * entity before it is added): set once the entity is in the world, before any player
              * tracks it, so a display hidden by default is never shown.
              */
-            private final Map<Integer, Double> afterSpawn = new java.util.concurrent.ConcurrentHashMap<>();
+            final Map<Integer, Object> afterSpawn = new java.util.concurrent.ConcurrentHashMap<>();
+
+            /** The target a plugin set, null for none ({@link DraftProps#target}). */
+            volatile org.bukkit.entity.LivingEntity target;
 
             private static boolean afterSpawn(int property) {
                 return property == SoulEntities.PROP_INVISIBLE || key(property) == null;
@@ -238,28 +259,25 @@ interface VWorldGaps extends World {
                     case SoulEntities.PROP_HEALTH -> "Health";
                     case SoulEntities.PROP_PORTAL_COOLDOWN -> "PortalCooldown";
                     case SoulEntities.PROP_FALL_DISTANCE -> "fall_distance";
+                    case SoulEntities.PROP_ABSORPTION -> "AbsorptionAmount";
+                    case SoulEntities.PROP_PERSISTENT -> "PersistenceRequired";
                     default -> null;
                 };
             }
 
-            double property(int property, double fallback) {
+            double property(Entity entity, int property, double fallback) {
                 if (nativeProperty(property)) {
                     var out = Native.scratch().alloc(Double.BYTES);
                     Ctx.check(
                             SoulEntities.prepared_property(Native.plugin, prepared, property, out), "Entity property");
                     return out.get(JAVA_DOUBLE, 0);
                 }
-                Double set = afterSpawn.get(property);
-                if (set != null) return set;
+                if (afterSpawn.get(property) instanceof Double set) return set;
                 if (startsAtFallback(property)) return fallback;
                 String name = key(property);
                 if (name != null && nbt.get(name) instanceof Number n) return n.doubleValue();
                 // Paper's entity has its id from its creation; the server gives one when it is added
-                if (property == SoulEntities.PROP_NETWORK_ID) return fallback;
-                if (name == null || property == SoulEntities.PROP_HEALTH) {
-                    throw new UnsupportedOperationException("Property unavailable before spawn: " + property);
-                }
-                return fallback;
+                return DraftProps.fresh(entity, property, fallback);
             }
 
             /** A property's value in an entity's spawn data {@code nbt}, else {@code fallback}. */
@@ -289,7 +307,7 @@ interface VWorldGaps extends World {
                     case SoulEntities.PROP_FIRE_TICKS, SoulEntities.PROP_AIR -> (short) value;
                     case SoulEntities.PROP_AGE, SoulEntities.PROP_FREEZE_TICKS, SoulEntities.PROP_PORTAL_COOLDOWN ->
                         (int) value;
-                    case SoulEntities.PROP_HEALTH -> (float) value;
+                    case SoulEntities.PROP_HEALTH, SoulEntities.PROP_ABSORPTION -> (float) value;
                     case SoulEntities.PROP_FALL_DISTANCE -> value;
                     default -> (byte) (value == 0 ? 0 : 1);
                 };
@@ -412,9 +430,11 @@ interface VWorldGaps extends World {
                 VEntity v = (VEntity) e;
                 v.world = destination;
                 v.draft = null;
+                Facades.added(v);
                 v.spawned(target, data);
-                state.afterSpawn.forEach((p, value) -> v.setProp(p, value, "Entity property " + p));
                 v.addUnsavedModifiers();
+                if (state.goals != null) state.goals.spawned((org.bukkit.entity.Mob) v);
+                DraftProps.replay(v, state, data);
                 return e;
             } finally {
                 if (state.prepared != 0) state.discard();

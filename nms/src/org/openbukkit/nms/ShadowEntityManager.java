@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.openbukkit.nms;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.AABB;
 
 /**
  * {@code ServerLevel.entityManager} of a shadow level, created without its constructor (its
@@ -74,6 +80,45 @@ final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
     @Override
     public boolean isLoaded(UUID uuid) {
         return level.getEntity(uuid) != null;
+    }
+
+    /** The mirrors of the entities in a chunk. */
+    List<Entity> inChunk(ChunkPos pos) {
+        AABB chunk = new AABB(
+                pos.getMinBlockX(),
+                level.getMinY(),
+                pos.getMinBlockZ(),
+                pos.getMaxBlockX() + 1,
+                level.getMaxY() + 1,
+                pos.getMaxBlockZ() + 1);
+        List<Entity> found = new ArrayList<>();
+        getEntityGetter().get(chunk, e -> {
+            if (e.chunkPosition().equals(pos)) {
+                found.add(e);
+            }
+        });
+        return found;
+    }
+
+    /** Whether entities at a position tick: as Soulshale ticks its chunk. */
+    @Override
+    public boolean canPositionTick(BlockPos pos) {
+        return canPositionTick(ChunkPos.containing(pos));
+    }
+
+    @Override
+    public boolean canPositionTick(ChunkPos pos) {
+        return level.chunkStatus(pos.x(), pos.z()) == FullChunkStatus.ENTITY_TICKING;
+    }
+
+    @Override
+    public boolean isTicking(ChunkPos pos) {
+        return canPositionTick(pos);
+    }
+
+    @Override
+    public boolean areEntitiesLoaded(long chunkKey) {
+        return Nms.host().entitiesLoaded(level.dimensionName(), ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
     }
 
     /** Removing a mirror removes Soulshale's entity. */

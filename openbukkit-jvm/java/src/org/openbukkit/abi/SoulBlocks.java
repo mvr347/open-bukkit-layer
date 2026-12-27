@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.blocks 1.18: its constants, records and functions. */
+/** Interface soulshale.blocks 1.19: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulBlocks {
     private SoulBlocks() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 18;
+    public static final int VERSION_MINOR = 19;
 
     // Constants set_mode.
     public static final int SET_MODE_UPDATE = 0;
@@ -167,7 +167,7 @@ public final class SoulBlocks {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.blocks";
     public static final int MAJOR = 1;
-    public static final int MINOR = 18;
+    public static final int MINOR = 19;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -901,6 +901,40 @@ public final class SoulBlocks {
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_update_neighbors {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.update_neighbors", 352, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, JAVA_INT, JAVA_INT), false);
+    }
+    /** blocks.update_neighbors [write(world, pos)] (normal). */
+    public static int update_neighbors(MemorySegment ctx, MemorySegment world, MemorySegment pos, int source, int skip) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.update_neighbors");
+        Native.bump();
+        try {
+            return (int) H_update_neighbors.H.invokeExact(ctx, world, pos, source, skip);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_neighbor_changed {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.neighbor_changed", 360, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockPos.LAYOUT, JAVA_INT, JAVA_INT, JAVA_INT), false);
+    }
+    /** blocks.neighbor_changed [write(world, pos)] (normal). */
+    public static int neighbor_changed(MemorySegment ctx, MemorySegment world, MemorySegment pos, int source, int state, int moved) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.neighbor_changed");
+        Native.bump();
+        try {
+            return (int) H_neighbor_changed.H.invokeExact(ctx, world, pos, source, state, moved);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Test that Java plugins find the worlds other plugins and the configuration create, with the world
 # events: a native plugin creates and unloads worlds (examples/otherworlds) while the server runs,
-# the layer is loaded anew and an unloading is cancelled (scripts/other_worlds_test.py). Needs a C
+# the layer is loaded anew, an unloading is cancelled, and worlds that share a name keep theirs over
+# restarts in other orders (scripts/other_worlds_test.py). Needs a C
 # compiler, the host (SOULSHALE_BIN or SERVER_CMD, see host_server in env.sh) and EULA=true (you
 # agree to the Minecraft EULA for the test server):
 #   EULA=true SOULSHALE_BIN=<soulshale> scripts/other-worlds-test.sh [--port <n>] [--no-build]
-# Exits 1 when a check fails. The server's log is build/other-worlds-test/server/server.log.
+# Exits 1 when a check fails. The server's logs are build/other-worlds-test/server-<start>.log.
 # SPDX-License-Identifier: Apache-2.0
 source "$(dirname "$0")/env.sh"
 host_server

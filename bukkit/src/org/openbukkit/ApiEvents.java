@@ -70,12 +70,16 @@ final class ApiEvents {
 
     // ----- Potion effects
 
+    /** Whether a plugin's removal of an effect fires its event here ({@link #potionRemoved}); a player's comes from the server. */
+    static boolean asksPotionRemoval(Entity entity) {
+        return entity instanceof LivingEntity
+                && !(entity instanceof Player)
+                && Events.listens(EntityPotionEffectEvent.class);
+    }
+
     /** A plugin removes an effect; false when the event is cancelled. */
     static boolean potionRemoved(Entity entity, PotionEffect before) {
-        if (before == null
-                || !(entity instanceof LivingEntity living)
-                || entity instanceof Player
-                || !Events.listens(EntityPotionEffectEvent.class)) {
+        if (before == null || !asksPotionRemoval(entity) || !(entity instanceof LivingEntity living)) {
             return true;
         }
         return call(new EntityPotionEffectEvent(
@@ -85,7 +89,7 @@ final class ApiEvents {
                 null,
                 EntityPotionEffectEvent.Cause.PLUGIN,
                 EntityPotionEffectEvent.Action.REMOVED,
-                false));
+                true));
     }
 
     /** A plugin clears the effects: one event each; the effects whose event was not cancelled. */
@@ -101,7 +105,7 @@ final class ApiEvents {
                 null,
                 EntityPotionEffectEvent.Cause.PLUGIN,
                 EntityPotionEffectEvent.Action.CLEARED,
-                false)));
+                true)));
         return out;
     }
 
@@ -172,11 +176,23 @@ final class ApiEvents {
         Entity outer = ANNOUNCING.get();
         ANNOUNCING.set(entity);
         try {
-            if (!(entity instanceof VEntity v && v.unadded) && Events.listens(EntityRemoveFromWorldEvent.class)) {
-                call(new EntityRemoveFromWorldEvent(entity, entity.getWorld()));
-            }
             if (Events.listens(EntityRemoveEvent.class)) {
-                call(new EntityRemoveEvent(entity, EntityRemoveEvent.Cause.PLUGIN));
+                boolean valid = entity instanceof VEntity v && v.isValid();
+                if (valid) ((VEntity) entity).staying = true;
+                try {
+                    call(new EntityRemoveEvent(entity, EntityRemoveEvent.Cause.PLUGIN));
+                } finally {
+                    if (valid) ((VEntity) entity).staying = false;
+                }
+            }
+            if (entity instanceof VEntity v && !v.unadded && Events.listens(EntityRemoveFromWorldEvent.class)) {
+                // as Paper: the entity is in no world while it runs
+                v.outside = true;
+                try {
+                    call(new EntityRemoveFromWorldEvent(entity, entity.getWorld()));
+                } finally {
+                    v.outside = false;
+                }
             }
         } finally {
             ANNOUNCING.set(outer);
@@ -233,7 +249,7 @@ final class ApiEvents {
     /** A plugin starts or stops an entity's swimming (only a change fires); false when cancelled. */
     static boolean swim(LivingEntity entity, boolean before, boolean swimming) {
         return before == swimming
-                || !entity.isValid()
+                || !VEntityBase.there(entity)
                 || !Events.listens(org.bukkit.event.entity.EntityToggleSwimEvent.class)
                 || call(new org.bukkit.event.entity.EntityToggleSwimEvent(entity, swimming));
     }
@@ -289,34 +305,6 @@ final class ApiEvents {
     }
 
     // ----- Players
-
-    /** A plugin sets a respawn point; the point to set, or null when an event is cancelled. */
-    @SuppressWarnings("deprecation")
-    static Location respawn(Player player, Location at, boolean force) {
-        Location out = at;
-        if (Events.listens(org.bukkit.event.player.PlayerSpawnChangeEvent.class)) {
-            var bukkit = new org.bukkit.event.player.PlayerSpawnChangeEvent(
-                    player, out, force, org.bukkit.event.player.PlayerSpawnChangeEvent.Cause.PLUGIN);
-            if (!call(bukkit)) {
-                return null;
-            }
-            out = bukkit.getNewSpawn();
-        }
-        if (Events.listens(com.destroystokyo.paper.event.player.PlayerSetSpawnEvent.class)) {
-            var paper = new com.destroystokyo.paper.event.player.PlayerSetSpawnEvent(
-                    player,
-                    com.destroystokyo.paper.event.player.PlayerSetSpawnEvent.Cause.PLUGIN,
-                    out,
-                    force,
-                    false,
-                    null);
-            if (!call(paper)) {
-                return null;
-            }
-            out = paper.getLocation();
-        }
-        return out;
-    }
 
     /** A plugin sets an item cooldown; the ticks to set, or -1 when the event is cancelled. */
     static int cooldown(Player player, org.bukkit.Material material, String group, int ticks) {

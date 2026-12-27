@@ -48,6 +48,7 @@ const READS: &[&str] = &[
     "entities.velocity",
     "entities.in_box_into",
     "entities.all_into",
+    "menu_targets.identity",
     "players.info",
     "players.state",
 ];

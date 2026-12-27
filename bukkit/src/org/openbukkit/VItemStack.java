@@ -669,7 +669,7 @@ public class VItemStack extends ItemStack {
             b.remove(id);
             b.remove("!" + id);
         }
-        return Snbt.write(a).equals(Snbt.write(b));
+        return OldItemTexts.same(a, b);
     }
 
     // ----- Comparison and copies
@@ -679,6 +679,10 @@ public class VItemStack extends ItemStack {
         if (stack == null) {
             return false;
         }
+        return similar(stack, false);
+    }
+
+    private boolean similar(ItemStack stack, boolean exact) {
         if (stack == this) {
             return true;
         }
@@ -690,7 +694,38 @@ public class VItemStack extends ItemStack {
         }
         boolean a = hasItemMeta();
         boolean b = o.hasItemMeta();
-        return a == b && (!a || meta == o.meta || meta.equals(o.meta));
+        return a == b && (!a || meta == o.meta || (exact ? meta.exactly(o.meta) : meta.equals(o.meta)));
+    }
+
+    /**
+     * Whether the server stacks two stacks: {@link #isSimilar} without the names and lore of older layers
+     * it takes for the ones a plugin sets now ({@link OldItemTexts}).
+     */
+    static boolean stacks(ItemStack a, ItemStack b) {
+        return view(a).similar(b, true);
+    }
+
+    /** Whether nothing changed from one stack to the other, for writing back what a plugin set. */
+    static boolean unchanged(ItemStack a, ItemStack b) {
+        return a == b || a != null && b != null && a.getAmount() == b.getAmount() && stacks(a, b);
+    }
+
+    static boolean unchanged(java.util.List<? extends ItemStack> a, java.util.List<? extends ItemStack> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (!unchanged(a.get(i), b.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A copy of this stack for adding items of a similar one ({@link OldItemTexts#toFill}). */
+    VItemStack copyToFill(ItemStack added) {
+        VItemStack o = view(added);
+        return stacks(this, o) || OldItemTexts.toFill(meta, o.meta) == meta ? clone() : o.clone();
     }
 
     @Override

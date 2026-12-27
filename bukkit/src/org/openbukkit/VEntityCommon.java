@@ -269,14 +269,12 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public boolean isInWorld() {
-        return isValid();
+        return unloading || there();
     }
 
     @Override
     public org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason getEntitySpawnReason() {
-        return VWorldGaps.Unspawned.isUnspawned(this)
-                ? org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT
-                : VEntityTraits.spawnReason(this);
+        return VWorldGaps.Unspawned.isUnspawned(this) ? null : VEntityTraits.spawnReason(this);
     }
 
     /** Paper's: spawned by a monster spawner (trial spawners are not). */
@@ -333,14 +331,57 @@ public abstract class VEntityCommon extends VEntityBase {
         java.util.Objects.requireNonNull(location, "Location");
         java.util.Objects.requireNonNull(reason, "Spawn reason");
         java.util.Objects.requireNonNull(location.getWorld(), "Location has no world");
+        if (removed()) PaperRefusals.ENTITY_ADD.check();
+        if (inWorld() && !(this instanceof VPlayer)) {
+            place(location);
+            return false;
+        }
         return VWorldGaps.Unspawned.isUnspawned(this)
                 && VWorldGaps.Unspawned.spawn(this, location, location.getWorld()) != null;
+    }
+
+    /** Whether a world has the entity on Paper too: not before the end of its spawn event, nor once it left. */
+    final boolean inWorld() {
+        return !VWorldGaps.Unspawned.isUnspawned(this) && !hidden(uuid) && !removed();
+    }
+
+    /** As Paper's {@code spawnAt} of an entity a world has: it is there now, without a teleport event. */
+    private void place(Location to) {
+        Location from = getLocation();
+        if (!to.getWorld().equals(from.getWorld()) || to.equals(from)) return;
+        if (to.toVector().equals(from.toVector())) {
+            setRotation(to.getYaw(), to.getPitch());
+            return;
+        }
+        PaperRefusals.ENTITY_MOVE.check();
+        var s = Native.scratch();
+        int keep = SoulEntities.TELEPORT_FLAG_VELOCITY_X
+                | SoulEntities.TELEPORT_FLAG_VELOCITY_Y
+                | SoulEntities.TELEPORT_FLAG_VELOCITY_Z;
+        MemorySegment at = EntityApi.location(s, to, ((VWorld) from.getWorld()).id);
+        Ctx.check(Teleports.within(s, (VEntity) this, at, keep), "Entity.spawnAt");
+    }
+
+    /**
+     * Called before a change that makes the entity up to {@code factor} times as wide. Vanilla
+     * grows one that ticked before around its middle: one with nothing right under it moves down,
+     * which Paper refuses off its main thread once the change is made; here the entity stays as it
+     * was. Paper also refuses it for one that a wall or a ceiling pushes away. The server moves
+     * none there, so the layer lets that pass.
+     */
+    final void growing(double factor) {
+        if (!Ctx.offMain() || !inWorld() || getTicksLived() == 0 || hasNoPhysics()) return;
+        Location at = getLocation();
+        double half = getWidth() * factor / 2;
+        var under = new org.bukkit.util.BoundingBox(
+                at.getX() - half, at.getY() - 2e-6, at.getZ() - half, at.getX() + half, at.getY(), at.getZ() + half);
+        if (!((VEntity) this).wouldCollideUsing(under)) PaperRefusals.ENTITY_MOVE.check();
     }
 
     @Override
     public boolean isTicking() {
         // As Paper: whether entities tick where it is or last was, in the world or not
-        Location at = isValid() ? getLocation() : lastSeen();
+        Location at = there() ? getLocation() : lastSeen();
         if (at == null || !(at.getWorld() instanceof VWorld world)) return false;
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
@@ -433,7 +474,7 @@ public abstract class VEntityCommon extends VEntityBase {
         if (to.getWorld() == null) {
             to.setWorld(getWorld());
         }
-        if (Ctx.offMain() && isValid()) PaperRefusals.syncEvent("EntityTeleportEvent");
+        if (Ctx.offMain() && there()) PaperRefusals.syncEvent("EntityTeleportEvent");
         // as Paper: an entity that left its world stays out, without an event
         if (!awaitsSpawn() && queuedSpawn() == null && !present()) return false;
         // Paper's EntityTeleportEvent of a plugin's teleport; a listener that moves the
@@ -471,14 +512,14 @@ public abstract class VEntityCommon extends VEntityBase {
             Location to = location.clone();
             to.checkFinite();
             var options = flags.clone();
-            if (!player.isValid() || !(to.getWorld() instanceof VWorld target)) {
+            if (!player.there() || !(to.getWorld() instanceof VWorld target)) {
                 return java.util.concurrent.CompletableFuture.completedFuture(false);
             }
             int x = to.getBlockX() >> 4;
             int z = to.getBlockZ() >> 4;
             var loaded = new java.util.concurrent.CompletableFuture<org.bukkit.Chunk>();
             // Register before enqueueing so even a fast load runs the teleport on the global owner.
-            var move = loaded.thenApply(chunk -> player.isValid()
+            var move = loaded.thenApply(chunk -> player.there()
                     && Layer.server.world(target.id) == target
                     && target.isChunkLoaded(x, z)
                     && player.teleport(to, cause, options));
@@ -544,6 +585,11 @@ public abstract class VEntityCommon extends VEntityBase {
         if (this instanceof org.bukkit.entity.ArmorStand) {
             setProp(SoulEntities.PROP_BODY_YAW, y, "Entity.setRotation");
         }
+        if (awaitsSpawn()) {
+            // its location reads answer from here until the server adds it
+            lastYaw = y;
+            lastPitch = Location.normalizePitch(pitch);
+        }
     }
 
     @Override
@@ -558,16 +604,17 @@ public abstract class VEntityCommon extends VEntityBase {
             state.discard();
             return;
         }
-        if (VEntityBody.standKilledQuietly(this) && !isValid()) {
+        if (VEntityBody.standKilledQuietly(this) && !there()) {
             ApiEvents.removedOutsideWorld(this);
             return;
         }
         if (ApiEvents.announcing(this)) return;
-        if (removedData != null) {
+        if (removedData != null && !UnloadedEntities.sameAgain(this)) {
             // Another listener of the same event: the server checks what each one drops after its removal.
             if (Ctx.mine() && removedIn == Ctx.outermost) {
                 SoulEntities.remove(Ctx.current(), Native.scratch().uuid(uuid));
             }
+            UnloadedEntities.remove(this);
             return;
         }
         PaperRefusals.syncEvent("EntityRemoveEvent");
@@ -595,33 +642,53 @@ public abstract class VEntityCommon extends VEntityBase {
             if (queuedSpawn() == null) throw e;
         }
         Object[] data = before;
-        ApiEvents.removing(
-                this,
-                () -> {
-                    // The server announces no removal of an item that never joined the world.
-                    if (unadded && this instanceof org.bukkit.entity.Item) ApiEvents.removedByCall(this);
-                    Ctx.check(
-                            SoulEntities.remove(Ctx.current(), Native.scratch().uuid(uuid)), "Entity.remove");
-                },
-                () -> {
-                    if (data != null) keepAtRemoval(data);
-                });
+        if (data != null) LEAVING.put(uuid, new Leaving(this, data));
+        try {
+            ApiEvents.removing(
+                    this,
+                    () -> {
+                        // The server announces no removal of an item that never joined the world.
+                        if (unadded && this instanceof org.bukkit.entity.Item) ApiEvents.removedByCall(this);
+                        Ctx.check(
+                                SoulEntities.remove(
+                                        Ctx.current(), Native.scratch().uuid(uuid)),
+                                "Entity.remove");
+                    },
+                    () -> {
+                        if (data != null) keepAtRemoval(data);
+                    });
+        } finally {
+            LEAVING.remove(uuid);
+        }
         if (Ctx.mine()) removedIn = Ctx.outermost;
         if (data == null) spawned(null, null);
         NmsMode.removed(uuid);
     }
 
-    /** {@link #keepData}, and the health as it was at the removal (a converted entity's left with it before). */
+    /** An entity a plugin's {@link #remove} takes out of the world now, with its state before ({@link #dataNow}). */
+    private record Leaving(VEntityCommon entity, Object[] data) {}
+
+    /**
+     * The entities {@link #remove} runs for, by UUID: a thread whose read finds the entity gone
+     * before the removing thread kept its state keeps it itself ({@link #adoptRemoved}).
+     */
+    private static final java.util.Map<UUID, Leaving> LEAVING = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** {@link #keepData}, and the health as it was at the removal (a converted entity's left with it before); once for the same {@code data}. */
     private void keepAtRemoval(Object[] data) {
-        keepData(data);
-        if (kept(KEPT_CONVERTED, 0) == 0
-                && data[0] instanceof java.util.Map<?, ?> nbt
-                && nbt.get("Health") instanceof Number n) {
-            keep(SoulEntities.PROP_HEALTH, n.doubleValue());
+        synchronized (data) {
+            if (data[0] == null) return; // another thread's read found it gone and kept it
+            if (kept(KEPT_CONVERTED, 0) == 0
+                    && data[0] instanceof java.util.Map<?, ?> nbt
+                    && nbt.get("Health") instanceof Number n) {
+                keep(SoulEntities.PROP_HEALTH, n.doubleValue());
+            }
+            keepData(data);
+            data[0] = null;
         }
     }
 
-    /** The data, default gravity, no-damage ticks, size, max health, absorption and spawn reason of the entity now, to keep with {@link #keepData} when a call may take it away; null for a player or a gone entity. */
+    /** The data, default gravity, no-damage ticks, size, max health, absorption, spawn reason, goals and age of the entity now, to keep with {@link #keepData} when a call may take it away; null for a player or a gone entity. */
     final Object[] dataNow() {
         if (removedData != null || this instanceof org.bukkit.entity.Player) return null;
         var before = readLater();
@@ -640,10 +707,19 @@ public abstract class VEntityCommon extends VEntityBase {
             prop(SoulEntities.PROP_POSE, -1),
             living ? prop(SoulEntities.PROP_MAX_HEALTH, 20) : 0.0,
             living ? prop(SoulEntities.PROP_ABSORPTION, 0) : 0.0,
-            VEntityTraits.on()
-                    ? VEntityTraits.number(this, VEntityTraits.SPAWN_REASON, "Entity.getEntitySpawnReason")
-                    : 0.0
+            VEntityTraits.on() ? VEntityTraits.spawnReasonCode(this) : 0.0,
+            this instanceof org.bukkit.entity.Mob mob ? VMobGoals.last(mob) : null,
+            ageNow()
         };
+    }
+
+    /** The entity's age; 0 from a server that has none for its kind (projectiles, before Soulshale kept it). */
+    private double ageNow() {
+        try {
+            return prop(SoulEntities.PROP_TICKS_LIVED, 0);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return 0;
+        }
     }
 
     /**
@@ -661,53 +737,6 @@ public abstract class VEntityCommon extends VEntityBase {
         checkReadable();
         byte[] data = EntityBytes.read(uuid);
         return data == null ? null : new LaterNbt(data);
-    }
-
-    /** Binary NBT as a map that is parsed at its first use; guarded by the synchronized map around it. */
-    private static final class LaterNbt extends java.util.AbstractMap<String, Object> {
-        private byte[] data;
-        private java.util.Map<String, Object> parsed;
-
-        LaterNbt(byte[] data) {
-            this.data = data;
-        }
-
-        private java.util.Map<String, Object> parsed() {
-            if (parsed == null) {
-                try {
-                    parsed = BinaryNbt.readRoot(data);
-                } catch (java.io.IOException e) {
-                    throw new IllegalStateException("Unreadable entity data", e);
-                }
-                data = null;
-            }
-            return parsed;
-        }
-
-        @Override
-        public Object get(Object key) {
-            return parsed().get(key);
-        }
-
-        @Override
-        public boolean containsKey(Object key) {
-            return parsed().containsKey(key);
-        }
-
-        @Override
-        public Object put(String key, Object value) {
-            return parsed().put(key, value);
-        }
-
-        @Override
-        public Object remove(Object key) {
-            return parsed().remove(key);
-        }
-
-        @Override
-        public java.util.Set<java.util.Map.Entry<String, Object>> entrySet() {
-            return parsed().entrySet();
-        }
     }
 
     /**
@@ -731,8 +760,8 @@ public abstract class VEntityCommon extends VEntityBase {
             if (now == null) return;
             boolean lives = health && this instanceof org.bukkit.entity.LivingEntity;
             double points = lives ? prop(SoulEntities.PROP_HEALTH, 0) : 0;
-            keepData(now, unloaded);
             if (lives) keep(SoulEntities.PROP_HEALTH, points);
+            keepData(now, unloaded);
         } catch (IllegalStateException e) {
             // gone before its event ended: it answers as an entity the layer never read
         }
@@ -753,9 +782,9 @@ public abstract class VEntityCommon extends VEntityBase {
     /** Keeps the data read before a call ({@link #dataNow}) when the entity is gone after it (an armor stand's kill), as Paper's detached entity keeps its fields. */
     final void keepIfGone(Object[] now) {
         if (now != null && removedData == null && goneNow()) {
-            keepData(now);
             // an armor stand a hit breaks answers no health
             if (this instanceof org.bukkit.entity.LivingEntity) keep(SoulEntities.PROP_HEALTH, 0);
+            keepData(now);
         }
     }
 
@@ -769,6 +798,7 @@ public abstract class VEntityCommon extends VEntityBase {
         var before = (java.util.Map<String, Object>) data[0];
         keep(KEPT_DEFAULT_GRAVITY, (Double) data[1]);
         keep(VEntityTraits.SPAWN_REASON, (Double) data[8]);
+        keep(SoulEntities.PROP_TICKS_LIVED, (Double) data[10]);
         if (this instanceof org.bukkit.entity.LivingEntity) {
             // Paper's removed entity keeps its no-damage ticks and attributes
             keep(SoulEntities.PROP_NO_DAMAGE_TICKS, (Double) data[2]);
@@ -783,6 +813,8 @@ public abstract class VEntityCommon extends VEntityBase {
             keep(SoulEntities.PROP_POSE, (Double) data[5]);
         }
         removedRiders = new java.util.concurrent.CopyOnWriteArrayList<>();
+        removedGoals = (VMobGoals.Draft) data[9];
+        // last: other threads answer from the kept state from here on
         removedData = java.util.Collections.synchronizedMap(before);
         share(unloaded);
     }
@@ -800,15 +832,19 @@ public abstract class VEntityCommon extends VEntityBase {
     private static volatile int lives;
 
     /** Of a facade that keeps an unloaded entity's state: its number in {@link #lives} (0: removed for good) and when. */
-    private int life;
+    int life;
 
     private long unloadedAt;
+    /** Whether a plugin removed the unloaded entity ({@link UnloadedEntities#remove}). */
+    volatile boolean removeAsked;
     /** {@link #lives} when this facade was made. */
     private final int madeIn = lives;
 
     /** Whether the state {@code from} keeps is of this facade's entity, not of the same one before it loaded again. */
     private boolean sameLife(VEntityCommon from) {
-        return from.life == 0 || madeIn < from.life || System.nanoTime() - from.unloadedAt < 1_000_000_000L;
+        return from.life == 0
+                || madeIn < from.life
+                || System.nanoTime() - from.unloadedAt < 1_000_000_000L && goneNow();
     }
 
     /**
@@ -816,7 +852,7 @@ public abstract class VEntityCommon extends VEntityBase {
      * has one object per entity, so another facade of a removed entity (the one its event holds)
      * answers from the same kept state ({@link #adoptRemoved}).
      */
-    private static final java.util.Map<UUID, VEntityCommon> REMOVED =
+    static final java.util.Map<UUID, VEntityCommon> REMOVED =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
                 @Override
                 protected boolean removeEldestEntry(java.util.Map.Entry<UUID, VEntityCommon> eldest) {
@@ -835,6 +871,11 @@ public abstract class VEntityCommon extends VEntityBase {
         }
         if (this instanceof org.bukkit.entity.Player) {
             return false;
+        }
+        Leaving leaving = LEAVING.get(uuid);
+        if (leaving != null && goneNow()) {
+            leaving.entity.keepAtRemoval(leaving.data);
+            if (removedData != null) return true;
         }
         VEntityCommon from = REMOVED.get(uuid);
         if (from == null || from == this || from.removedData == null || !sameLife(from)) {
@@ -940,6 +981,7 @@ public abstract class VEntityCommon extends VEntityBase {
         }
         PaperRefusals.syncEvent(
                 getVehicle() instanceof org.bukkit.entity.Vehicle ? "VehicleExitEvent" : "EntityDismountEvent");
+        VehicleEvents.moved(uuid);
         var s = Native.scratch();
         return SoulEntities.dismount(Ctx.current(), s.uuid(uuid)) == SoulCore.STATUS_OK;
     }
@@ -987,7 +1029,7 @@ public abstract class VEntityCommon extends VEntityBase {
             return true;
         }
         checkSession();
-        if (isValid() && equals(passenger.getVehicle())) {
+        if (there() && equals(passenger.getVehicle())) {
             passenger.leaveVehicle();
         }
         // as Paper: true also when it did not ride this entity
@@ -1040,9 +1082,8 @@ public abstract class VEntityCommon extends VEntityBase {
                     NativeProps.actText(this, SoulEntities.ENTITY_ACTION_COMMAND_BLOCK_NAME, "CommandMinecart.getName");
             return json.isEmpty()
                     ? "@"
-                    : net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
-                            .serialize(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
-                                    .deserialize(json));
+                    : Texts.toLegacy(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                            .deserialize(json));
         }
         String custom = getCustomName();
         if (custom != null) {
@@ -1147,16 +1188,13 @@ public abstract class VEntityCommon extends VEntityBase {
     @SuppressWarnings("deprecation")
     public String getCustomName() {
         net.kyori.adventure.text.Component c = customName();
-        return c == null
-                ? null
-                : net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
-                        .serialize(c);
+        return c == null ? null : Texts.toLegacy(c);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void setCustomName(String name) {
-        customName(name == null || name.isEmpty() ? null : Texts.legacy(name));
+        customName(name == null || name.isEmpty() ? null : Texts.fromString(name));
     }
 
     /** Messages to entities that are not players go nowhere, as on Paper. */
@@ -1285,7 +1323,8 @@ public abstract class VEntityCommon extends VEntityBase {
 
     /** The server's tame flag; an owner where the server keeps none (layer-only entities). */
     public boolean isTamed() {
-        return VEntityKinds.detached(this) != null ? getOwnerUniqueId() != null : prop(SoulEntities.PROP_TAMED, 0) != 0;
+        if (VEntityKinds.detached(this) != null && getOwnerUniqueId() != null) return true;
+        return prop(SoulEntities.PROP_TAMED, 0) != 0;
     }
 
     public UUID getOwnerUniqueId() {
@@ -1368,12 +1407,22 @@ public abstract class VEntityCommon extends VEntityBase {
         return LAST_DAMAGE.containsKey(id);
     }
 
+    /** No adult is more times as wide as its baby (the happy ghast: 4.2). */
+    private static final double GROWN_WIDTH = 4.5;
+
     public int getAge() {
-        if (this instanceof org.bukkit.entity.Zombie) {
-            // a zombie has no age (as Paper): -1 for a baby, 0 for an adult
+        if (ageless()) {
+            // as Paper: -1 for a baby, 0 for an adult
             return isBaby() ? -1 : 0;
         }
         return (int) prop(SoulEntities.PROP_AGE, 0);
+    }
+
+    /** Zombies, piglins and zoglins are babies or not: they have no age. */
+    private boolean ageless() {
+        return this instanceof org.bukkit.entity.Zombie
+                || this instanceof org.bukkit.entity.Piglin
+                || this instanceof org.bukkit.entity.Zoglin;
     }
 
     public boolean isAdult() {
@@ -1390,12 +1439,10 @@ public abstract class VEntityCommon extends VEntityBase {
     }
 
     public void setBaby(boolean baby) {
-        // Zombies, piglins and zoglins keep IsBaby; a prepared mob's data leaves it out, so the
-        // flag is written even where it is not seen (Vanilla makes a spawned zombie a baby at random)
-        if (this instanceof org.bukkit.entity.Zombie
-                || this instanceof org.bukkit.entity.Piglin
-                || this instanceof org.bukkit.entity.Zoglin
-                || nbt().containsKey("IsBaby")) {
+        if (!baby && Ctx.offMain() && isBaby()) growing(GROWN_WIDTH);
+        // The ageless keep IsBaby; a prepared mob's data leaves it out, so the flag is written
+        // even where it is not seen (Vanilla makes a spawned zombie a baby at random)
+        if (ageless() || nbt().containsKey("IsBaby")) {
             mergeNbt("{IsBaby:" + baby + "}");
         } else if (baby != isBaby()) {
             setProp(SoulEntities.PROP_AGE, baby ? -24000 : 0, "Ageable.setAge");
@@ -1411,16 +1458,28 @@ public abstract class VEntityCommon extends VEntityBase {
     }
 
     public void setAge(int age) {
-        if (this instanceof org.bukkit.entity.Zombie) {
-            // as Paper: a negative age makes a baby zombie, any other an adult
+        if (ageless()) {
+            // as Paper: a negative age makes a baby, any other an adult
             setBaby(age < 0);
             return;
         }
+        if (age >= 0 && Ctx.offMain() && isBaby()) growing(GROWN_WIDTH);
         setProp(SoulEntities.PROP_AGE, age, "Ageable.setAge");
     }
 
+    /** Paper's: removed, or a living entity without health (its death animation plays). */
     public boolean isDead() {
-        return removed();
+        if (dying || outside) return true;
+        if (staying && !Ctx.mine()) return false;
+        if (removed()) {
+            // Paper's is not dead while its chunk is only hidden
+            return removedData == null || !UnloadedEntities.alive(this);
+        }
+        return this instanceof org.bukkit.entity.LivingEntity
+                && !unadded
+                && !awaitsSpawn()
+                && VEntityKinds.detached(this) == null
+                && !healthy();
     }
 
     /** Merges into the entity's data; a removed or dead entity keeps it as Paper's detached entity keeps its fields. */

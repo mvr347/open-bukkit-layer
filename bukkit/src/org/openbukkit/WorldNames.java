@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulWorlds;
 import org.openbukkit.jvm.Native;
 
 /**
@@ -22,7 +22,7 @@ import org.openbukkit.jvm.Native;
  * {@code worlds_scen}). Earlier layers named them {@code <level-name>_<namespace>_<path>}, the
  * {@linkplain #legacyName former name}; the world's files never depended on it (they are in the
  * default world's {@code dimensions/<namespace>/<path>/}, as on Paper), but bukkit.yml and
- * spigot.yml keep settings under it, which {@link #paperName} moves to the new name once.
+ * spigot.yml keep settings under it, which {@link #created} moves to the new name once.
  */
 final class WorldNames {
     private WorldNames() {}
@@ -38,44 +38,77 @@ final class WorldNames {
                 + key.substring(colon + 1).replace('/', '_');
     }
 
+    private static KeptWorldNames kept;
+
+    /** The names the worlds of this server got before. */
+    static synchronized KeptWorldNames kept() {
+        if (Layer.server == null) {
+            return new KeptWorldNames(new File("world", "openbukkit/world-names.yml"));
+        }
+        if (kept == null) {
+            kept = new KeptWorldNames(new File(Layer.server.levelName(), "openbukkit/world-names.yml"));
+        }
+        return kept;
+    }
+
     /**
-     * The name of the keyed world {@code key} its creator calls {@code name}; {@code taken} is
-     * another loaded world of that name, or null. A taken name is never given twice: the world
-     * keeps its former name then (with a warning). Otherwise the settings bukkit.yml and
-     * spigot.yml keep under the former name move to the new one.
+     * The name of the world {@code key} its creator calls {@code name}. A name another world has,
+     * loaded or not, is never given twice: the world gets its {@linkplain #legacyName former name}
+     * then (with a warning) and stays with it. Otherwise the settings bukkit.yml and spigot.yml
+     * keep under the former name of a world of a plugin's key move to the new one.
      */
-    static String paperName(String key, String name, World taken) {
+    static String created(String key, String name, Iterable<VWorld> listed) {
+        String had = kept().of(key);
         String legacy = legacyName(key);
-        if (taken != null) {
+        boolean moved = had != null && (had.equalsIgnoreCase(legacy) || had.equals(key));
+        if (!name.equalsIgnoreCase(had) && (moved || taken(key, name, listed, kept()))) {
+            String other = free(key, listed, kept(), had, legacy);
             Native.log(
                     SoulCore.LOG_LEVEL_WARN,
-                    "World " + key + ": its name " + name + " is the name of the world " + taken.getName()
-                            + "; it keeps its former name " + legacy);
-            return legacy;
+                    "World " + key + ": another world has or had its name " + name + "; it is named " + other);
+            return other;
         }
-        if (!legacy.equalsIgnoreCase(name)) {
+        if (!key.startsWith("minecraft:") && !legacy.equalsIgnoreCase(name) && !taken(key, legacy, listed, kept())) {
             migrate(new File("."), key, legacy, name);
         }
         return name;
     }
 
-    /**
-     * The name of the world {@code key} no {@code WorldCreator} of this run named (another
-     * plugin's, the configuration's): {@link VWorld#defaultName}, for an extra world whose name
-     * another world of {@code listed} has (minecraft:world_nether next to the Nether) the
-     * {@linkplain #legacyName former name}, and the key when that is taken too. No two worlds
-     * share a name: plugins keep their data under it.
-     */
-    static String unique(String key, boolean extra, Iterable<VWorld> listed) {
-        String name = VWorld.defaultName(key, extra);
-        if (!extra || !taken(key, name, listed)) {
-            return name;
+    /** Keeps the name of the loaded world {@code world} for the next starts, if it is an extra one. */
+    static void keep(VWorld world, WorldApi.Info info) {
+        if ((info.flags() & SoulWorlds.WORLD_FLAG_EXTRA) != 0) {
+            String folder = info.dimensionDir().isEmpty() ? info.folder() : info.dimensionDir();
+            kept().keep(world.dimensionKey(), world.getName(), folder);
         }
-        String legacy = legacyName(key);
-        return taken(key, legacy, listed) ? key : legacy;
     }
 
-    private static boolean taken(String key, String name, Iterable<VWorld> listed) {
+    /**
+     * The name of the world {@code key} no {@code WorldCreator} of this run named (another
+     * plugin's, the configuration's): for an extra world the one it had last, else
+     * {@link VWorld#defaultName}. One whose name another world has (minecraft:world_nether next to
+     * the Nether) gets the {@linkplain #legacyName former name}, and the key when that is taken
+     * too. No two worlds share a name: plugins keep their data under it.
+     */
+    static String unique(String key, boolean extra, Iterable<VWorld> listed) {
+        return unique(key, extra, listed, kept());
+    }
+
+    static String unique(String key, boolean extra, Iterable<VWorld> listed, KeptWorldNames kept) {
+        String name = VWorld.defaultName(key, extra);
+        return extra ? free(key, listed, kept, kept.of(key), name, legacyName(key)) : name;
+    }
+
+    /** The first of {@code names} (null: none) no other world has; the key when all are taken. */
+    private static String free(String key, Iterable<VWorld> listed, KeptWorldNames kept, String... names) {
+        for (String name : names) {
+            if (name != null && !taken(key, name, listed, kept)) {
+                return name;
+            }
+        }
+        return key;
+    }
+
+    private static boolean taken(String key, String name, Iterable<VWorld> listed, KeptWorldNames kept) {
         for (VWorld w : listed) {
             if (w != null
                     && w.getName().equalsIgnoreCase(name)
@@ -83,7 +116,7 @@ final class WorldNames {
                 return true;
             }
         }
-        return false;
+        return kept.ofAnother(key, name);
     }
 
     /**

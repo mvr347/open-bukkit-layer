@@ -104,13 +104,13 @@ final class MenuClicks {
             case RIGHT ->
                 !hasCursor
                         ? (hasCurrent ? InventoryAction.PICKUP_HALF : InventoryAction.NOTHING)
-                        : !hasCurrent || current.isSimilar(cursor)
+                        : !hasCurrent || VItemStack.stacks(current, cursor)
                                 ? InventoryAction.PLACE_ONE
                                 : InventoryAction.SWAP_WITH_CURSOR;
             default ->
                 !hasCursor
                         ? (hasCurrent ? InventoryAction.PICKUP_ALL : InventoryAction.NOTHING)
-                        : !hasCurrent || current.isSimilar(cursor)
+                        : !hasCurrent || VItemStack.stacks(current, cursor)
                                 ? InventoryAction.PLACE_ALL
                                 : InventoryAction.SWAP_WITH_CURSOR;
         };

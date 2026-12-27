@@ -13,7 +13,9 @@ if [[ "${1:-}" != --no-build ]]; then
 fi
 # Without Mojang's classes on the class path: the layer must not need them without NMS mode. The
 # legacy material test reads Mojang's jars in a loader of its own (the second argument).
-exec "$JAVA" --enable-native-access=ALL-UNNAMED \
-    --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED \
-    -Dopenbukkit.abi.checks=true -cp "$BUILD/classes/test:$LAYER" \
-    org.openbukkit.SelfTest "$BUILD/dist/plugins" "$CLASSPATH_MC"
+RUN=("$JAVA" --enable-native-access=ALL-UNNAMED
+    --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED
+    -Dopenbukkit.abi.checks=true -cp "$BUILD/classes/test:$LAYER")
+# With a small host of its own, so in a JVM of its own.
+"${RUN[@]}" org.openbukkit.SelfTestProtection
+exec "${RUN[@]}" org.openbukkit.SelfTest "$BUILD/dist/plugins" "$CLASSPATH_MC"

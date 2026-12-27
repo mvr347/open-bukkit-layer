@@ -11,6 +11,8 @@ import io.netty.util.concurrent.ImmediateEventExecutor;
 import io.netty.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -22,6 +24,13 @@ import java.util.function.Supplier;
  * thread runs at once when the loop is free and otherwise after the running one, by the thread
  * that holds the lock. Tasks run one at a time and in order, as on a Netty loop. Scheduled tasks
  * wait on the mirrors' shared loop and then run here.
+ *
+ * <p>On Paper the loop is never the server thread, and a plugin's handler may rely on that (an
+ * asynchronous event is refused on the server thread). What the server thread queues is therefore
+ * handed to a few shared threads when plugins' code may notice it: closing a channel ({@link
+ * #handOver}) and plugins' own tasks. Netty's and Mojang's tasks, above all writes, still run at
+ * once on the server thread, so that packets stay in order with those the server thread sends past
+ * the loop; behind a task that was handed over they wait for it.
  */
 final class InlineLoop extends AbstractEventLoop {
     private static final class Owner extends ReentrantLock {
@@ -45,13 +54,29 @@ final class InlineLoop extends AbstractEventLoop {
     /** At most this long tasks wait for a join's end (one whose end got lost does not hold them). */
     private static final long HOLD_NANOS = TimeUnit.SECONDS.toNanos(2);
 
+    /** Threads for what the server thread hands over; a plugin's handler that blocks holds up one of them. */
+    private static final int THREADS = 4;
+
+    private static ThreadPoolExecutor threads;
+
+    /** A task that never runs on the server thread. */
+    private record HandedOver(Runnable task) implements Runnable {
+        @Override
+        public void run() {
+            task.run();
+        }
+    }
+
     private final Future<?> termination = ImmediateEventExecutor.INSTANCE.newPromise();
 
     InlineLoop() {
         super(null);
     }
 
-    /** Runs {@code task} on the calling thread as this loop's thread (after the queued tasks). */
+    /**
+     * Runs {@code task} on the calling thread as this loop's thread (after the queued tasks; the
+     * server thread leaves those it must not run to another thread).
+     */
     <T> T call(Supplier<T> task) {
         long since = heldSince;
         if (since != 0 && System.nanoTime() - since > HOLD_NANOS) {
@@ -71,20 +96,92 @@ final class InlineLoop extends AbstractEventLoop {
         }
     }
 
-    private void runQueued() {
-        for (Runnable r = queue.poll(); r != null; r = queue.poll()) {
+    /** Runs the queued tasks in order; true when the server thread stopped at one it must not run. */
+    private boolean runQueued() {
+        Runnable r = queue.peek();
+        if (r == null) {
+            return false;
+        }
+        boolean server = Nms.host().isServerThread();
+        for (; r != null; r = queue.peek()) {
+            if (server && notOnServerThread(r)) {
+                return true;
+            }
+            queue.poll();
             safeExecute(r);
         }
+        return false;
     }
 
-    /** Runs the queued tasks unless another thread is the loop's thread now (it runs them then). */
+    /**
+     * Whether Paper's loop thread runs this task and plugins' code may notice the server thread. A
+     * submitted task is not: the server thread may wait for its result.
+     */
+    private static boolean notOnServerThread(Runnable task) {
+        if (task instanceof HandedOver) {
+            return true;
+        }
+        String name = task.getClass().getName();
+        return !name.startsWith("io.netty.")
+                && !name.startsWith("net.minecraft.")
+                && !name.startsWith("org.openbukkit.");
+    }
+
+    /**
+     * Runs the queued tasks unless another thread is the loop's thread now (it runs them then). The
+     * server thread hands the rest over from the first task on that it must not run.
+     */
     private void drain() {
         while (!queue.isEmpty() && lock.tryLock()) {
+            boolean left;
             try {
-                runQueued();
+                left = runQueued();
             } finally {
                 lock.unlock();
             }
+            if (left) {
+                onThreads(this::drain);
+                return;
+            }
+        }
+    }
+
+    /** Queues {@code task} for a thread that is not the server thread, in the loop's order; never waits. */
+    void handOver(Runnable task) {
+        queue.add(new HandedOver(task));
+        if (!lock.isHeldByCurrentThread()) {
+            onThreads(this::drain);
+        }
+    }
+
+    private static synchronized void onThreads(Runnable task) {
+        if (threads == null) {
+            threads = new ThreadPoolExecutor(THREADS, THREADS, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+                Thread t = new Thread(r, "Open Bukkit Layer NMS handlers");
+                t.setDaemon(true);
+                return t;
+            });
+            threads.allowCoreThreadTimeOut(true);
+        }
+        threads.execute(task);
+    }
+
+    /** Ends the shared threads once what was handed over ran; false when it did not within {@code millis}. */
+    static boolean shutdownThreads(long millis) {
+        ThreadPoolExecutor ending;
+        synchronized (InlineLoop.class) {
+            ending = threads;
+            threads = null;
+        }
+        if (ending == null) {
+            return true;
+        }
+        ending.shutdown();
+        try {
+            return ending.awaitTermination(millis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

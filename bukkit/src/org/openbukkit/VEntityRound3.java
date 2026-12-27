@@ -610,6 +610,12 @@ final class VEntityRound3 {
         @Override
         default boolean canHitEntity(Entity entity) {
             VEntityKinds.notNull(entity, "Entity");
+            if (VWorldGaps.Unspawned.isUnspawned(this)) {
+                // it left no shooter yet: Vanilla's canBeHitByProjectile
+                return entity.isValid()
+                        && !(entity instanceof org.bukkit.entity.HumanEntity h
+                                && h.getGameMode() == org.bukkit.GameMode.SPECTATOR);
+            }
             return actFlag(this, PROJECTILE_CAN_HIT, 0, entity.getUniqueId(), null, "Projectile.canHitEntity");
         }
 

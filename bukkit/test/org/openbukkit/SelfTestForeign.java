@@ -212,11 +212,17 @@ final class SelfTestForeign {
                 SelfTestForeign.class.getClassLoader(),
                 new Class<?>[] {org.bukkit.attribute.AttributeInstance.class},
                 (proxy, m, a) -> 20.0);
+        // Its keep_inventory is off.
+        var world = java.lang.reflect.Proxy.newProxyInstance(
+                SelfTestForeign.class.getClassLoader(),
+                new Class<?>[] {org.bukkit.World.class},
+                (proxy, m, a) -> m.getName().equals("getGameRuleValue") ? false : null);
         var player = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
                 SelfTestForeign.class.getClassLoader(),
                 new Class<?>[] {org.bukkit.entity.Player.class},
                 (proxy, m, a) -> switch (m.getName()) {
                     case "getInventory" -> inventory;
+                    case "getWorld" -> world;
                     case "getLevel" -> 3;
                     case "getAttribute" -> health;
                     case "getUniqueId" -> new java.util.UUID(1, 2);

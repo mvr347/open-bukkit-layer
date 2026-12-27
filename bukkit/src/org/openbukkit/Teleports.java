@@ -62,6 +62,7 @@ final class Teleports {
     /** Teleports {@code e} within its world; an older host knows no flags. */
     static int within(Native.Scratch s, VEntity e, MemorySegment to, int flags) {
         if (SoulEntities.hostMinor() < 24) flags &= ~SoulEntities.TELEPORT_FLAG_VEHICLE;
+        VehicleEvents.moved(e.uuid);
         return flags != 0 && SoulEntities.hostMinor() >= 23
                 ? SoulEntities.teleport_with(Ctx.current(), s.uuid(e.uuid), to, flags)
                 : SoulEntities.teleport(Ctx.current(), s.uuid(e.uuid), to);
@@ -90,7 +91,12 @@ final class Teleports {
             flags &= VELOCITY;
         }
         List<Entity> riders = new ArrayList<>();
-        riderEvents(e, from, to, cause, flags, crossWorld, riders);
+        // Within a world the riders come along by themselves: only their events need them
+        if (crossWorld
+                || Events.listens(PlayerTeleportEvent.class)
+                || Events.listens(org.bukkit.event.entity.EntityTeleportEvent.class)) {
+            riderEvents(e, from, to, cause, flags, crossWorld, riders);
+        }
         var s = Native.scratch();
         MemorySegment loc = EntityApi.location(s, to, ((VWorld) from.getWorld()).id);
         int status = crossWorld ? moveNow(s, e, loc, flags) : within(s, e, loc, flags);
@@ -106,7 +112,7 @@ final class Teleports {
     private static void arrived(VEntity e, List<Entity> riders) {
         e.getLocation();
         for (Entity rider : riders) {
-            if (rider.isValid()) rider.getLocation();
+            if (VEntityBase.there(rider)) rider.getLocation();
         }
     }
 
@@ -119,7 +125,8 @@ final class Teleports {
             boolean crossWorld,
             List<Entity> riders) {
         for (Entity rider : vehicle.getPassengers()) {
-            Location at = rider.getLocation();
+            Location seat = VehicleEvents.seated(rider.getUniqueId());
+            Location at = seat != null ? seat : rider.getLocation();
             Location goes = to.clone().add(at.getX() - from.getX(), at.getY() - from.getY(), at.getZ() - from.getZ());
             goes.setYaw(to.getYaw() + (at.getYaw() - from.getYaw()));
             goes.setPitch(to.getPitch() + (at.getPitch() - from.getPitch()));
@@ -148,7 +155,7 @@ final class Teleports {
         Location target = to.clone();
         try {
             Layer.server.scheduler.onMain(() -> {
-                if (!e.isValid() || e.getLocation().getWorld() == target.getWorld()) return;
+                if (!e.there() || e.getLocation().getWorld() == target.getWorld()) return;
                 List<Entity> riders = e.getPassengers();
                 var s = Native.scratch();
                 MemorySegment loc = EntityApi.location(s, target, ((VWorld) e.getWorld()).id);

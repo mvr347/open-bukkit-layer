@@ -126,8 +126,26 @@ final class ServerStateEvents {
                 list.add(entity);
             }
         }
-        Event event = unload ? new EntitiesUnloadEvent(chunk, list) : new EntitiesLoadEvent(chunk, list);
-        return EventStates.Fire.of(e, event, null);
+        if (unload) {
+            // As Paper: the event has the entities, and what listeners change is saved, but no
+            // world finds them any more and none is valid.
+            list.forEach(entity -> unloads(entity, true));
+            return EventStates.Fire.of(e, new EntitiesUnloadEvent(chunk, list), null)
+                    .then(() -> list.forEach(entity -> unloads(entity, false)));
+        }
+        List<Event> events = new ArrayList<>(2);
+        events.add(new EntitiesLoadEvent(chunk, list));
+        if (w.populating.remove(VWorld.packChunk(chunk.getX(), chunk.getZ()))) {
+            events.add(new org.bukkit.event.world.ChunkPopulateEvent(chunk));
+        }
+        return new EventStates.Fire(e, events, null).inTurn();
+    }
+
+    private static void unloads(Entity entity, boolean runs) {
+        if (entity instanceof VEntityBase v) {
+            v.unloading = runs;
+            v.announced(runs);
+        }
     }
 
     private static Events.State editBook(MemorySegment e) {
@@ -143,13 +161,15 @@ final class ServerStateEvents {
         boolean signing = e.get(JAVA_INT, SoulEvents.EditBookEvent.signing) != 0;
         int slot = e.get(JAVA_INT, SoulEvents.EditBookEvent.slot);
         var event = new PlayerEditBookEvent(player, slot == 40 ? -1 : slot, before, after, signing);
-        BookMeta sent = after.clone();
+        BookMeta[] sent = {after.clone()};
         boolean[] signs = {signing};
         return EventStates.Fire.of(e, event, () -> {
                     e.set(JAVA_INT, SoulEvents.EditBookEvent.signing, event.isSigning() ? 1 : 0);
-                    if (event.getNewBookMeta().equals(sent) && event.isSigning() == signs[0]) {
+                    if (event.getNewBookMeta().equals(sent[0]) && event.isSigning() == signs[0]) {
                         return;
                     }
+                    sent[0] = event.getNewBookMeta();
+                    signs[0] = event.isSigning();
                     // The book the server keeps: the plugin's pages and title, as written or writable book.
                     ItemStack out = new ItemStack(event.isSigning() ? Material.WRITTEN_BOOK : Material.WRITABLE_BOOK);
                     out.setItemMeta(event.getNewBookMeta());
@@ -158,6 +178,14 @@ final class ServerStateEvents {
                 .followsFlag(SoulEvents.EditBookEvent.signing, v -> {
                     event.setSigning(v);
                     signs[0] = v;
+                })
+                .follows(JAVA_LONG, SoulEvents.EditBookEvent.book, handle -> {
+                    // Another plugin of the server set the book.
+                    if (WorldEvents.stack(e, SoulEvents.EditBookEvent.book).getItemMeta() instanceof BookMeta now
+                            && !now.equals(sent[0])) {
+                        sent[0] = now.clone();
+                        event.setNewBookMeta(now);
+                    }
                 });
     }
 
@@ -168,17 +196,13 @@ final class ServerStateEvents {
             return null;
         }
         List<ItemStack> drops = WorldEvents.stacks(e, SoulEvents.HarvestBlockEvent.drops);
-        List<ItemStack> before = BlockSystemEvents.copy(drops);
         Block block = WorldEvents.block(w, WorldEvents.pos(e, SoulEvents.HarvestBlockEvent.pos));
         EquipmentSlot hand =
                 e.get(JAVA_INT, SoulEvents.HarvestBlockEvent.hand) == 0 ? EquipmentSlot.HAND : EquipmentSlot.OFF_HAND;
         var event = new PlayerHarvestBlockEvent(player, block, hand, drops);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getItemsHarvested().equals(before)) {
-                WorldEvents.setStacks(
-                        e.get(ADDRESS, SoulEvents.HarvestBlockEvent.drops_out), event.getItemsHarvested());
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e, SoulEvents.HarvestBlockEvent.drops, SoulEvents.HarvestBlockEvent.drops_out, drops));
     }
 
     private static Events.State itemFrame(MemorySegment e) {
@@ -196,13 +220,15 @@ final class ServerStateEvents {
             default -> PlayerItemFrameChangeEvent.ItemFrameChangeAction.ROTATE;
         };
         ItemStack item = WorldEvents.stack(e, SoulEvents.ItemFrameChangeEvent.item);
-        ItemStack before = item.clone();
         var event = new PlayerItemFrameChangeEvent(player, frame, item, action);
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getItemStack().equals(before)) {
-                WorldEvents.setStacks(
-                        e.get(ADDRESS, SoulEvents.ItemFrameChangeEvent.item_out), List.of(event.getItemStack()));
-            }
-        });
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(
+                        e,
+                        SoulEvents.ItemFrameChangeEvent.item,
+                        event::getItemStack,
+                        event::setItemStack,
+                        s -> WorldEvents.setStacks(
+                                e.get(ADDRESS, SoulEvents.ItemFrameChangeEvent.item_out), List.of(s)),
+                        item));
     }
 }

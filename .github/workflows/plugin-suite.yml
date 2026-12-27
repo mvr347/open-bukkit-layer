@@ -126,6 +126,14 @@ jobs:
           SOULSHALE_BIN: soulshale/target/release-fast/soulshale
           LOADBOT_BIN: soulshale/target/release-fast/loadbot
         run: scripts/server-commands-test.sh --no-build
+      # Drops and messages a native plugin's handlers and listeners change in turn.
+      - name: Later listeners
+        if: success() || failure()
+        env:
+          EULA: "true"
+          SOULSHALE_BIN: soulshale/target/release-fast/soulshale
+          LOADBOT_BIN: soulshale/target/release-fast/loadbot
+        run: scripts/later-listeners-test.sh --no-build
       # WorldGuard's own answers and those native plugins get from it, for a player and an operator.
       - name: WorldGuard answers
         if: success() || failure()
@@ -178,6 +186,7 @@ jobs:
             build/scenario-test-older-1.21.11/report.*
             build/scenario-test-older-1.21.11/run/*/*/logs/latest.log
             build/server-commands-test/*/server.log
+            build/later-listeners-test/run/server.log
             build/worldguard-test/server/server.log
             build/attributes-test/server/*.log
             build/internals/report.md

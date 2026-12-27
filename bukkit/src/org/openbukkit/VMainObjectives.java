@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Objects;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Entity;
@@ -36,8 +35,6 @@ import org.openbukkit.jvm.Native;
  */
 final class VMainObjectives {
     private VMainObjectives() {}
-
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 
     /** An objective as the server reports it. */
     record Info(
@@ -253,12 +250,12 @@ final class VMainObjectives {
 
         @Override
         public String getDisplayName() {
-            return LEGACY.serialize(displayName());
+            return Texts.toLegacy(displayName());
         }
 
         @Override
         public void setDisplayName(String s) {
-            displayName(Texts.legacy(s == null ? "" : s));
+            displayName(Texts.fromString(s == null ? "" : s));
         }
 
         @Override

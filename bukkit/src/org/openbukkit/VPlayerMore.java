@@ -218,15 +218,34 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
         VPlayer player = (VPlayer) this;
         player.requireSession();
         PaperRefusals.syncEvent("PlayerSpawnChangeEvent");
+        if (location != null) {
+            if (location.getWorld() == null) {
+                throw new NullPointerException("Location has no world"); // as Paper, which reads its world
+            }
+            location = new Location(
+                    location.getWorld(),
+                    location.getBlockX(),
+                    location.getBlockY(),
+                    location.getBlockZ(),
+                    Location.normalizeYaw(location.getYaw()),
+                    Math.clamp(location.getPitch(), -90f, 90f));
+        }
+        SpawnPointEvents events = SpawnPointEvents.call(this, location, location != null && force);
+        if (events == null) {
+            return;
+        }
+        if (events.location() != null) {
+            location = events.location();
+            force = events.forced();
+            if (events.told() != null) {
+                sendMessage(events.told());
+            }
+        }
         if (location == null) {
             setRespawn(Map.of());
             return;
         }
-        if (location.getWorld() == null) {
-            throw new NullPointerException("Location has no world"); // as Paper, which reads its world
-        }
-        location = ApiEvents.respawn(this, location, force);
-        if (location == null || !(location.getWorld() instanceof VWorld world)) {
+        if (!(location.getWorld() instanceof VWorld world)) {
             return;
         }
         // Vanilla's RespawnConfig, set at once; without force it holds only with a bed or anchor there
@@ -339,7 +358,7 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
         if (((VPlayer) this).answersKept()) {
             return ((VPlayer) this).finalBrand();
         }
-        if (!isValid()) {
+        if (!VEntityBase.there(this)) {
             return null;
         }
         var s = Native.scratch();
@@ -532,14 +551,13 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
 
     @Override
     default void setWhitelisted(boolean value) {
-        PaperRefusals.syncEvent("WhitelistStateUpdateEvent");
-        VOfflinePlayer.setOnList(SoulServer.ACCESS_LIST_WHITELIST, getUniqueId(), getName(), value, "");
+        VOfflinePlayer.setWhitelisted(getUniqueId(), getName(), value);
     }
 
     @Override
     default <E extends org.bukkit.BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> E ban(
             String reason, java.util.Date expires, String source) {
-        return VOfflinePlayer.ban(this, reason, expires, source);
+        return ban(reason, expires, source, true);
     }
 
     @Override
@@ -563,7 +581,7 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
     @SuppressWarnings("deprecation")
     default <E extends org.bukkit.BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> E ban(
             String reason, java.util.Date expires, String source, boolean kickPlayer) {
-        E entry = ban(reason, expires, source);
+        E entry = VOfflinePlayer.ban(this, reason, expires, source);
         if (kickPlayer) {
             kickPlayer(reason);
         }
@@ -635,10 +653,16 @@ public interface VPlayerMore extends Player, VEntityLiving, VPlayerStations, VEn
         if (items == null) throw new IllegalArgumentException("items cannot be null");
         for (ItemStack item : items) {
             if (item == null) throw new IllegalArgumentException("ItemStack cannot be null");
-            if (item.isEmpty()) {
-                continue;
+            if (item.isEmpty()) throw new IllegalArgumentException("ItemStack cannot be empty");
+            if (item.getAmount() > item.getMaxStackSize()) {
+                throw new IllegalArgumentException("ItemStack amount cannot be greater than its max stack size");
             }
+        }
+        PaperRefusals.give((VPlayer) this, items, dropIfFull);
+        for (ItemStack item : items) {
             for (ItemStack rest : getInventory().addItem(item.clone()).values()) {
+                // Vanilla's Inventory.add uses up what does not fit for a player with infinite materials
+                if (getGameMode() == org.bukkit.GameMode.CREATIVE) continue;
                 leftovers.add(rest);
                 if (dropIfFull) {
                     UUID self = getUniqueId();

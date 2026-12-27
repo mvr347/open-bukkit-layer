@@ -391,6 +391,27 @@ final class SelfTestChunkViews {
             return false;
         }
 
+        /** The neighbour updates asked for, in order. */
+        final java.util.List<String> updates = new java.util.ArrayList<>();
+
+        @Override
+        public void updateNeighbors(String dimension, int x, int y, int z, int source, int skip) {
+            updates.add("around " + x + " " + y + " " + z + " " + name(source) + " " + skip);
+        }
+
+        @Override
+        public void neighborChanged(String dimension, int x, int y, int z, int source, int state, boolean moved) {
+            updates.add("at " + x + " " + y + " " + z + " " + name(source) + " " + (state < 0 ? "-" : name(state)) + " "
+                    + moved);
+        }
+
+        private static String name(int state) {
+            return net.minecraft.world.level.block.Block.stateById(state)
+                    .getBlock()
+                    .getDescriptionId()
+                    .replace("block.minecraft.", "");
+        }
+
         @Override
         public void tickLater(
                 String dimension,

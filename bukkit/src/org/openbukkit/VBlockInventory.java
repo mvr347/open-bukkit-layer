@@ -104,7 +104,7 @@ public abstract class VBlockInventory extends VInventory {
         if (snapshot != null) return snapshot.contents;
         VCustomInventory store = reserve;
         if (store == null) {
-            if (bound != null) bound.requireTarget();
+            if (bound != null && removedEntity == null && !bound.targetThere()) removedEntity();
             return removedEntity;
         }
         if (!removed && !VMenuTarget.original(store.block)) removed = true;
@@ -125,8 +125,7 @@ public abstract class VBlockInventory extends VInventory {
     }
 
     boolean live() {
-        if (bound != null) bound.requireTarget();
-        return snapshot == null && world != null;
+        return snapshot == null && world != null && (bound == null || independent() == null);
     }
 
     protected VBlockInventory(
@@ -270,13 +269,14 @@ public abstract class VBlockInventory extends VInventory {
      */
     private boolean toRemoved(int first, ItemStack[] stacks) {
         if (bound != null || !removedFromLoadedChunk()) return false;
-        VCustomInventory store;
-        synchronized (this) {
-            if (removedEntity == null) removedEntity = VCustomInventory.create(type, size, null, null);
-            store = removedEntity;
-        }
+        VCustomInventory store = removedEntity();
         for (int i = 0; i < stacks.length; i++) store.setItem(first + i, stacks[i]);
         return true;
+    }
+
+    private synchronized VCustomInventory removedEntity() {
+        if (removedEntity == null) removedEntity = VCustomInventory.create(type, size, null, null);
+        return removedEntity;
     }
 
     private boolean removedFromLoadedChunk() {
@@ -329,7 +329,7 @@ public abstract class VBlockInventory extends VInventory {
         super.setMaxStackSize(size);
         VCustomInventory store = independent();
         if (store != null) store.setMaxStackSize(size);
-        setLiveMaxStack(size);
+        if (bound == null || store == null) setLiveMaxStack(size);
     }
 
     /** The live slots when the server keeps their {@code maxStack}; asked for others it warns in the console. */

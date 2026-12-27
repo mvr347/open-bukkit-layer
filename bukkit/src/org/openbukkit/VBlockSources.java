@@ -56,7 +56,7 @@ final class VBlockSources {
         if (SHOOTERS.size() >= SWEEP_AT) {
             SHOOTERS.keySet().removeIf(id -> {
                 Entity e = org.bukkit.Bukkit.getEntity(id);
-                return e == null || !e.isValid();
+                return e == null || !VEntityBase.there(e);
             });
         }
         SHOOTERS.put(projectile, source);

@@ -17,10 +17,32 @@ public abstract class VMenuInventory extends VInventory {
     final VPlayer player;
     final String menuType;
     boolean builder;
+    /** It closed: what it showed is its container's, a workstation's inputs went back to the player. */
+    boolean closed;
+
     private VItemStack[] staged;
 
     private boolean detached() {
         return builder && (player.openView == null || player.openView.top != this);
+    }
+
+    /** Whether its slots are known without the open menu: those of an entity's container are not. */
+    boolean readsClosed() {
+        return opener != null
+                || switch (type) {
+                    case CHEST, BARREL, ENDER_CHEST, DISPENSER, DROPPER, HOPPER, SHULKER_BOX -> false;
+                    default -> true;
+                };
+    }
+
+    /** The slots a closed menu showed: null for a workstation's, which are empty now. */
+    private VInventory shown() {
+        return type == InventoryType.ENDER_CHEST ? (VInventory) player.getEnderChest() : (VInventory) container();
+    }
+
+    /** Whether it is the player's own crafting grid while another menu is open over it. */
+    private boolean under() {
+        return type == InventoryType.CRAFTING && player.openView != null && NativeBatch.ownMenus();
     }
 
     void installInputs() {
@@ -229,6 +251,14 @@ public abstract class VMenuInventory extends VInventory {
 
     @Override
     VItemStack slot(int index) {
+        if (type == InventoryType.CRAFTING && NativeBatch.ownMenus()) {
+            VItemStack[] own = NativeBatch.stacks(NativeBatch.Holder.ownMenu(player.getUniqueId()), index, 1);
+            return own == null || own[0] == null ? null : own[0].mirror(this, index);
+        }
+        if (closed && !detached()) {
+            VInventory shown = shown();
+            return shown == null ? null : shown.slot(index);
+        }
         VItemStack v = detached() ? staged == null ? null : staged[index] : player.menuSlot(menuIndex(index));
         return v == null || v.isEmpty() ? null : v.mirror(this, index);
     }
@@ -241,6 +271,14 @@ public abstract class VMenuInventory extends VInventory {
             if (player.eventTop == this && player.eventView != null && player.eventView.top == this) {
                 MenuEvents.stagedWrite(player.eventView, this, index);
             }
+        } else if (under()) {
+            MenuStates.checkInventory(
+                    NativeBatch.setSlots(
+                            NativeBatch.Holder.ownMenu(player.getUniqueId()), index, new ItemStack[] {stack}),
+                    "InventoryView.setItem");
+        } else if (closed) {
+            VInventory shown = shown();
+            if (shown != null) shown.put(index, stack);
         } else {
             Inventory container = stack == null || stack.getAmount() == 1 ? null : container();
             if (container != null) {
@@ -298,7 +336,8 @@ public abstract class VMenuInventory extends VInventory {
 
     @Override
     public List<HumanEntity> getViewers() {
-        if (building) return List.of();
+        // As on Paper: nobody once it closed, nor the player's own menu while another one is open over it.
+        if (building || closed || type == InventoryType.CRAFTING && player.openView != null) return List.of();
         return chest == null ? List.of(player) : chest.getViewers();
     }
 

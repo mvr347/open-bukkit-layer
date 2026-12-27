@@ -189,7 +189,7 @@ final class VItemMetaReading {
                 // not JSON after all
             }
         }
-        return LEGACY.deserialize(s);
+        return Texts.fromString(s);
     }
     /** An enchantment by key or old Bukkit name ({@code DAMAGE_ALL}). */
     @SuppressWarnings("deprecation")

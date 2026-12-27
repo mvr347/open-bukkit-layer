@@ -19,6 +19,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.permissions.PermissibleBase;
 import org.bukkit.permissions.Permission;
@@ -45,7 +46,7 @@ public abstract class VPlayer extends VPlayerDisplay
 
     private String displayName;
     private Component displayComponent;
-    private String listName;
+    private Component listName;
     private final long joined = System.currentTimeMillis();
     /** Counts the arrivals of players in their worlds ({@link #arrival}). */
     private static final java.util.concurrent.atomic.AtomicLong ARRIVALS = new java.util.concurrent.atomic.AtomicLong();
@@ -234,13 +235,12 @@ public abstract class VPlayer extends VPlayerDisplay
 
     @Override
     public String getPlayerListName() {
-        return listName != null ? listName : name;
+        return listName != null ? Texts.toLegacy(listName) : name;
     }
 
     @Override
     public void setPlayerListName(String name) {
-        listName = name;
-        sendListName(name == null ? null : Texts.legacyJson(name));
+        playerListName(name == null || name.isEmpty() || name.equals(this.name) ? null : Texts.fromString(name));
     }
 
     /** {@code players.set_list_name}: everyone's player list shows it (null: the name). */
@@ -293,13 +293,12 @@ public abstract class VPlayer extends VPlayerDisplay
 
     @Override
     public Component playerListName() {
-        return LegacyComponentSerializer.legacySection().deserialize(getPlayerListName());
+        return listName != null ? listName : Component.text(name);
     }
 
     @Override
     public void playerListName(Component name) {
-        listName =
-                name == null ? null : LegacyComponentSerializer.legacySection().serialize(name);
+        listName = name;
         sendListName(name == null ? null : Texts.json(name));
     }
 
@@ -319,14 +318,24 @@ public abstract class VPlayer extends VPlayerDisplay
     }
 
     @Override
-    public boolean isValid() {
+    protected boolean there() {
         return (!leaving || Events.quitting(this)) && isOnline();
+    }
+
+    /** As Paper on every thread: the quit listeners' player is still there, one on its death screen is not. */
+    @Override
+    public boolean isValid() {
+        if (leavingWorld() || leaving && !quitCalled || !isOnline()) return false;
+        if (Ctx.mine()) return healthy();
+        // No other thread waits for the world here: the server publishes it with every tick.
+        Double last = finalProp(SoulEntities.PROP_HEALTH);
+        return last != null ? last > 0 : publishedAlive();
     }
 
     /** As Paper: also while it waits on its death screen, and not while it is new in the login events. */
     @Override
     public boolean isDead() {
-        return !isValid() && !loggingIn() || getHealth() <= 0;
+        return loggingIn() ? getHealth() <= 0 : !isValid();
     }
 
     @Override
@@ -435,20 +444,33 @@ public abstract class VPlayer extends VPlayerDisplay
 
     @Override
     public void kickPlayer(String reason) {
-        PaperRefusals.PLAYER_KICK.check();
-        var s = Native.scratch();
-        SoulPlayers.kick(
-                Native.plugin, s.uuid(uuid), EntityApi.json(s, Texts.legacyJson(reason == null ? "" : reason)));
+        kick(Texts.fromText(reason == null ? "" : reason));
     }
 
     @Override
     public void kick(Component reason) {
+        kick(reason, PlayerKickEvent.Cause.PLUGIN);
+    }
+
+    /** The kick a plugin makes on this thread: the server fires its event inside the call. */
+    record Kick(PlayerKickEvent.Cause cause) {
+        static final ThreadLocal<Kick> NOW = new ThreadLocal<>();
+    }
+
+    @Override
+    public void kick(Component reason, PlayerKickEvent.Cause cause) {
         PaperRefusals.PLAYER_KICK.check();
-        var s = Native.scratch();
-        SoulPlayers.kick(
-                Native.plugin,
-                s.uuid(uuid),
-                EntityApi.json(s, Texts.json(reason == null ? Component.empty() : reason)));
+        Kick outer = Kick.NOW.get();
+        Kick.NOW.set(new Kick(cause));
+        try {
+            var s = Native.scratch();
+            SoulPlayers.kick(
+                    Native.plugin,
+                    s.uuid(uuid),
+                    EntityApi.json(s, Texts.json(reason == null ? Component.empty() : reason)));
+        } finally {
+            Kick.NOW.set(outer);
+        }
     }
 
     @Override
@@ -632,7 +654,7 @@ public abstract class VPlayer extends VPlayerDisplay
             return false;
         }
         var s = Native.scratch();
-        if (!isValid()) {
+        if (!there()) {
             MemorySegment out = s.alloc(4);
             Ctx.check(
                     SoulServer.access_get(
@@ -645,7 +667,7 @@ public abstract class VPlayer extends VPlayerDisplay
 
     @Override
     public void setOp(boolean value) {
-        if (!isValid() && Layer.server.joining(uuid) != this) {
+        if (!there() && Layer.server.joining(uuid) != this) {
             throw new IllegalStateException("Player session is no longer active");
         }
         if (value != isOp()) {
@@ -907,33 +929,6 @@ public abstract class VPlayer extends VPlayerDisplay
         set(SoulEntities.PROP_PLAYER_SLEEPING_IGNORED, ignored ? 1 : 0);
     }
 
-    /** Bukkit's compass target; null: the world spawn. Kept by the layer, not sent to the client. */
-    private volatile org.bukkit.Location compassTarget;
-
-    /** A block position, as Paper keeps it. */
-    @Override
-    public void setCompassTarget(org.bukkit.Location target) {
-        compassTarget = target == null
-                ? null
-                : new org.bukkit.Location(
-                        target.getWorld(), target.getBlockX(), target.getBlockY(), target.getBlockZ());
-    }
-
-    /** As Paper: the compass points to the world spawn of the player's join or last respawn until a plugin sets it. */
-    void resetCompassTarget() {
-        try {
-            setCompassTarget(getWorld().getSpawnLocation());
-        } catch (RuntimeException e) {
-            compassTarget = null;
-        }
-    }
-
-    @Override
-    public org.bukkit.Location getCompassTarget() {
-        org.bukkit.Location target = compassTarget;
-        return target != null ? target.clone() : getWorld().getSpawnLocation();
-    }
-
     @Override
     public boolean isSleepingIgnored() {
         return get(SoulEntities.PROP_PLAYER_SLEEPING_IGNORED) != 0;
@@ -1041,6 +1036,7 @@ public abstract class VPlayer extends VPlayerDisplay
     public void setHealth(double health) {
         if (health != 0) {
             set(SoulEntities.PROP_HEALTH, health);
+            revived();
             return;
         }
         if (!isDead()) PaperRefusals.syncEvent("PlayerDeathEvent");
@@ -1200,7 +1196,7 @@ public abstract class VPlayer extends VPlayerDisplay
             to.checkFinite();
         }
         if (!(to.getWorld() instanceof VWorld destination)
-                || !isValid()
+                || !there()
                 || currentWorld() != from
                 || Layer.server.world(destination.id) != destination) {
             return false;
@@ -1214,7 +1210,7 @@ public abstract class VPlayer extends VPlayerDisplay
             if (!from.isChunkLoaded(x, z) && !NativeAccess.loadChunk(from.id, x, z)) {
                 return false;
             }
-            if (!isValid() || currentWorld() != from || !from.isChunkLoaded(x, z)) {
+            if (!there() || currentWorld() != from || !from.isChunkLoaded(x, z)) {
                 return false;
             }
         }
@@ -1270,7 +1266,7 @@ public abstract class VPlayer extends VPlayerDisplay
                     return;
                 }
                 pendingTransfer = null;
-                if (isValid() && !teleport(target, cause, flags, false, false)) {
+                if (there() && !teleport(target, cause, flags, false, false)) {
                     Layer.server
                             .getLogger()
                             .warning("The world change of " + getName() + " to "
@@ -1317,6 +1313,16 @@ public abstract class VPlayer extends VPlayerDisplay
     Location moveEventAt;
     /** Where the last movement packet took the player: a next move from elsewhere was moved by the server. */
     Location movePacketTo;
+    /** The vehicle of the player's last step as its rider; null since it got off or was teleported. */
+    UUID steered;
+    /** Where that step left the vehicle. */
+    Location steeredTo;
+    /** The last teleport the server had sent it at its last step (events 1.87). */
+    int steerTeleport = Integer.MIN_VALUE;
+    /** Where it sits above the place of the vehicle it steers, and the tick that was read in. */
+    org.bukkit.util.Vector seat;
+
+    int seatTick;
     /** The last right click on a block {@code PlayerInteractEvent} told of; null once the item's use after it came. */
     Clicks.Last lastClick;
 

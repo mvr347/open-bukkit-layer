@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
@@ -90,20 +91,6 @@ final class ContainerEvents {
         return stack == null || stack.isEmpty() ? null : stack;
     }
 
-    /** Writes a changed stack into a stack handle field (a new handle the host takes). */
-    static Runnable stackBack(
-            MemorySegment e, long offset, java.util.function.Supplier<ItemStack> now, ItemStack first) {
-        ItemStack[] written = {first == null ? ItemStack.empty() : first.clone()};
-        return () -> {
-            ItemStack s = now.get();
-            ItemStack v = s == null ? ItemStack.empty() : s;
-            if (!v.equals(written[0])) {
-                written[0] = v.clone();
-                e.set(JAVA_LONG, offset, v.isEmpty() ? SoulCore.ITEM_STACK_EMPTY : Api.stack(VItemStack.snbt(v)));
-            }
-        };
-    }
-
     private static Events.State smelt(MemorySegment e) {
         VWorld w = world(e, SoulEvents.SmeltEvent.world);
         if (w == null || !Events.listens(FurnaceSmeltEvent.class)) {
@@ -113,7 +100,8 @@ final class ContainerEvents {
         ItemStack result = WorldEvents.stack(e, SoulEvents.SmeltEvent.result);
         FurnaceSmeltEvent event = new FurnaceSmeltEvent(
                 block, WorldEvents.stack(e, SoulEvents.SmeltEvent.input), result, CookEvents.cooking(e));
-        return EventStates.Fire.of(e, event, stackBack(e, SoulEvents.SmeltEvent.result, event::getResult, result));
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stack(e, SoulEvents.SmeltEvent.result, event::getResult, event::setResult, result));
     }
 
     private static Events.State burn(MemorySegment e) {
@@ -180,31 +168,35 @@ final class ContainerEvents {
         if (!(block.getState() instanceof org.bukkit.block.BrewingStand stand)) {
             return null;
         }
+        List<ItemStack> results = results(e);
+        BrewerInventory inventory = stand.getInventory();
+        BrewEvent event = new BrewEvent(block, inventory, results, stand.getFuelLevel());
+        return EventStates.Fire.of(e, event)
+                .shares(Shared.stacks(
+                        e,
+                        SoulEvents.BrewEvent.results,
+                        new Shared.Ends<>(
+                                () -> results(e),
+                                event::getResults,
+                                now -> Shared.replace(event.getResults(), now),
+                                now -> WorldEvents.setStacks(
+                                        e.get(ADDRESS, SoulEvents.BrewEvent.results_out), now, true))));
+    }
+
+    /** The results of the three slots. */
+    private static List<ItemStack> results(MemorySegment e) {
         List<ItemStack> results = new ArrayList<>();
         int n = WorldEvents.count(e, SoulEvents.BrewEvent.results);
         MemorySegment data = WorldEvents.items(e, SoulEvents.BrewEvent.results, 8);
         for (int i = 0; i < n; i++) {
             results.add(VItemStack.fromSnbt(Api.snbt(data.getAtIndex(JAVA_LONG, i))));
         }
-        List<ItemStack> before = new ArrayList<>();
-        results.forEach(r -> before.add(r.clone()));
-        BrewerInventory inventory = stand.getInventory();
-        BrewEvent event = new BrewEvent(block, inventory, results, stand.getFuelLevel());
-        return EventStates.Fire.of(e, event, () -> {
-            if (!event.getResults().equals(before)) {
-                WorldEvents.setStacks(e.get(ADDRESS, SoulEvents.BrewEvent.results_out), event.getResults(), true);
-                before.clear();
-                event.getResults().forEach(r -> before.add(r == null ? null : r.clone()));
-            }
-        });
+        return results;
     }
 
     /** The inventory at a position: a container block's, else that of the cart or boat there, else the hopper minecart's. */
     static Inventory inventoryAt(VWorld w, MemorySegment e, long offset, Entity minecart) {
-        Block b = w.getBlockAt(
-                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.x)),
-                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.y)),
-                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.z)));
+        Block b = blockAt(w, e, offset);
         if (b.getState() instanceof Container c) {
             return c.getInventory();
         }
@@ -217,6 +209,33 @@ final class ContainerEvents {
             }
         }
         return minecart instanceof InventoryHolder h ? h.getInventory() : null;
+    }
+
+    private static Block blockAt(VWorld w, MemorySegment e, long offset) {
+        return w.getBlockAt(
+                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.x)),
+                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.y)),
+                (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.z)));
+    }
+
+    /**
+     * The inventory of one side of a hopper's move. The record names the cart or boat it belongs to in the field
+     * {@code entity} (NIL: a block's); one of a host before events 1.76 has no such field, and the place tells.
+     */
+    private static Inventory moved(
+            VWorld w, MemorySegment e, long offset, long entity, Entity minecart, ItemStack holds) {
+        if (e.get(JAVA_INT, SoulCore.EventHeader.size) <= SoulEvents.ItemMoveEvent.to_entity) {
+            return movedAt(w, e, offset, minecart, holds);
+        }
+        UUID id = uuid(e, entity);
+        if (!id.equals(WorldEvents.NIL)) {
+            Entity named =
+                    minecart != null && id.equals(minecart.getUniqueId()) ? minecart : WorldEvents.entity(w, id, null);
+            return named instanceof InventoryHolder h ? h.getInventory() : null;
+        }
+        Inventory composter = Composter.at(w, e, offset, holds);
+        if (composter != null) return composter;
+        return blockAt(w, e, offset).getState() instanceof Container c ? c.getInventory() : null;
     }
 
     /**
@@ -245,11 +264,8 @@ final class ContainerEvents {
         }
 
         static Inventory at(VWorld w, MemorySegment e, long offset, ItemStack holds) {
-            Block b = w.getBlockAt(
-                    (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.x)),
-                    (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.y)),
-                    (int) Math.floor(e.get(JAVA_DOUBLE, offset + SoulCore.Vec3.z)));
-            if (b.getType() != org.bukkit.Material.COMPOSTER) return null;
+            Block b = blockAt(w, e, offset);
+            if (b.getType() != Material.COMPOSTER) return null;
             Inventory inventory = new Composter(b).inventory;
             if (holds != null) inventory.setItem(0, holds);
             return inventory;
@@ -285,17 +301,25 @@ final class ContainerEvents {
         if (w == null || !prepare && !Events.listens(InventoryMoveItemEvent.class)) {
             return null;
         }
+        if (NativeProps.hasEvents75()
+                && !uuid(e, SoulEvents.ItemMoveEvent.entity).equals(WorldEvents.NIL)) {
+            return null; // Paper has no event for what a copper golem carries
+        }
         UUID cart = uuid(e, SoulEvents.ItemMoveEvent.minecart);
+        if (cart.equals(WorldEvents.NIL) && jukeboxSwaps(e, w::getType)) {
+            return null; // Paper has no event for a jukebox that swaps discs with the container above
+        }
         Entity minecart = cart.equals(WorldEvents.NIL) ? null : WorldEvents.entity(w, cart, null);
         ItemStack item = WorldEvents.stack(e, SoulEvents.ItemMoveEvent.item);
-        Inventory from = movedAt(w, e, SoulEvents.ItemMoveEvent.from, minecart, item);
-        Inventory to = movedAt(w, e, SoulEvents.ItemMoveEvent.to, minecart, null);
+        Inventory from =
+                moved(w, e, SoulEvents.ItemMoveEvent.from, SoulEvents.ItemMoveEvent.from_entity, minecart, item);
+        Inventory to = moved(w, e, SoulEvents.ItemMoveEvent.to, SoulEvents.ItemMoveEvent.to_entity, minecart, null);
         if (from == null || to == null) {
             return null;
         }
         // A dropper or crafter pushes into the container in front (no hopper transfer to prepare).
         boolean ejects = from.getType() == InventoryType.DROPPER || from.getType() == InventoryType.CRAFTER;
-        boolean sourceMoves = e.get(JAVA_INT, SoulCore.EventHeader.size) >= SoulEvents.ItemMoveEvent.SIZE
+        boolean sourceMoves = e.get(JAVA_INT, SoulCore.EventHeader.size) > SoulEvents.ItemMoveEvent.pushed
                 ? e.get(JAVA_INT, SoulEvents.ItemMoveEvent.pushed) != 0
                 : ejects || from.getType() == InventoryType.HOPPER && to.getType() != InventoryType.HOPPER;
         if (prepare && !(ejects && sourceMoves)) {
@@ -314,7 +338,31 @@ final class ContainerEvents {
         if (!NativeProps.hasEvents53()) {
             return EventStates.Fire.of(e, move);
         }
-        return EventStates.Fire.of(e, move, stackBack(e, SoulEvents.ItemMoveEvent.item, move::getItem, item));
+        return EventStates.Fire.of(e, move)
+                .shares(Shared.stack(e, SoulEvents.ItemMoveEvent.item, move::getItem, move::setItem, item));
+    }
+
+    /** The block type at a position. */
+    interface Types {
+        Material at(int x, int y, int z);
+    }
+
+    /**
+     * Whether a jukebox is the side that moves the item: the source of a push, else the target. At a jukebox a
+     * hopper or dropper moves items, the jukebox is the other side.
+     */
+    static boolean jukeboxSwaps(MemorySegment e, Types types) {
+        if (e.get(JAVA_INT, SoulCore.EventHeader.size) <= SoulEvents.ItemMoveEvent.pushed) {
+            return false;
+        }
+        long moves = e.get(JAVA_INT, SoulEvents.ItemMoveEvent.pushed) != 0
+                ? SoulEvents.ItemMoveEvent.from
+                : SoulEvents.ItemMoveEvent.to;
+        return types.at(
+                        (int) Math.floor(e.get(JAVA_DOUBLE, moves + SoulCore.Vec3.x)),
+                        (int) Math.floor(e.get(JAVA_DOUBLE, moves + SoulCore.Vec3.y)),
+                        (int) Math.floor(e.get(JAVA_DOUBLE, moves + SoulCore.Vec3.z)))
+                == Material.JUKEBOX;
     }
 
     /** The first slot of an inventory holding a stack like this one; -1 for none. */
@@ -351,7 +399,7 @@ final class ContainerEvents {
             case LEFT, RIGHT ->
                 cursor.isEmpty()
                         ? MenuClicks.action(input, button, 0, result, cursor)
-                        : cursor.isSimilar(result)
+                        : VItemStack.stacks(cursor, result)
                                         && result.getAmount() + cursor.getAmount() <= cursor.getMaxStackSize()
                                 ? InventoryAction.PICKUP_ALL
                                 : InventoryAction.NOTHING;
@@ -403,13 +451,14 @@ final class ContainerEvents {
     private static final class AnvilPrepare extends Events.State {
         private final VMenuViews.Anvil view;
         private final PrepareAnvilEvent event;
-        private final Runnable result;
+        private final Shared<ItemStack> result;
 
         private AnvilPrepare(MemorySegment e, VMenuViews.Anvil view, ItemStack result) {
             super(e);
             this.view = view;
             this.event = new PrepareAnvilEvent(view, result);
-            this.result = stackBack(e, SoulEvents.AnvilPrepareEvent.result, event::getResult, result);
+            this.result = share(Shared.stack(
+                    e, SoulEvents.AnvilPrepareEvent.result, event::getResult, s -> event.setResult(result(s)), result));
         }
 
         static AnvilPrepare of(MemorySegment e) {
@@ -433,7 +482,7 @@ final class ContainerEvents {
                 Events.inMenuEvent = was;
             }
             if (p != EventPriority.MONITOR) {
-                result.run();
+                result.write();
             }
         }
     }

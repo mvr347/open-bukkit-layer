@@ -832,6 +832,18 @@ public final class Impl {
             code.aload(0);
             code.aload(thrown);
             code.invokestatic(ENTITY, "gone", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_Object, ISE));
+            var again = code.newLabel();
+            var againEnd = code.newLabel();
+            var unanswered = code.newLabel();
+            if (reads(m)) {
+                // the entity left the world during the call: its kept state answers now
+                code.labelBinding(again);
+                code.aload(0).invokespecial(owner, m.getName(), type, iface);
+                code.labelBinding(againEnd);
+                code.return_(ret);
+                code.labelBinding(unanswered);
+                code.astore(thrown);
+            }
             if (setKey != null) {
                 Class<?> p = m.getParameterTypes()[0];
                 code.aload(0).ldc(setKey).loadLocal(java.lang.classfile.TypeKind.from(p), 1);
@@ -878,7 +890,16 @@ public final class Impl {
             }
             code.return_(ret);
             code.exceptionCatch(start, end, handler, ISE);
+            if (reads(m)) code.exceptionCatch(again, againEnd, unanswered, ISE);
         });
+    }
+
+    /** Whether {@code m} is a getter ({@code getX}, {@code isX}, {@code hasX}, a name): a second call changes nothing. */
+    private static boolean reads(Method m) {
+        String n = m.getName();
+        String property = detachedGetter(m);
+        return property != null && !property.equals(n)
+                || m.getParameterCount() == 0 && (n.equals("name") || n.equals("customName"));
     }
 
     /**

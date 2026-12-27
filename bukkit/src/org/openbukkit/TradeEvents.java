@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
-import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.openbukkit.Events.str;
 import static org.openbukkit.Events.uuid;
@@ -10,6 +9,8 @@ import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
 import java.lang.foreign.MemorySegment;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event;
@@ -18,7 +19,6 @@ import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.inventory.TradeSelectEvent;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
-import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
 
 /**
@@ -131,24 +131,27 @@ final class TradeEvents {
         }
         String original = str(e, SoulEvents.TradeEvent.trade);
         MerchantRecipe recipe = recipe(original);
-        String[] written = {snbt(recipe)};
-        MemorySegment out = e.get(ADDRESS, SoulEvents.TradeEvent.trade_out);
         if (acquire) {
             VillagerAcquireTradeEvent event = new VillagerAcquireTradeEvent(villager, recipe);
-            return EventStates.Fire.of(e, event, () -> writeBack(event.getRecipe(), written, out));
+            return EventStates.Fire.of(e, event).shares(offer(e, event::getRecipe, event::setRecipe));
         }
         VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent(villager, recipe);
-        return EventStates.Fire.of(e, event, () -> writeBack(event.getRecipe(), written, out));
+        return EventStates.Fire.of(e, event).shares(offer(e, event::getRecipe, event::setRecipe));
     }
 
-    private static void writeBack(MerchantRecipe now, String[] written, MemorySegment out) {
-        if (now == null) {
-            return;
-        }
-        String snbt = snbt(now);
-        if (!snbt.isEmpty() && !snbt.equals(written[0])) {
-            written[0] = snbt;
-            Events.setText(out, snbt, SoulCore.TEXT_FORMAT_PLAIN);
-        }
+    /** The trade as offer SNBT; one that cannot be written stays the server's. */
+    private static Shared<String> offer(MemorySegment e, Supplier<MerchantRecipe> now, Consumer<MerchantRecipe> set) {
+        String[] last = {snbt(now.get())};
+        Supplier<String> ours = () -> {
+            String snbt = now.get() == null ? "" : snbt(now.get());
+            return snbt.isEmpty() ? last[0] : (last[0] = snbt);
+        };
+        return Shared.text(
+                e,
+                SoulEvents.TradeEvent.trade,
+                SoulEvents.TradeEvent.trade_out,
+                ours,
+                theirs -> set.accept(recipe(theirs)),
+                last[0]);
     }
 }

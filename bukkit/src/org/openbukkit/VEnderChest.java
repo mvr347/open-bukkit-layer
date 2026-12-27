@@ -45,7 +45,7 @@ public abstract class VEnderChest extends VInventory {
             return VPlayerInventory.kept(last);
         }
         String[] snbt = new String[1];
-        int status = player.isValid()
+        int status = player.there()
                 ? EntityApi.slot(player.getUniqueId(), slotName(index), snbt)
                 : SoulCore.STATUS_NOT_FOUND;
         if (status == SoulCore.STATUS_NOT_FOUND) {

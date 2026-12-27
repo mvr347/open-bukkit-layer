@@ -265,10 +265,27 @@ public abstract class VBlockState extends org.bukkit.craftbukkit.block.CraftBloc
     public boolean update(boolean force, boolean applyPhysics) {
         if (!isPlaced()) return true;
         if (SoulBlocks.hostMinor() >= 12) {
-            return NativeBatch.updateState(this, force, applyPhysics, null, java.util.Map.of(), java.util.Set.of());
+            int set = setOtherType(force, applyPhysics);
+            return set > 0
+                    || set == 0
+                            && NativeBatch.updateState(
+                                    this, false, applyPhysics, null, java.util.Map.of(), java.util.Set.of());
         }
         int current = NativeAccess.state(world, x, y, z);
         if (current < 0 || !force && Materials.of(current) != getType()) return false;
-        return current == state || NativeAccess.setBukkitState(world, x, y, z, state, applyPhysics);
+        return current == state || NativeAccess.setState(world, x, y, z, state, applyPhysics);
+    }
+
+    /**
+     * As CraftBukkit's {@code update}: a block of another type is set first, so that a block entity
+     * there drops what it holds. 1 when it was set, 0 when the type is there already, -1 when the
+     * block stays.
+     */
+    protected final int setOtherType(boolean force, boolean applyPhysics) {
+        if (!Ctx.mine() || Layer.server.world(world.id) != world) return -1;
+        int current = NativeAccess.state(world, x, y, z);
+        if (current < 0) return -1;
+        if (Materials.of(current) == getType()) return 0;
+        return force && NativeAccess.setState(world, x, y, z, state, applyPhysics) ? 1 : -1;
     }
 }

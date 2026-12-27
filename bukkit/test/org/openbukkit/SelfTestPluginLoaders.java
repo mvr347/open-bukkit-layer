@@ -65,6 +65,7 @@ final class SelfTestPluginLoaders {
     }
 
     static void run() throws Exception {
+        SelfTestDownloads.run();
         // the service classes a plugin needs, made as Layer.load makes them
         Impl.of(VBridge.class);
         Impl.of(VPluginLoader.class);
@@ -144,7 +145,49 @@ final class SelfTestPluginLoaders {
         } finally {
             ((VPluginClassLoader) paper).discard(new Exception(), true);
         }
+        providedNames(dir);
         asOnPaper();
+    }
+
+    /** A plugin that depends on a name another one provides uses that one's libraries, as on Paper. */
+    private static void providedNames(File dir) throws Exception {
+        File library = new File(dir, "library.jar");
+        writeJar(library, "loadertest.Library");
+        File jar = new File(dir, "Empty.jar");
+        writeJar(jar, "loadertest.Empty");
+        var loaders = new java.util.ArrayList<VPluginClassLoader>();
+        try (var libraries =
+                new URLClassLoader(new java.net.URL[] {library.toURI().toURL()}, Layer.class.getClassLoader())) {
+            for (String yml :
+                    new String[] {"name: Bundle\nprovides: [Api]", "name: User\ndepend: [Api]", "name: Other"}) {
+                loaders.add((VPluginClassLoader) (Object) new org.bukkit.plugin.java.PluginClassLoader(
+                        Layer.class.getClassLoader(),
+                        new PluginDescriptionFile(
+                                new java.io.StringReader(yml + "\nversion: '1'\nmain: loadertest.Empty\n")),
+                        dir,
+                        jar,
+                        loaders.isEmpty() ? libraries : null,
+                        new JarFile(jar),
+                        null));
+            }
+            boolean hidden = false;
+            try {
+                loaders.get(2).loadClass("loadertest.Library");
+            } catch (ClassNotFoundException e) {
+                hidden = true;
+            }
+            var known = VPluginClassLoader.class.getDeclaredField("dependencies");
+            known.setAccessible(true);
+            check(
+                    loaders.get(1).loadClass("loadertest.Library").getClassLoader() == libraries
+                            && known.get(loaders.get(1)) != null
+                            && hidden,
+                    "plugin loaders: the libraries of a plugin that provides a dependency");
+        } finally {
+            for (VPluginClassLoader loader : loaders) {
+                loader.discard(new Exception(), false);
+            }
+        }
     }
 
     /** A plugin that notes the context class loader its {@code onLoad} runs with. */

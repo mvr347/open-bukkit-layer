@@ -18,9 +18,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -37,7 +39,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * begin), {@code reset}, {@code state}, {@code eid <entity>}, {@code policy <event> <action>|clear},
  * {@code call <target> <method> [args]}, {@code seq <call>; <call>...} (in one tick), {@code wait <ticks>} (answers after them), {@code api [target]}, {@code fuzz <seed> <n> [segment]},
  * {@code fuzzasync <seed> <n>}, {@code chain <seed> <n>} (random calls without a reset),
- * {@code persist} (save and load back, then the state), {@code coverage}, {@code probe} (the calls {@link Probe} saw fail), {@code probe-paths} (Probe's console, scheduler and thread paths), {@code genworld <kind> <seed> <radius>} ({@link GenWorlds}), {@code shop <call>} ({@link Shops}). Players can run {@code /bcmd [args]}.
+ * {@code persist} (save and load back, then the state), {@code coverage}, {@code probe} (the calls {@link Probe} saw fail), {@code probe-paths} (Probe's console, scheduler and thread paths), {@code genworld <kind> <seed> <radius>} ({@link GenWorlds}), {@code shop <call>} ({@link Shops}), {@code valid} ({@link Validity}), {@code draft} ({@link Drafts}), {@code chunkspawns} ({@link ChunkSpawns}), {@code chunkevents} ({@link ChunkEvents}). Players can run {@code /bcmd [args]}.
  */
 public final class BehavePlugin extends JavaPlugin {
     static BehavePlugin INSTANCE;
@@ -118,6 +120,26 @@ public final class BehavePlugin extends JavaPlugin {
         return true;
     }
 
+    /**
+     * Whether everything around the platform ticks and the same chunks of the Nether exist. Asked again
+     * until then: after a start, that is seconds later on a busy machine.
+     */
+    private boolean settled() {
+        World nether = Bukkit.getWorld("world_nether");
+        boolean settled = true;
+        for (int x = -1; x <= 0; x++) {
+            for (int z = -1; z <= 0; z++) {
+                settled &= fixture.world().isChunkLoaded(x, z)
+                        && fixture.world().getChunkAt(x, z).getLoadLevel() == Chunk.LoadLevel.ENTITY_TICKING;
+                if (nether != null && !nether.isChunkGenerated(x, z)) {
+                    nether.getChunkAtAsync(x, z);
+                    settled = false;
+                }
+            }
+        }
+        return settled;
+    }
+
     private Object run(String cmd, String[] a) {
         return switch (cmd) {
             case "begin" -> {
@@ -138,6 +160,7 @@ public final class BehavePlugin extends JavaPlugin {
                 yield "ok";
             }
             case "state" -> fixture.state();
+            case "settled" -> settled();
             case "eid" -> {
                 Entity e = a[0].startsWith("pt")
                         ? Bukkit.getPlayerExact(a[0])
@@ -186,7 +209,14 @@ public final class BehavePlugin extends JavaPlugin {
             case "hand" -> HandItems.run(recorder.eventClasses(), a, fixture.a(), fixture.world(), fixture);
             case "copies" -> ItemCopies.run(a[0], fixture.a(), fixture.world());
             case "spawncopy" -> SpawnCopies.run(a, fixture.a(), fixture.world());
+            case "valid" -> Validity.run(a, fixture);
+            case "draft" -> Drafts.run(a, fuzz, fixture.world());
+            case "chunkspawns" -> ChunkSpawns.run(a);
+            case "chunkevents" -> ChunkEvents.run(a);
             case "growth" -> Growth.run(a, fixture.a(), fixture.world());
+            case "goals" -> Goals.run(a, fixture.a(), fixture.world());
+            case "live" -> LiveItems.run(a, fixture.a(), fixture.world());
+            case "settings" -> Settings.run(a, fixture.a());
             case "death" -> DeathItems.run(a, fixture.a(), fixture.world(), fixture);
             default -> Map.of("error", "unknown command " + cmd);
         };

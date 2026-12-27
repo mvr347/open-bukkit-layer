@@ -1,6 +1,7 @@
-abi 1.1
+abi 1.2
 type FunctionFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,call:*constFunctionCall,answer:*constByteSink,)->Status
 type ReplyFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,reply:*constCallReply)->Status
+type NoWaitFn = unsafeextern"C"fn(user:*mutc_void)
 const interop_status::BUSY: Status = 13
 const interop_status::UNCLEAR: Status = 14
 const interop_status::PENDING: Status = 15
@@ -56,6 +57,10 @@ struct ReplySpec size=72 align=8
   run: ReplyFn @48
   drop: Option<DropFn> @56
   user: *mutc_void @64
+struct NoWaitCall size=24 align=8
+  size: u32 @0
+  run: NoWaitFn @8
+  user: *mutc_void @16
 struct CallReply size=48 align=8
   size: u32 @0
   status: Status @4
@@ -75,7 +80,7 @@ struct ApiInfo size=64 align=8
   name: Str @16
   plugin: Str @32
   functions: Items<FunctionInfo> @48
-struct Interop size=64 align=8
+struct Interop size=80 align=8
   offer(plugin:PluginId,spec:In<ApiSpec>)->u64 [host] @8
   withdraw(plugin:PluginId,api:u64) [host] @16
   find(plugin:PluginId,api:Str,major:u32,minor:u32,function:Str)->u64 [host] @24
@@ -83,3 +88,5 @@ struct Interop size=64 align=8
   call_later(plugin:PluginId,request:In<CallRequest>,reply:In<ReplySpec>)->u64 [host] @40
   answer(plugin:PluginId,call:u64,result:i32,data:Bytes) [host] @48
   apis(plugin:PluginId)->Each<ApiInfo> [host] @56
+  no_wait(plugin:PluginId,call:In<NoWaitCall>) [host] @64
+  must_not_wait(plugin:PluginId)->Bool [host] @72

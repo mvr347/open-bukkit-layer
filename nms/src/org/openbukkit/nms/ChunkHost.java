@@ -64,6 +64,18 @@ public interface ChunkHost extends EditHost {
     /** {@code Level.setBlock} with Vanilla's update flags; whether the block changed. */
     boolean setBlock(String dimension, int x, int y, int z, int state, int flags);
 
+    /**
+     * Neighbour updates of the six blocks around a position from the block of the state {@code
+     * source}, without the one towards {@code skip} (a direction's 3D data value, -1 for none).
+     */
+    void updateNeighbors(String dimension, int x, int y, int z, int source, int skip);
+
+    /**
+     * A neighbour update of one block from the block of the state {@code source}: told to {@code
+     * state}, or for -1 to the block that is there then; {@code moved} when a piston moved the source.
+     */
+    void neighborChanged(String dimension, int x, int y, int z, int source, int state, boolean moved);
+
     /** Runs the scheduled tick of a block (or its fluid) in {@code delay} ticks, when {@code still} holds then. */
     void tickLater(
             String dimension, int x, int y, int z, boolean fluid, long delay, java.util.function.BooleanSupplier still);

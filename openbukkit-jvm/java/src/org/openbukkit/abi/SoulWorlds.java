@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.worlds 1.22: its constants, records and functions. */
+/** Interface soulshale.worlds 1.25: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulWorlds {
     private SoulWorlds() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 22;
+    public static final int VERSION_MINOR = 25;
 
     // Constants world_prop.
     public static final int WORLD_PROP_VOID_DAMAGE = 1;
@@ -78,11 +78,14 @@ public final class SoulWorlds {
     public static final int WORLD_CREATE_FLAG_FLAT_BASE = 16;
     public static final int WORLD_CREATE_FLAG_AMPLIFIED_BASE = 32;
     public static final int WORLD_CREATE_FLAG_LARGE_BIOMES_BASE = 64;
+    public static final int WORLD_CREATE_FLAG_BONUS_CHEST = 128;
 
     // Constants world_flag.
     public static final int WORLD_FLAG_LOADED = 1;
     public static final int WORLD_FLAG_EXTRA = 2;
     public static final int WORLD_FLAG_FLAT = 4;
+    public static final int WORLD_FLAG_CONFIGURED = 8;
+    public static final int WORLD_FLAG_SEPARATE_VALUES = 16;
 
     // Constants explode_flag.
     public static final int EXPLODE_FLAG_BREAK_BLOCKS = 1;
@@ -474,7 +477,7 @@ public final class SoulWorlds {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.worlds";
     public static final int MAJOR = 1;
-    public static final int MINOR = 22;
+    public static final int MINOR = 25;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1415,6 +1418,21 @@ public final class SoulWorlds {
         Native.bump();
         try {
             return (int) H_tick_time_left.H.invokeExact(ctx, world, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_delete_world {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.delete_world", 464, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT), false);
+    }
+    /** worlds.delete_world [global] (normal). */
+    public static int delete_world(int plugin, MemorySegment name) {
+        Native.bump();
+        try {
+            return (int) H_delete_world.H.invokeExact(plugin, name);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

@@ -1,9 +1,12 @@
-abi 1.12
+abi 1.15
 const holder::ENTITY: u32 = 1
 const holder::BLOCK: u32 = 2
 const holder::BLOCK_ENTITY: u32 = 3
 const holder::CONTAINER: u32 = 4
 const holder::MENU: u32 = 5
+const holder::OWN_MENU: u32 = 6
+const give_effect::LEFT_OVER: u32 = 1
+const give_effect::ADVANCES: u32 = 2
 struct Holder size=56 align=8
   size: u32 @0
   kind: u32 @4
@@ -49,7 +52,7 @@ struct AnvilState size=16 align=4
   repair_item_count_cost: i32 @4
   maximum_repair_cost: i32 @8
   bypass_enchantment_level_restriction: Bool @12
-struct Inventories size=328 align=8
+struct Inventories size=344 align=8
   slot(ctx:Ctx,holder:Uuid,slot:Str)->ItemStack [read(holder)] @8
   set_slot(ctx:Ctx,holder:Uuid,slot:Str,stack:ItemStack) [write(holder)] @16
   give(ctx:Ctx,player:Uuid,stack:ItemStack) [write(player)] @24
@@ -90,3 +93,5 @@ struct Inventories size=328 align=8
   rolled_slot_contents(ctx:Ctx,holder:In<Holder>,first:u32,out:ItemsMut<SlotContent>) [read(holder)] @304
   roll_loot(ctx:Ctx,holder:In<Holder>,first:u32,count:u32)->Bool [write(holder)] @312
   set_container_max_stack(plugin:PluginId,container:u64,max:u32) [global] @320
+  give_outcome(ctx:Ctx,player:Uuid,stacks:Items<ItemStack>)->u32 [read(player)] @328
+  change_slot(ctx:Ctx,holder:Uuid,slot:Str,stack:ItemStack) [write(holder)] @336

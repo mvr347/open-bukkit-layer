@@ -145,13 +145,29 @@ final class MenuStates {
         return view;
     }
 
+    /**
+     * The event's {@code flags} without {@code MENU_CHANGES} where the closed menu's slots could no longer be
+     * reached, which on Paper a handler still reads and writes.
+     */
+    private static int changes(VInventoryView view, int flags) {
+        return view.top instanceof VMenuInventory m && !m.readsClosed() ? flags & ~PaperEvents.MENU_CHANGES : flags;
+    }
+
     private abstract static class Menu extends Events.State {
         final Event event;
+        private final boolean holds;
+        private boolean closed;
         private boolean failed;
 
         Menu(MemorySegment header, Event event) {
+            this(header, event, 0);
+        }
+
+        /** {@code flags}: the event's {@code menu_flag} bits. */
+        Menu(MemorySegment header, Event event, int flags) {
             super(header);
             this.event = event;
+            holds = (flags & PaperEvents.MENU_CHANGES) == 0;
             // A drag starts undecided (`Result.DEFAULT`), a click allowed, as on Paper.
             if (event instanceof org.bukkit.event.Cancellable c
                     && (cancelled() || !(event instanceof InventoryDragEvent))) {
@@ -176,13 +192,17 @@ final class MenuStates {
                 default -> null;
             };
             VInventory before = view == null ? null : view.player.eventTop;
-            if (view != null) view.player.eventTop = view.top;
+            if (view != null) view.player.eventTop = closed ? null : view.top;
             boolean was = Events.inMenuEvent;
-            Events.inMenuEvent = true;
+            Events.inMenuEvent = was || holds;
             try {
                 Layer.server.pluginManager.call(event, p);
             } finally {
-                if (view != null) view.player.eventTop = before;
+                if (view != null) {
+                    // A handler closed the menu: nobody looks at it in the next stages either.
+                    closed = view.player.eventTop == null;
+                    view.player.eventTop = before;
+                }
                 current = outer;
                 Events.inMenuEvent = was;
             }
@@ -249,7 +269,10 @@ final class MenuStates {
         private final VInventoryView view;
 
         MenuClose(MemorySegment e, VPlayer player, VInventoryView view, InventoryCloseEvent.Reason reason) {
-            super(e, new InventoryCloseEvent(blockView(player, e, view, true), reason));
+            super(
+                    e,
+                    new InventoryCloseEvent(blockView(player, e, view, true), reason),
+                    changes(view, e.get(JAVA_INT, SoulEvents.MenuEvent.flags)));
             this.player = player;
             this.view = view;
         }
@@ -306,7 +329,8 @@ final class MenuStates {
 
         @Override
         void done() {
-            if (player.openView == view) {
+            // As on Paper, a menu a handler opened meanwhile closes with it, without another event.
+            if (player.openView == view || !super.holds) {
                 player.menuClosed();
             }
         }
@@ -317,7 +341,7 @@ final class MenuStates {
         private final VInventoryView view;
 
         Click(MemorySegment e, VPlayer player, VInventoryView view, InventoryClickEvent event) {
-            super(e, event);
+            super(e, event, changes(view, e.get(JAVA_INT, SoulEvents.ClickEvent.flags)));
             this.player = player;
             this.view = view;
         }
@@ -334,7 +358,6 @@ final class MenuStates {
             int click = e.get(JAVA_INT, SoulEvents.ClickEvent.click);
             ClickType type = MenuClicks.type(click, button, slot);
             ItemStack cursor = stack(e, SoulEvents.ClickEvent.cursor);
-            view.cursor(cursor);
             ItemStack current = slot < 0 ? null : stack(e, SoulEvents.ClickEvent.item);
             InventoryType.SlotType slotType = view.getSlotType(slot);
             InventoryAction action = MenuClicks.told(e, SoulEvents.ClickEvent.action);
@@ -365,7 +388,8 @@ final class MenuStates {
 
     static final class Drag extends Menu {
         private final VPlayer player;
-        private final Runnable back;
+        /** What stays on the cursor; null before events 1.53. */
+        private final Shared<ItemStack> back;
         /** The player's cursor while the event runs: Paper puts the rest there first and the event's afterwards. */
         private ItemStack live;
 
@@ -375,8 +399,8 @@ final class MenuStates {
             ItemStack rest = event.getCursor();
             live = rest == null ? ItemStack.empty() : rest.clone();
             back = NativeProps.hasEvents53()
-                    ? ContainerEvents.stackBack(e, SoulEvents.DragEvent.rest, event::getCursor, rest)
-                    : () -> {};
+                    ? share(Shared.stack(e, SoulEvents.DragEvent.rest, event::getCursor, event::setCursor, rest))
+                    : null;
         }
 
         @Override
@@ -389,7 +413,7 @@ final class MenuStates {
                 live = player.dragCursor;
                 player.dragCursor = outer;
             }
-            back.run();
+            if (back != null) back.write();
         }
 
         static Drag of(MemorySegment e) {

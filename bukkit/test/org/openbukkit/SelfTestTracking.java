@@ -23,6 +23,8 @@ final class SelfTestTracking {
     static void run(VWorld world) {
         UUID id = UUID.randomUUID();
         var cod = (VEntity) VEntity.create(world, id, EntityType.COD);
+        // made while the entity was there: a later one asks the server whether it is back
+        var other = (VEntity) VEntity.create(world, id, EntityType.COD);
         Location last = new Location(world, 1.5, 64, -2.25, 90, -45);
         cod.networkIdIs(7);
         cod.leftWorld(last);
@@ -30,7 +32,6 @@ final class SelfTestTracking {
         check(cod.getEntityId() == 7, "its network id stays: " + cod.getEntityId());
         check(!cod.isValid(), "it is not valid");
         check(cod.getVelocity().isZero(), "it does not move");
-        var other = (VEntity) VEntity.create(world, id, EntityType.COD);
         // as the guard of a read the server refuses for the gone entity does
         check(other.adoptRemoved(), "another facade of it takes its state");
         check(other.getLocation().equals(last), "and answers alike: " + other.getLocation());
