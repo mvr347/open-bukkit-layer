@@ -207,7 +207,9 @@ public final class VEntityKinds {
         }
         Map<String, Object> detached = detached(e);
         if (detached != null) {
-            mergeInto(detached, compound(Snbt.write(values)));
+            var state = VWorldGaps.Unspawned.state(e);
+            if (state != null) state.merge(compound(Snbt.write(values)));
+            else mergeInto(detached, compound(Snbt.write(values)));
             return;
         }
         if (e instanceof VEntity v) v.checkSession();

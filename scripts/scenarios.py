@@ -1801,7 +1801,8 @@ FLOWS = [
     # made with World.createEntity).
     {"name": "Flow: Prism", "plugins": ["Prism", "NBT-API"], "mask": NUMBERS,
      "expect": {"built": ['"minecraft:oak_planks": 2'], "rolled_back": ['"minecraft:air": 3'],
-                "chat:placed": ["kill_a_mob"], "chat:mobs": ["husk", "pillager", "piglin"]}, "steps": [
+                "chat:placed": ["kill_a_mob"], "chat:mobs": ["husk", "pillager", "piglin"],
+                "data:villager": ["minecraft:desert", "minecraft:librarian"]}, "steps": [
         "con setblock 4 200 -2 stone", "con setblock 6 200 2 chest[facing=west]", "wait 1",
         "con item replace entity pt00001 hotbar.0 with oak_planks 16", "b !slot 0",
         "b !use 2 199 2 1", "b !use 3 199 2 1", "b !dig 4 200 -2", "wait 2",
@@ -1820,8 +1821,9 @@ FLOWS = [
         "a /pr l a:player-death r:30", "wait 4", "chat died",
         "a /pr rb a:block-place r:30", "wait 8", "probe rolled_back blocks world 2 200 2 4 200 2", "chat rollback",
         # A dead mob comes back with its data and its UUID, once however often its death is rolled back.
-        # Not a plains villager: Prism does not store a value a new villager has too, and one it spawns gets the biome's type.
-        "con summon villager 2 200 -2 {NoAI:1b,Tags:[back],VillagerData:{level:3,profession:librarian,type:desert},Inventory:[{id:bread,count:3}]}",
+        # Prism does not store the villager's type, as a new one has it too; the one it spawns gets its biome's.
+        "con fillbiome -8 192 -12 12 208 8 minecraft:desert",
+        "con summon villager 2 200 -2 {NoAI:1b,Tags:[back],VillagerData:{level:3,profession:librarian,type:plains},Inventory:[{id:bread,count:3}]}",
         "con summon cow 4 200 -2 {NoAI:1b,Tags:[back]}", "wait 1",
         "con kill @e[tag=back]", "wait 3",
         "a /pr rb a:entity-death e:villager r:30", "wait 6", "run back execute if entity @e[type=villager]",
