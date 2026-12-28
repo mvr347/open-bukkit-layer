@@ -53,7 +53,8 @@ final class InlineLoop extends AbstractEventLoop {
      */
     private volatile long heldSince;
 
-    private final ConcurrentLinkedQueue<Runnable> held = new ConcurrentLinkedQueue<>();
+    /** Guards itself and the changes of {@link #heldSince}: what waited stays ahead of what comes later. */
+    private final java.util.ArrayDeque<Runnable> held = new java.util.ArrayDeque<>();
     /** At most this long tasks wait for a join's end (one whose end got lost does not hold them). */
     private static final long HOLD_NANOS = TimeUnit.SECONDS.toNanos(2);
 
@@ -221,14 +222,17 @@ final class InlineLoop extends AbstractEventLoop {
 
     /** The player's join listeners start: plugins' tasks wait for {@link #release}. */
     void hold() {
-        heldSince = System.nanoTime() | 1;
+        synchronized (held) {
+            heldSince = System.nanoTime() | 1;
+        }
     }
 
     /** The join listeners ran: the tasks that waited run, in order. */
     void release() {
-        heldSince = 0;
-        for (Runnable r = held.poll(); r != null; r = held.poll()) {
-            queue.add(r);
+        synchronized (held) {
+            queue.addAll(held);
+            held.clear();
+            heldSince = 0;
         }
         if (!lock.isHeldByCurrentThread()) {
             drain();
@@ -237,15 +241,13 @@ final class InlineLoop extends AbstractEventLoop {
 
     @Override
     public void execute(Runnable task) {
-        long since = heldSince;
-        if (since != 0 && !task.getClass().getName().startsWith("io.netty.")) {
-            if (System.nanoTime() - since <= HOLD_NANOS) {
-                held.add(task);
-                if (heldSince == 0) {
-                    // Released meanwhile: it must not stay behind.
-                    release();
+        if (heldSince != 0 && !task.getClass().getName().startsWith("io.netty.")) {
+            synchronized (held) {
+                long since = heldSince;
+                if (since != 0 && System.nanoTime() - since <= HOLD_NANOS) {
+                    held.add(task);
+                    return;
                 }
-                return;
             }
             release();
         }

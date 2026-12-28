@@ -887,9 +887,22 @@ public final class SelfTest {
             }
         });
         Taps.check();
+        Object old = Fields.get(
+                player.connection, net.minecraft.server.network.ServerCommonPacketListenerImpl.class, "connection");
+        SENT.remove(uuid);
         byte[] radius = Nms.encode(new net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket(10));
+        byte[] passed = Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 30, uuid, null, radius, null);
+        // TAB's thread took the connection right before the tap replaced it.
+        ((net.minecraft.network.Connection) old)
+                .send(new net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket(32));
+        for (int i = 0; i < 100 && SENT.getOrDefault(uuid, List.of()).isEmpty(); i++) {
+            Thread.sleep(10);
+        }
         check(
-                Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 30, uuid, null, radius, null) == Taps.CANCEL
+                SENT.getOrDefault(uuid, List.of()).size() == 1,
+                "a packet sent through the connection the tap just replaced still reaches the client");
+        check(
+                passed == Taps.CANCEL
                         && seen.equals(List.of("radius 10"))
                         && Taps.channel(uuid) != null
                         && channel(player) == Taps.channel(uuid)

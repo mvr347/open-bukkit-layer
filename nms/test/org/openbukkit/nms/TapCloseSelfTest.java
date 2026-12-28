@@ -48,6 +48,8 @@ final class TapCloseSelfTest {
         rejoin();
         tasks();
         queuedWhileReceiving(host);
+        sentBeforeTheLogin();
+        heldInOrder();
         ChannelInitializeListenerHolder.removeListener(key);
         check(InlineLoop.shutdownThreads(1000), "the handlers' threads end");
     }
@@ -215,6 +217,57 @@ final class TapCloseSelfTest {
         Nms.quit(player);
         Nms.awaitCloses();
         SEEN.clear();
+    }
+
+    /**
+     * What a plugin sends from the join event while the login still waits for the network goes behind
+     * it at once; only after the login may a packet be one a handler held, which goes before the next.
+     */
+    private static void sentBeforeTheLogin() {
+        UUID player = UUID.randomUUID();
+        TapChannel c = play(47, player);
+        c.gate = true;
+        c.connection.send(chat("team"));
+        List<byte[]> sent = SelfTest.SENT.getOrDefault(player, List.of());
+        check(sent.size() == 1, "a plugin's packet does not wait to go out ahead of the login");
+        byte[] next = Nms.encode(chat("next"));
+        Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 47, player, null, next, null);
+        c.gate = true;
+        c.connection.send(chat("held"));
+        boolean waits = sent.size() == 1;
+        Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 47, player, null, next, null);
+        check(waits && sent.size() == 2, "a packet a handler held goes right before the next one");
+        Nms.quit(player);
+        Nms.awaitCloses();
+        SEEN.clear();
+    }
+
+    /** What waited for the join's end runs before what another thread queues meanwhile. */
+    private static void heldInOrder() throws Exception {
+        InlineLoop loop = new InlineLoop();
+        for (int round = 0; round < 300; round++) {
+            List<Integer> ran = new CopyOnWriteArrayList<>();
+            CountDownLatch some = new CountDownLatch(50);
+            CountDownLatch all = new CountDownLatch(200);
+            loop.hold();
+            Thread plugin = new Thread(() -> {
+                for (int i = 0; i < 200; i++) {
+                    int n = i;
+                    loop.execute(task(() -> {
+                        ran.add(n);
+                        all.countDown();
+                    }));
+                    some.countDown();
+                }
+            });
+            plugin.start();
+            some.await();
+            loop.release();
+            check(all.await(5, TimeUnit.SECONDS), "the tasks that waited for the join's end run");
+            if (!ran.equals(java.util.stream.IntStream.range(0, 200).boxed().toList())) {
+                check(false, "tasks that waited for the join's end keep their order, round " + round + " " + ran);
+            }
+        }
     }
 
     private static net.minecraft.network.protocol.Packet<?> chat(String text) {
