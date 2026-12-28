@@ -209,7 +209,8 @@ final class Goals {
         all.stream()
                 .filter(goal -> !goal.getTypes().contains(GoalType.LOOK)
                         || goal.getTypes().contains(GoalType.MOVE))
-                .forEach(goal -> g.addGoal(golem, 1, goal));
+                // the attack before strolling and looking around, which else keep it from starting at random
+                .forEach(goal -> g.addGoal(golem, attacks(goal) ? 1 : 2, goal));
         out.add("some back " + tell(g.getAllGoals(golem)));
         zombie.remove();
         out.add("removed " + tell(g.getAllGoals(zombie)));
@@ -222,6 +223,11 @@ final class Goals {
             z.setHealth(1000);
         });
         return out;
+    }
+
+    private static boolean attacks(Goal<?> goal) {
+        return goal.getTypes().contains(GoalType.TARGET)
+                || goal.getKey().getNamespacedKey().getKey().equals("melee_attack");
     }
 
     /** The golem attacked with the goals it got back. */

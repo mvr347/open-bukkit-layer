@@ -201,8 +201,11 @@ final class Recorder implements Listener {
         return out;
     }
 
-    /** Whether an event is about the block {@code "x,y,z"}, or about its chunk. */
+    /** Whether an event is about the block {@code "x,y,z"}, or about its chunk; or about the player of that name. */
     private static boolean about(Event e, String at) {
+        if (!at.contains(",")) {
+            return e instanceof EntityEvent of && of.getEntity().getName().equals(at);
+        }
         if (e instanceof BlockEvent b) {
             return at.equals(b.getBlock().getX() + "," + b.getBlock().getY() + ","
                     + b.getBlock().getZ());

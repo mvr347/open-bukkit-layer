@@ -9494,6 +9494,18 @@ static SoulStatus conf_call_Backups_entities_nbt(ConfCall *c, const void *table)
     return conf_done(c, t->entities_nbt(c->plugin, a1, a2, a3, a4, out));
 }
 
+static SoulStatus conf_call_Backups_has_world(ConfCall *c, const void *table) {
+    const SoulBackups *t = (const SoulBackups *)table;
+    uint64_t a1;
+    a1 = (uint64_t)conf_uint(c, sizeof(uint64_t));
+    SoulStr a2;
+    a2 = conf_str(c);
+    struct { SoulBool v; uint8_t canary[CONF_CANARY]; } o;
+    SoulBool *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->has_world(c->plugin, a1, a2, out));
+}
+
 static SoulStatus conf_call_Services_placeholder_register(ConfCall *c, const void *table) {
     const SoulServices *t = (const SoulServices *)table;
     const SoulPlaceholderSpec *a1;
@@ -10848,6 +10860,7 @@ static const ConfFunction conf_functions[] = {
     {31, "close", offsetof(SoulBackups, close), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Backups_close},
     {31, "chunk_nbt", offsetof(SoulBackups, chunk_nbt), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Backups_chunk_nbt},
     {31, "entities_nbt", offsetof(SoulBackups, entities_nbt), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_BYTES_OUT, conf_call_Backups_entities_nbt},
+    {31, "has_world", offsetof(SoulBackups, has_world), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Backups_has_world},
     {32, "placeholder_register", offsetof(SoulServices, placeholder_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_placeholder_register},
     {32, "placeholder_unregister", offsetof(SoulServices, placeholder_unregister), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_placeholder_unregister},
     {32, "placeholder_resolve", offsetof(SoulServices, placeholder_resolve), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Services_placeholder_resolve},
