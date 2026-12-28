@@ -328,6 +328,25 @@ final class PaperMemberTable {
                         .areturn());
     }
 
+    /**
+     * {@code BlockStateBase.initCache()}: Mojang's, then Paper's field {@code shapeExceedsCube}, its
+     * copy of {@code hasLargeCollisionShape()} (true until the first call).
+     */
+    private static Member initCache() {
+        ClassDesc self = ClassDesc.ofInternalName(STATE_BASE);
+        return new Member(
+                "initCache",
+                "()V",
+                ClassFile.ACC_PUBLIC,
+                code -> code.aload(0)
+                        .invokevirtual(self, MojangLoader.renamed("initCache"), ConstantDescs.MTD_void)
+                        .aload(0)
+                        .aload(0)
+                        .invokevirtual(self, "hasLargeCollisionShape", MethodTypeDesc.of(ConstantDescs.CD_boolean))
+                        .putfield(self, "shapeExceedsCube", ConstantDescs.CD_boolean)
+                        .return_());
+    }
+
     /** Paper's data of a world a plugin creates (a CraftBukkit-side record: Object to {@code PaperMembers}). */
     private static final String L_LOADED_WORLD = "Lio/papermc/paper/world/PaperWorldLoader$LoadedWorldData;";
 
@@ -862,6 +881,14 @@ final class PaperMemberTable {
                                 "is",
                                 "(Ljava/lang/Object;)Z"),
                         asBlockData()),
+                Map.entry(
+                        STATE_BASE,
+                        new Addition(
+                                List.of(initCache()),
+                                List.of(new Field("shapeExceedsCube", "Z")),
+                                List.of(),
+                                List.of("initCache"),
+                                List.of(init("shapeExceedsCube", "Z", CodeBuilder::iconst_1)))),
                 add(
                         "net/minecraft/world/level/block/state/BlockState",
                         java(

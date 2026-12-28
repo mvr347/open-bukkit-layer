@@ -328,11 +328,36 @@ interface VWorldGaps extends World {
             Map<String, Object> snapshot() {
                 var copy = spawnData();
                 if (prepared != 0) {
-                    String fields = Native.readString(out -> SoulEntities.prepared_data(Native.plugin, prepared, out));
-                    if (fields == null) throw new IllegalStateException("Prepared mob data unavailable");
-                    VEntityKinds.compound(fields).forEach(copy::putIfAbsent);
+                    preparedData().forEach(copy::putIfAbsent);
                 }
                 return copy;
+            }
+
+            private Map<String, Object> preparedData() {
+                String fields = Native.readString(out -> SoulEntities.prepared_data(Native.plugin, prepared, out));
+                if (fields == null) throw new IllegalStateException("Prepared mob data unavailable");
+                return VEntityKinds.compound(fields);
+            }
+
+            /**
+             * Merges {@code values} into the spawn data. The server reads a compound in it whole, so one that
+             * is not there yet starts as the finalized mob's: a villager given a profession keeps its biome's type.
+             */
+            void merge(Map<String, Object> values) {
+                if (prepared != 0 && !removed) startCompounds(nbt, values, this::preparedData);
+                VEntityKinds.mergeInto(nbt, values);
+            }
+
+            static void startCompounds(
+                    Map<String, Object> nbt,
+                    Map<String, Object> values,
+                    java.util.function.Supplier<Map<String, Object>> mob) {
+                Map<String, Object> made = null;
+                for (var value : values.entrySet()) {
+                    if (!(value.getValue() instanceof Map) || nbt.containsKey(value.getKey())) continue;
+                    if (made == null) made = mob.get();
+                    if (made.get(value.getKey()) instanceof Map<?, ?> whole) nbt.put(value.getKey(), whole);
+                }
             }
 
             Map<String, Object> spawnData() {

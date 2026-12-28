@@ -168,6 +168,26 @@ public abstract class VBridge implements InternalAPIBridge {
         return ComponentFlattener.basic();
     }
 
+    /** The type of a key; as in Mojang's registry the pig for an unknown one. */
+    private static EntityType entityType(org.bukkit.NamespacedKey key) {
+        EntityType type = org.bukkit.Registry.ENTITY_TYPE.get(key);
+        if (!EntityDefaults.known(EntityType.PLAYER)) {
+            throw new UnsupportedOperationException(
+                    "Open Bukkit Layer: the server does not give the default attributes of entity types");
+        }
+        return type == null ? EntityType.PIG : type;
+    }
+
+    @Override
+    public boolean hasDefaultEntityAttributes(org.bukkit.NamespacedKey key) {
+        return EntityDefaults.known(entityType(key));
+    }
+
+    @Override
+    public org.bukkit.attribute.Attributable getDefaultEntityAttributes(org.bukkit.NamespacedKey key) {
+        return new VDefaultAttributes(entityType(key));
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public String getTranslationKey(EntityType type) {

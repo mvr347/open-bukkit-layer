@@ -23,7 +23,7 @@ import org.yaml.snakeyaml.error.MarkedYAMLException;
 final class CustomPermissions {
     private CustomPermissions() {}
 
-    private static final File PAPER_GLOBAL = new File("config/paper-global.yml");
+    static final File PAPER_GLOBAL = new File("config/paper-global.yml");
 
     /** Whether the file comes before the plugins' permissions, else after the server's own. */
     static boolean beforePlugins() {

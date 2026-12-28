@@ -425,6 +425,8 @@ final class Mirrors {
         PlayerMirror m = PLAYERS.get(uuid);
         LoginConnections.Login login = LoginConnections.forget(uuid);
         VirtualChannel own;
+        // What plugins send through the tapped channel waits for what they sent through the old one.
+        tap.loop.hold();
         if (m != null && channel(m.player) instanceof VirtualChannel mirrored) {
             own = mirrored;
             ServerGamePacketListenerImpl listener = m.player.connection;
@@ -434,6 +436,7 @@ final class Mirrors {
             // No mirror yet: it takes the tapped connection when it is created.
             own = login.channel();
         } else {
+            tap.loop.release();
             return java.util.List.of();
         }
         java.util.List<String> moved = own.moveHandlers(
@@ -441,10 +444,8 @@ final class Mirrors {
                 task -> tap.loop.call(() -> {
                     task.run();
                     return null;
-                }));
-        if (m == null) {
-            own.close();
-        }
+                }),
+                () -> InlineLoop.onThreads(tap.loop::release));
         return moved;
     }
 

@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.backups 1.0: its constants, records and functions. */
+/** Interface soulshale.backups 1.1: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulBackups {
     private SoulBackups() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 0;
+    public static final int VERSION_MINOR = 1;
 
     // Constants backup_format.
     public static final int BACKUP_FORMAT_INCREMENTAL = 0;
@@ -49,7 +49,7 @@ public final class SoulBackups {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.backups";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 1;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -134,6 +134,21 @@ public final class SoulBackups {
         Native.bump();
         try {
             return (int) H_entities_nbt.H.invokeExact(plugin, backup, dimension, x, z, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_has_world {
+        static final MethodHandle H = Native.link(T.TABLE, "backups.has_world", 48, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** backups.has_world [global] -> Bool (normal). */
+    public static int has_world(int plugin, long backup, MemorySegment dimension, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_has_world.H.invokeExact(plugin, backup, dimension, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

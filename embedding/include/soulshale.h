@@ -2649,7 +2649,8 @@ struct SoulCarriedMove {
      */
     SoulUuid root;
     /**
-     * Position after the tick's packets (the `to` of `PlayerMove`).
+     * Position after the tick's packets (the `to` of `PlayerMove`), or the one before
+     * a command or plugin teleported its vehicle, when that came earlier.
      */
     SoulVec3 from;
     /**
@@ -16253,7 +16254,8 @@ struct SoulCommands {
      * `status::INVALID` for an empty list, one that is too long and a node that is empty,
      * longer than 256 bytes or not UTF-8; `status::NOT_FOUND` for a player who is offline.
      * For a plugin in a sandbox `status::DENIED` when a node belongs to somebody else and
-     * `status::LIMIT` when it would have more than 4096 granted nodes.
+     * `status::LIMIT` when it would have more than 1024 granted nodes for the
+     * player.
      */
     SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
     /**
@@ -20780,8 +20782,16 @@ struct SoulStructures {
  * the backup before a first trim.
  *
  * Every function is `[global]` and may block for a long time (it reads and writes files
- * and waits for the world's owner): call it from a thread of the plugin's own, never from
- * a callback. The undo stores are `trim/` in the server folder, one folder per trim with
+ * and waits for the world's owner): call it from a thread of the plugin's own or a background
+ * task that runs without the plugin's lock (any of a concurrent plugin,
+ * `task_flag::CONCURRENT` in a serialized one),
+ * never from another callback. `Trim::places`, `Trim::run_create`, `Trim::remove`,
+ * `Trim::remove_chosen`, `Trim::restore` and `Trim::backup` answer
+ * `status::WRONG_OWNER` at once anywhere else, and always to a plugin that another one hosts
+ * (WebAssembly): the world's tick may wait for the plugin's lock while they wait for the
+ * world. Servers up to 0.1.0-beta.40 could hang there.
+ *
+ * The undo stores are `trim/` in the server folder, one folder per trim with
  * the plugin's `run.json` (written through `Trim::run_write`) and the records the
  * server wrote. `Trim::run_create`, `Trim::remove` and `Trim::remove_chosen` answer
  * `status::UNSUPPORTED` for worlds whose chunks a plugin generator makes. Since 1.2 the
@@ -20936,7 +20946,7 @@ struct SoulTrim {
 /* Tier: extension. */
 #define SOUL_BACKUPS_NAME "soulshale.backups"
 #define SOUL_BACKUPS_MAJOR 1
-#define SOUL_BACKUPS_MINOR 0
+#define SOUL_BACKUPS_MINOR 1
 struct SoulBackups {
     uint32_t size;
     uint16_t major;
@@ -20966,10 +20976,15 @@ struct SoulBackups {
      * an empty name, uncompressed), brought to the server's version. Empty for a chunk that
      * is not in the backup, because it was not generated then.
      *
-     * The world has to be loaded. `status::NOT_FOUND` when it is not, when the backup does
-     * not hold it, and when the backup is not open (any more). `status::ERROR` when the
-     * chunk cannot be read, e.g. a damaged one or with too little free disk space: it is never
-     * taken for one that is not there.
+     * Each failure has its own status, and none is taken for a chunk that is not there:
+     * - `status::NOT_FOUND`: the backup is not open (any more). Open it again.
+     * - `status::NOT_LOADED`: the world is not loaded.
+     * - `status::INVALID_ARGUMENT`: the backup does not hold the world
+     *   (`Backups::has_world`).
+     * - `status::UNSUPPORTED`: the chunk is from before 1.20, and the server's owner turned
+     *   `storage.upgrade-old-worlds` off.
+     * - `status::LIMIT`: too little free disk space to unpack the region.
+     * - `status::ERROR`: anything else, e.g. a damaged chunk or a file the backup lacks.
      *
      * The first chunk of a region (32 by 32 chunks) takes longest, so read chunk after chunk
      * of one region. Calls on the same handle wait for each other.
@@ -20979,8 +20994,15 @@ struct SoulBackups {
      * The entities of a chunk, like `Backups::chunk_nbt`: NBT with `DataVersion`, `Position`
      * and the list `Entities`. Empty where none were saved. They have the UUIDs they had, so
      * one that is still in the world has to go before its copy comes, or it is there twice.
+     * Old entities are always upgraded, so never `status::UNSUPPORTED`.
      */
     SoulStatus (*entities_nbt)(SoulPluginId plugin, uint64_t backup, SoulStr dimension, int32_t x, int32_t z, const SoulByteSink *out);
+    /**
+     * Since 1.1. Whether the backup holds the world `dimension`, so that
+     * `Backups::chunk_nbt` can read it. Unpacks nothing. `status::NOT_LOADED` when the
+     * world is not loaded, `status::NOT_FOUND` when the backup is not open (any more).
+     */
+    SoulStatus (*has_world)(SoulPluginId plugin, uint64_t backup, SoulStr dimension, SoulBool *out);
 };
 
 /**

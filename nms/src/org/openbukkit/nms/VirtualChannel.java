@@ -30,6 +30,8 @@ final class VirtualChannel extends AbstractChannel {
     private final UUID player;
     private final SocketAddress remote;
     private volatile boolean open = true;
+    /** How long a channel whose handlers moved still takes packets. */
+    private static final long MOVED_MILLIS = 500;
     /** The names Mojang gives its handlers ({@code HandlerNames}); any other handler is a plugin's. */
     private static final java.util.Set<String> MOJANG = java.util.Set.of(
             "decompress",
@@ -79,9 +81,12 @@ final class VirtualChannel extends AbstractChannel {
     /**
      * Moves the plugins' handlers to {@code to} (a tapped channel with Mojang's pipeline), each
      * right after the handler it followed here, and closes this channel without its connection
-     * (which would take the close for the player's disconnect).
+     * (which would take the close for the player's disconnect). A plugin's thread may still be
+     * sending through it (TAB's teams for a player who joins): it stays open for {@link
+     * #MOVED_MILLIS} more, and {@code sent} runs once what was sent before is out.
      */
-    java.util.List<String> moveHandlers(io.netty.channel.Channel to, java.util.function.Consumer<Runnable> onLoop) {
+    java.util.List<String> moveHandlers(
+            io.netty.channel.Channel to, java.util.function.Consumer<Runnable> onLoop, Runnable sent) {
         java.util.List<String> moved = new java.util.ArrayList<>();
         java.util.List<java.util.Map.Entry<String, io.netty.channel.ChannelHandler>> entries =
                 new java.util.ArrayList<>();
@@ -116,7 +121,8 @@ final class VirtualChannel extends AbstractChannel {
         if (pipeline().get("packet_handler") != null) {
             pipeline().remove("packet_handler");
         }
-        close();
+        eventLoop().execute(sent);
+        eventLoop().schedule(() -> close(), MOVED_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
         return moved;
     }
 

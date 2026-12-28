@@ -594,10 +594,17 @@ final class KeyedClasses {
             return (T) value;
         }
 
-        /** Boolean or Integer, from the server's current value. */
+        /** Boolean or Integer; known before the first world is there, when plugins of the start read it. */
         @Override
         @SuppressWarnings("unchecked")
         public Class<T> getType() {
+            com.google.gson.JsonElement type = Builtin.ON
+                    ? builtin("minecraft:game_rule", key, "GameRule.getType").get("type")
+                    : null;
+            if (type != null) {
+                return (Class<T>) ("bool".equals(type.getAsString()) ? Boolean.class : Integer.class);
+            }
+            // A server that does not give the rule's facts: from its current value.
             java.util.List<org.bukkit.World> worlds = org.bukkit.Bukkit.getWorlds();
             String text = worlds.isEmpty() ? null : worlds.get(0).getGameRuleValue(key.getKey());
             String value = text == null ? "" : text.strip();

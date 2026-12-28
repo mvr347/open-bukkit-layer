@@ -139,6 +139,19 @@ final class SelfTestKinds {
         mob.setNoDamageTicks(8);
         same &= mob.getTicksLived() == 7 && mob.getNoDamageTicks() == 8;
         VWorldGaps.Unspawned.release(draft);
+        // a part of a finalized mob's compound leaves the rest: a villager's profession its biome's type
+        java.util.Map<String, Object> spawn = new java.util.HashMap<>();
+        var profession = VEntityKinds.compound("{VillagerData:{profession:\"minecraft:farmer\"}}");
+        VWorldGaps.Unspawned.State.startCompounds(
+                spawn,
+                profession,
+                () -> VEntityKinds.compound(
+                        "{Age:0,VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:none\",level:1}}"));
+        VEntityKinds.mergeInto(spawn, profession);
+        check(
+                spawn.equals(VEntityKinds.compound(
+                        "{VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:farmer\",level:1}}")),
+                "a villager given only a profession before its spawn keeps its biome's type: " + spawn);
         java.util.Map<String, Object> helmet = new java.util.HashMap<>();
         helmet.put("id", "minecraft:iron_helmet");
         helmet.put("count", 1);

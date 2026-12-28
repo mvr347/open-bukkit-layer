@@ -52,6 +52,7 @@ final class SelfTestChunkViews {
         host.running = true;
         try {
             packets(level, host);
+            shapeField();
             entities(level, host);
             heightmaps(level);
             boxes(level, host);
@@ -93,6 +94,19 @@ final class SelfTestChunkViews {
                 Arrays.equals(packet(level), read) && host.asked == asked + 1,
                 "a view with block entities a plugin holds is read itself");
         host.next();
+    }
+
+    /** Paper's {@code BlockStateBase.shapeExceedsCube} (CraftEngine reads it): whether the collision shape leaves the cube. */
+    private static void shapeField() {
+        try {
+            var field = net.minecraft.world.level.block.state.BlockBehaviour.BlockStateBase.class.getField(
+                    "shapeExceedsCube");
+            check(
+                    !field.getBoolean(STONE) && field.getBoolean(Blocks.OAK_FENCE.defaultBlockState()),
+                    "shapeExceedsCube of a stone and a fence");
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static void entities(ShadowLevel level, Host host) {

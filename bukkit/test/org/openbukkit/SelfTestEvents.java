@@ -50,6 +50,22 @@ final class SelfTestEvents {
                 "the modifiers' values answer allMatch and the other stream operations from the map");
     }
 
+    /** Damage without an attacker or a block keeps only the causes Paper gives it then. */
+    static void damageOfNobody() {
+        for (String type : new String[] {"thrown", "arrow", "mob_attack", "indirect_magic", "in_fire", "explosion"}) {
+            check(
+                    WorldEvents.causeOfNobody("minecraft:" + type)
+                            == org.bukkit.event.entity.EntityDamageEvent.DamageCause.CUSTOM,
+                    type + " damage of nobody has the cause CUSTOM");
+        }
+        check(
+                WorldEvents.causeOfNobody("minecraft:fall")
+                                == org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALL
+                        && WorldEvents.causeOfNobody("minecraft:magic")
+                                == org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC,
+                "fall and magic damage of nobody keep their causes");
+    }
+
     /** Bukkit plugins among themselves as on Paper; a hide outlasts a native plugin's change of the default. */
     private static void sightOfSeveralPlugins() {
         Sight hidden = Sight.with(null, "a", true, true, true);

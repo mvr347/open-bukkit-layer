@@ -127,6 +127,12 @@ final class TapChannel extends AbstractChannel {
      * world before its login).
      */
     volatile boolean gate;
+    /**
+     * A clientbound play packet was fed. Before the first one, the login, a handler holds none of
+     * Soulshale's: what is written then is a plugin's own (TAB's teams from the join event, while the
+     * network is behind) and goes behind the login, which waits for the connection already.
+     */
+    private boolean played;
     /** Frames written outside a fed packet while {@link #gate} is up (on the loop only). */
     private final ArrayList<byte[]> early = new ArrayList<>();
     /** Closed by Soulshale (the player left, the tap stopped): no kick back. */
@@ -346,8 +352,11 @@ final class TapChannel extends AbstractChannel {
         if (!isActive()) {
             return null;
         }
-        if (!serverbound && !early.isEmpty()) {
-            sendEarly(around);
+        if (!serverbound) {
+            played |= state == Taps.PLAY;
+            if (!early.isEmpty()) {
+                sendEarly(around);
+            }
         }
         boolean packets = objectHandlers(serverbound);
         Packet<?> packet = packets && !serverbound ? decode(false, body) : null;
@@ -889,7 +898,7 @@ final class TapChannel extends AbstractChannel {
             Nms.host().sendConnection(id, body);
             return;
         }
-        if (gate && fed == null) {
+        if (gate && played && fed == null) {
             early.add(body);
             return;
         }

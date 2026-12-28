@@ -38,7 +38,7 @@ def survival(who="playerA"):
 
 
 def inside(event, *calls, at=None):
-    """The calls run inside the next handler of the event (about the block at "x,y,z")."""
+    """The calls run inside the next handler of the event (about the block at "x,y,z", or about the player of that name)."""
     return f"bh policy {event} " + (f"at:{at}:" if at else "") + "call:" + "+".join(c.replace(" ", ":") for c in calls)
 
 
@@ -2044,8 +2044,9 @@ SCENARIOS = [
         ("lectern", "PlayerTakeLecternBookEvent", 0, ("dugItems setItem 0 AIR", f"{DROP} WRITABLE_BOOK"),
          ('con setblock 1 200 1 lectern[has_book=true]{Book:{id:"minecraft:writable_book",count:1}}', "wait 0.3", "a !use 1 200 1 1", "wait 0.5"),
          ("a !button 3", "wait 0.3", "a !close"), ()),
-        ("explosion", "EntityExplodeEvent", 0, ("dugItems setItem 0 AIR", f"{DROP} STONEx3"), (FULL_CHEST,), (BLAST, "wait 1"), ()),
-        ("explosion-block", "EntityExplodeEvent", 0, ("dug setType AIR", f"{DROP} SAND"), ("con setblock 1 200 1 sand",),
+        # The other chest goes with the explosion or not, by its random strength.
+        ("explosion", "EntityExplodeEvent", 0, ("dugItems setItem 0 AIR", f"{DROP} STONEx3"), ("con setblock 2 200 2 air", FULL_CHEST), (BLAST, "wait 1"), ()),
+        ("explosion-block", "EntityExplodeEvent", 0, ("dug setType AIR", f"{DROP} SAND"), ("con setblock 2 200 2 air", "con setblock 1 200 1 sand"),
          (BLAST, "wait 1"), ()),
         ("leaves", "LeavesDecayEvent", 0, ("dug setType AIR", f"{DROP} OAK_LEAVES"), ("con setblock 1 200 1 oak_leaves[distance=7]",),
          ("bh call dug randomTick",), ()),
@@ -2987,7 +2988,8 @@ SCENARIOS = [
     # listener writes there reaches its one inventory. Also one that is kicked in the middle of it.
     *({"name": f"change-world-{name}", "events": CHANGE_EVENTS + ARRIVAL_EVENTS.get(event, ()), "steps": [
         survival(), "bh call playerA setFoodLevel 10", "bh call playerA setLevel 3", *FILLED, *TO_NETHER_READY,
-        inside(event, *(ON_ARRIVAL if event in ARRIVAL_EVENTS else ()), *IN_CHANGE), *step, "wait 2", *AFTER_CHANGE,
+        # The player's own: chunks around the platform bring entities of the generated world at any time.
+        inside(event, *(ON_ARRIVAL if event in ARRIVAL_EVENTS else ()), *IN_CHANGE, at="pt00000" if name in ("leaves", "arrives", "joins") else None), *step, "wait 2", *AFTER_CHANGE,
         *(() if back is None else (inside(event, *IN_CHANGE), *back, "wait 2", *AFTER_CHANGE)), *HOME_FROM_NETHER]}
       for name, event, step, back in (
           ("teleport", "PlayerTeleportEvent", (GO_NETHER,), (GO_HOME,)),
@@ -2996,9 +2998,14 @@ SCENARIOS = [
           ("menu", "InventoryCloseEvent", ("bh call playerA openInventory @inventory", "wait 0.3", GO_NETHER), None),
           ("leaves", "EntityRemoveFromWorldEvent", (GO_NETHER,), None),
           ("arrives", "EntityAddToWorldEvent", (GO_NETHER,), None),
-          # The chunks stay loaded: the first arrival is the player's, not that of the entities there.
           ("joins", "EntityAddToWorldEvent", ("con forceload add -16 -16 15 15", "rejoin", "con forceload remove all"), None),
           ("respawn", "PlayerPostRespawnEvent", (GO_NETHER, "wait 1", f"{NETHER} gamerule keep_inventory true", "bh call playerA setHealth 0"), None))),
+    # What a listener takes out of the inventory and hands out as the player joins is there once, also after the next join.
+    {"name": "change-world-joins-takes", "events": ("PlayerJoinEvent",), "steps": [
+        survival(), *FILLED, "con kill @e[type=item]", inside("EntityAddToWorldEvent", "playerInventory setItem 0 AIR",
+        "world dropItem 4.5,201,-3.5 STONEx5", "playerInventory setItem 3 BREADx2", at="pt00000"), "rejoin", "wait 2",
+        "bh call playerInventory getContents", "bh call lying change-world-joins-takes", "rejoin", "wait 2",
+        "bh call playerInventory getContents", "con kill @e[type=item]"]},
     {"name": "change-world-kick", "events": CHANGE_EVENTS, "steps": [
         survival(), "bh call playerA setFoodLevel 10", *FILLED, *TO_NETHER_READY,
         inside("PlayerChangedWorldEvent", "playerInventory setItem 3 BREADx2", "playerA kickPlayer bye"), GO_NETHER, "wait 1", "bh policy clear", "rejoin", "wait 2",
