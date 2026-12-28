@@ -538,6 +538,8 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         if (!listener.getPlugin().isEnabled()) {
             return;
         }
+        boolean onTick = !event.isAsynchronous();
+        long outer = onTick ? PluginTimings.enter() : 0L;
         long start = System.nanoTime();
         try {
             listener.callEvent(event);
@@ -549,7 +551,16 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
                             + listener.getPlugin().getPluginMeta().getDisplayName(),
                     t);
         } finally {
-            long tookMs = (System.nanoTime() - start) / 1_000_000;
+            long tookNs = System.nanoTime() - start;
+            if (onTick) {
+                PluginTimings.leaveEvent(
+                        listener.getPlugin().getName(),
+                        event.getEventName(),
+                        listener.getListener().getClass(),
+                        outer,
+                        tookNs);
+            }
+            long tookMs = tookNs / 1_000_000;
             if (tookMs >= PerfMonitor.SLOW_EVENT_MS) {
                 PerfMonitor.recordEvent(
                         listener.getPlugin().getName(),

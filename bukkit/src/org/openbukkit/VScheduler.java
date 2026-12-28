@@ -190,6 +190,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
         }
         MemorySegment previous = Ctx.callback();
         Ctx.set(ctx);
+        long outer = PluginTimings.enter();
         long start = System.nanoTime();
         try {
             task.invoke();
@@ -198,6 +199,7 @@ public abstract class VScheduler extends org.bukkit.craftbukkit.scheduler.CraftS
             long took = tookNs / 1_000_000;
             String pluginName = task.plugin != null ? task.plugin.getName() : "openbukkit";
             String taskName = SlowTasks.name(task);
+            PluginTimings.leaveTask(pluginName, taskName, outer, tookNs);
             PerfMonitor.recordExclusiveTask(pluginName, taskName, tookNs);
             PerfMonitor.recordTask(pluginName, taskName, took, true);
             // The server names only the layer: which plugin's task it was. The layer's own tasks
