@@ -37,8 +37,13 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
     static int state(VWorld world, int x, int z) {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
-        Ctx.check(SoulChunks.state(Ctx.current(), Api.world(world.id), x, z, out), "Chunk state");
-        int state = out.get(JAVA_INT, 0);
+        int status = SoulChunks.state(Ctx.current(), Api.world(world.id), x, z, out);
+        // Paper answers "not loaded" for a chunk or world the server does not hold, it does not throw.
+        int state = SoulChunks.CHUNK_STATE_UNLOADED;
+        if (status != SoulCore.STATUS_NOT_LOADED && status != SoulCore.STATUS_NOT_FOUND) {
+            Ctx.check(status, "Chunk state");
+            state = out.get(JAVA_INT, 0);
+        }
         // In its load event the chunk is in memory and readable even if no ticket holds it any more.
         return state == SoulChunks.CHUNK_STATE_UNLOADED && world.loadEventChunk == VWorld.packChunk(x, z)
                 ? SoulChunks.CHUNK_STATE_FULL
@@ -251,6 +256,7 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
         java.util.List<org.bukkit.block.BlockState> out = new java.util.ArrayList<>();
         if (!(BinaryNbt.read(Native.sunkBytes()).get("block_entities") instanceof java.util.List<?> list))
             throw new IllegalStateException("Missing block entities");
+        VChunkSnapshot.Sections sections = null;
         for (Object o : list) {
             if (!(o instanceof java.util.Map<?, ?> m
                     && m.get("id") instanceof String
@@ -258,13 +264,22 @@ public abstract class VChunk extends org.bukkit.craftbukkit.CraftChunk {
                     && m.get("y") instanceof Number by
                     && m.get("z") instanceof Number bz)) throw new IllegalStateException("Invalid block entity");
             int px = bx.intValue(), py = by.intValue(), pz = bz.intValue();
-            int state = NativeAccess.state(world, px, py, pz);
+            int state;
+            try {
+                state = NativeAccess.state(world, px, py, pz);
+            } catch (IllegalStateException unreadable) {
+                // A chunk in its load event may refuse single block reads while its data still reads.
+                if (sections == null) sections = VChunkSnapshot.sections(world, x, z, true);
+                state = sections.state(world.getMinHeight(), px, py, pz);
+            }
+            // As on Paper the filter runs before a state is built: most callers look for one kind.
+            BlockCache.shown(world, px, py, pz, state);
+            if (!filter.test(world.getBlockAt(px, py, pz))) continue;
             @SuppressWarnings("unchecked")
             VTileState tile = VTileKinds.of(world, px, py, pz, state, (java.util.Map<String, Object>) m);
             if (!useSnapshot) tile.bind();
             out.add(tile);
         }
-        out.removeIf(tile -> !filter.test(tile.getBlock()));
         return out;
     }
 

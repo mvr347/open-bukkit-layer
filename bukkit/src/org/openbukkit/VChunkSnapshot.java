@@ -89,7 +89,14 @@ public abstract class VChunkSnapshot implements ChunkSnapshot {
     }
 
     /** A chunk's sections as read: per section its palette, its blocks' indices (null for one state) and its biomes. */
-    record Sections(int[][] palettes, short[][] indices, int[][] biomes) {}
+    record Sections(int[][] palettes, short[][] indices, int[][] biomes) {
+        /** The block state id at a block position inside the chunk. */
+        int state(int minHeight, int x, int y, int z) {
+            int s = (y - minHeight) >> 4;
+            short[] idx = indices[s];
+            return palettes[s][idx == null ? 0 : idx[((y & 15) * 16 + (z & 15)) * 16 + (x & 15)] & 0xffff];
+        }
+    }
 
     /** Reads every section of a chunk at once, loading the chunk when {@code load} (else an unloaded one fails). */
     static Sections sections(VWorld world, int x, int z, boolean load) {
