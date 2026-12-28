@@ -71,6 +71,21 @@ final class PotionEffects {
         return out;
     }
 
+    /** {@code shown} of the entity with the effects the server has hidden behind it now. */
+    static PotionEffect withHidden(UUID entity, int key, PotionEffect shown) {
+        if (shown == null || SoulEntities.hostMinor() < 34) return shown;
+        List<PotionEffect> active = read(entity, key);
+        if (active == null || active.isEmpty() || active.getFirst().getHiddenPotionEffect() == null) return shown;
+        return new PotionEffect(
+                shown.getType(),
+                shown.getDuration(),
+                shown.getAmplifier(),
+                shown.isAmbient(),
+                shown.hasParticles(),
+                shown.hasIcon(),
+                active.getFirst().getHiddenPotionEffect());
+    }
+
     private static final Map<Integer, PotionEffectType> EFFECT_TYPES = new ConcurrentHashMap<>();
 
     /** The effect type of a key of the server; null for one the API does not know. */

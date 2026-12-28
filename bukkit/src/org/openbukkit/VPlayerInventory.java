@@ -97,6 +97,16 @@ public abstract class VPlayerInventory extends VHumanInventory {
         return index >= SLOTS.length && index != MAIN_HAND ? null : read(index);
     }
 
+    /** The slots the server has in the order of {@link #SLOTS}: storage, armor and off hand. */
+    private static final int TOGETHER = 41;
+
+    @Override
+    VItemStack[] together() {
+        return Ctx.mine() || player.answersKept() || !player.there()
+                ? null
+                : NativeBatch.stacks(NativeBatch.Holder.entity(player.getUniqueId()), 0, TOGETHER);
+    }
+
     @Override
     public ItemStack[] getContents() {
         return super.getContents();

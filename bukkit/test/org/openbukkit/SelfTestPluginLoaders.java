@@ -66,6 +66,7 @@ final class SelfTestPluginLoaders {
 
     static void run() throws Exception {
         SelfTestDownloads.run();
+        SelfTestNotSupported.run();
         // the service classes a plugin needs, made as Layer.load makes them
         Impl.of(VBridge.class);
         Impl.of(VPluginLoader.class);

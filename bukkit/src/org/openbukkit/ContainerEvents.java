@@ -338,8 +338,33 @@ final class ContainerEvents {
         if (!NativeProps.hasEvents53()) {
             return EventStates.Fire.of(e, move);
         }
-        return EventStates.Fire.of(e, move)
-                .shares(Shared.stack(e, SoulEvents.ItemMoveEvent.item, move::getItem, move::setItem, item));
+        return EventStates.Fire.of(e, move).shares(movedStack(e, move));
+    }
+
+    /**
+     * The stack of a move. A dropper gives its item for one a listener changed in place, or for an
+     * equal one, and keeps it when a listener set another ({@code setItem}), as on Paper.
+     */
+    static Shared<ItemStack> movedStack(MemorySegment e, InventoryMoveItemEvent move) {
+        // Servers before events 1.100 always keep the dropper's item.
+        boolean says = e.get(JAVA_INT, SoulCore.EventHeader.size) > SoulEvents.ItemMoveEvent.takes_own;
+        ItemStack[] own = {move.getItem()};
+        return Shared.stack(
+                e,
+                SoulEvents.ItemMoveEvent.item,
+                move::getItem,
+                theirs -> {
+                    move.setItem(theirs);
+                    if (says && e.get(JAVA_INT, SoulEvents.ItemMoveEvent.takes_own) != 0) own[0] = move.getItem();
+                },
+                now -> {
+                    e.set(JAVA_LONG, SoulEvents.ItemMoveEvent.item, EventStacks.current.lend(now));
+                    if (says) {
+                        boolean same = move.getItem() == own[0] || now.equals(own[0]);
+                        e.set(JAVA_INT, SoulEvents.ItemMoveEvent.takes_own, same ? 1 : 0);
+                    }
+                },
+                own[0]);
     }
 
     /** The block type at a position. */

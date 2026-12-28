@@ -11,10 +11,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.NamespacedKey;
@@ -26,6 +28,7 @@ import org.bukkit.advancement.AdvancementRequirements;
 import org.bukkit.inventory.ItemStack;
 import org.openbukkit.abi.SoulAdvancements;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulEvents;
 import org.openbukkit.abi.SoulPlayers;
 import org.openbukkit.jvm.Native;
 
@@ -148,6 +151,7 @@ final class VAdvancements {
             throw new IllegalArgumentException("The server rejects the advancement " + key + ": " + Native.lastError());
         }
         Ctx.check(status, "load advancement");
+        changed();
         if (out.get(JAVA_INT, 0) == 0) {
             throw new IllegalArgumentException("An advancement " + key + " exists already");
         }
@@ -162,11 +166,26 @@ final class VAdvancements {
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulAdvancements.remove(Native.plugin, s.str(key.toString()), out), "remove advancement");
+        changed();
         return out.get(JAVA_INT, 0) != 0;
+    }
+
+    /**
+     * What {@link #iterator} read of each advancement, until the server's advancements change: a plugin
+     * that saves its players goes through all of them for each player. A read that began before a change
+     * ends in the map from before it, which nobody asks any more.
+     */
+    private static volatile Map<String, Advancement> known = new ConcurrentHashMap<>();
+
+    /** The advancements may be others now: the data packs were reloaded, or a plugin loaded or removed one. */
+    static void changed() {
+        known = new ConcurrentHashMap<>();
     }
 
     /** All advancements, read one by one as the iterator goes. */
     static Iterator<Advancement> iterator() {
+        // First: what is kept from here on is given up at the next reload.
+        Map<String, Advancement> kept = Events.need(SoulEvents.EVENT_RESOURCES_RELOADED) ? known : new HashMap<>();
         Iterator<String> ids = ids().iterator();
         return new Iterator<>() {
             private Advancement next;
@@ -174,8 +193,15 @@ final class VAdvancements {
             @Override
             public boolean hasNext() {
                 while (next == null && ids.hasNext()) {
-                    NamespacedKey k = NamespacedKey.fromString(ids.next());
-                    next = k == null ? null : get(k);
+                    String id = ids.next();
+                    next = kept.get(id);
+                    NamespacedKey k = next != null ? null : NamespacedKey.fromString(id);
+                    if (k != null) {
+                        next = get(k);
+                        if (next != null) {
+                            kept.put(id, next);
+                        }
+                    }
                 }
                 return next != null;
             }
@@ -319,6 +345,9 @@ final class VAdvancements {
         private Map<String, Long> criteria() {
             PlayerRecords.asked();
             PlayerRecords last = player.finalRecords();
+            if (last == null) {
+                last = player.copiedRecords();
+            }
             if (last != null) {
                 return criteria(last);
             }
@@ -387,6 +416,7 @@ final class VAdvancements {
                             s.str(criterion),
                             granted ? 1 : 0),
                     "advancement criterion");
+            player.sharedRecords.changed();
             return true;
         }
 

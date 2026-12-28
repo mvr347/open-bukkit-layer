@@ -571,8 +571,7 @@ SCENARIOS = [
         "con tp pt00001 12.5 201 12.5", "wait 2", "chat greeting",
         "a /rg list", "run info rg info scenregion -w world", "chat list",
     ]},
-    # The spawn of the default world is set on the platform first: Vanilla's own spawn height
-    # varies from start to start (trees of neighbouring chunks decorate in thread order).
+    # The spawn of the default world is set on the platform first, away from the generated terrain.
     {"name": "Multiverse-Core", "plugins": ["Multiverse-Core"], "steps": [
         "a /mv setspawn", "wait 1",
         "con mv create scenworld normal -s 7", "wait 30", "probe worlds worlds",
@@ -1820,6 +1819,15 @@ FLOWS = [
         "a /pr l a:inventory-open r:30", "wait 4", "chat opened", "a /pr l a:entity-death r:30", "wait 4", "chat mobs",
         "a /pr l a:player-death r:30", "wait 4", "chat died",
         "a /pr rb a:block-place r:30", "wait 8", "probe rolled_back blocks world 2 200 2 4 200 2", "chat rollback",
+        # A dead mob comes back with its data and its UUID, once however often its death is rolled back.
+        "con summon villager 2 200 -2 {NoAI:1b,Tags:[back],VillagerData:{level:3,profession:librarian,type:plains},Inventory:[{id:bread,count:3}]}",
+        "con summon cow 4 200 -2 {NoAI:1b,Tags:[back]}", "wait 1",
+        "con kill @e[tag=back]", "wait 3",
+        "a /pr rb a:entity-death e:villager r:30", "wait 6", "run back execute if entity @e[type=villager]",
+        "data villager entity @e[type=villager,limit=1] VillagerData",
+        "a /pr rb a:entity-death e:villager r:30", "wait 6", "run twice execute if entity @e[type=villager]",
+        "a /pr rb a:entity-death r:30", "wait 6", "run mobs execute if entity @e[type=!player,type=!item]", "chat mobs_back",
+        "log failed Could not spawn|modification error",
     ]},
     # Sneaking, sprinting, game mode changes, creative flight, teleports and a rejoin with GrimAC
     # watching: it may flag no check Paper's GrimAC does not flag (the load bot's moves carry no
@@ -1981,6 +1989,16 @@ FLOWS = [
         "a /plot setup Huhu", "wait 30", "chat setup", "probe worlds worlds", "probe spawn blocks huhu -3 60 -3 3 66 3",
         "con mv tp pt00000 huhu", "wait 5", "a /plot auto", "wait 8", "chat auto",
         "con gamemode survival pt00001", "b !sneak", "wait 2", "b !unsneak", "chat end",
+    ]},
+    # The skin menu: its start page, the recommended skins, the next page and back, and a skin picked there.
+    # Each server fetches its own list of recommended skins: which one is first is no difference.
+    {"name": "Flow: SkinsRestorer menu", "plugins": ["SkinsRestorer"], "deviations": {
+        "picked": {"why": "another first skin in the list", "expect": [r"^\"http://textures\.minecraft\.net/texture/[0-9a-f]+\"$"]}},
+     "steps": [
+        "wait 5", "a /skin menu", "wait 4", "chat start", "a !click 20 0", "wait 5", "chat skins",
+        "a !click 50 0", "wait 5", "chat next", "a !click 48 0", "wait 5", "chat previous",
+        "a !click 0 0", "wait 6", "probe picked skin pt00000", "chat picked",
+        "b /skins", "wait 4", "b !click 24 0", "wait 4", "chat favourites", "b !click 48 0", "wait 4", "chat back",
     ]},
     # HuskSync (Redis and MariaDB) saves a player's data when they leave and applies it when they
     # join again: inventory, ender chest, level, effects, maximum health, and their persistent data

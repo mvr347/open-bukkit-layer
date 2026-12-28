@@ -99,13 +99,37 @@ final class Teleports {
         }
         var s = Native.scratch();
         MemorySegment loc = EntityApi.location(s, to, ((VWorld) from.getWorld()).id);
-        int status = crossWorld ? moveNow(s, e, loc, flags) : within(s, e, loc, flags);
+        int status = crossWorld ? moveWithRiders(s, e, loc, flags) : within(s, e, loc, flags);
         if (crossWorld && status == SoulCore.STATUS_WRONG_OWNER) {
             return defer(e, to, flags);
         }
         if (status != SoulCore.STATUS_OK) return false;
         if (crossWorld) arrived(e, riders);
         return true;
+    }
+
+    /**
+     * {@link #moveNow} of a vehicle whose riders had their events here: a newer server fires the
+     * players' once more, for native plugins, and Java plugins must not see them twice.
+     * A teleport of such a player by a native plugin's handler during the call is silent too.
+     */
+    private static int moveWithRiders(Native.Scratch s, VEntity e, MemorySegment to, int flags) {
+        List<VPlayer> asked = new ArrayList<>();
+        ridingPlayers(e, asked);
+        asked.removeIf(player -> player.localTeleport);
+        for (VPlayer player : asked) player.localTeleport = true;
+        try {
+            return moveNow(s, e, to, flags);
+        } finally {
+            for (VPlayer player : asked) player.localTeleport = false;
+        }
+    }
+
+    private static void ridingPlayers(Entity vehicle, List<VPlayer> into) {
+        for (Entity rider : vehicle.getPassengers()) {
+            if (rider instanceof VPlayer player) into.add(player);
+            ridingPlayers(rider, into);
+        }
     }
 
     /** The facades plugins hold answer with the new world at once. */
@@ -159,7 +183,7 @@ final class Teleports {
                 List<Entity> riders = e.getPassengers();
                 var s = Native.scratch();
                 MemorySegment loc = EntityApi.location(s, target, ((VWorld) e.getWorld()).id);
-                if (moveNow(s, e, loc, flags) == SoulCore.STATUS_OK) {
+                if (moveWithRiders(s, e, loc, flags) == SoulCore.STATUS_OK) {
                     arrived(e, riders);
                 } else {
                     Layer.server

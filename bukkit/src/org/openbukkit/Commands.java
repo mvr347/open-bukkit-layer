@@ -116,6 +116,9 @@ final class Commands {
                 spec.set(ADDRESS, SoulCommands.CommandSpec.execute, execute);
                 spec.set(ADDRESS, SoulCommands.CommandSpec.suggest, suggest);
                 spec.set(ADDRESS, SoulCommands.CommandSpec.user, MemorySegment.NULL);
+                if (number != DIAG && SoulCommands.hostMinor() >= 16) {
+                    spec.set(JAVA_INT, SoulCommands.CommandSpec.flags, SoulCommands.COMMAND_FLAG_PROGRAMS);
+                }
                 int status = SoulCommands.add(Native.plugin, spec);
                 if (status == SoulCore.STATUS_WRONG_PHASE) {
                     late = false;
@@ -171,8 +174,8 @@ final class Commands {
     }
 
     /**
-     * The Bukkit sender of a native one; {@code null} for a player, entity or command block the
-     * layer does not know (e.g. during a reload), or for a missing or too short record: such a
+     * The Bukkit sender of a native one; {@code null} for a player, entity, command block or
+     * program the layer does not know (e.g. during a reload), or for a missing or too short record: such a
      * command is refused, it never runs as the console.
      */
     static CommandSender sender(MemorySegment pointer) {
@@ -187,6 +190,9 @@ final class Commands {
         }
         int kind = rec.get(JAVA_INT, SoulCommands.Sender.kind);
         long answer = size < SoulCommands.Sender.SIZE ? 0 : rec.get(JAVA_LONG, SoulCommands.Sender.answer);
+        if (kind == SoulCommands.SENDER_PROGRAM) {
+            return VProgram.of(answer);
+        }
         CommandSender console = answer == 0 ? Layer.server.console : VRemoteConsole.of(null, answer);
         if (kind == SoulCommands.SENDER_CONSOLE) {
             return console;
@@ -265,7 +271,11 @@ final class Commands {
                 String own = ownPart(line, label);
                 String blocked = VanillaDispatch.blockedLabel(label);
                 if (blocked == null || blocked.equals(label)) {
-                    dispatchOnMain(who, own);
+                    onMain(who, () -> {
+                        if (!(who instanceof VProgram program) || mayRun(program, label)) {
+                            dispatch(who, own);
+                        }
+                    });
                 } else {
                     // Another label of a blocked command: the server decides who may run it.
                     onMain(who, () -> VanillaDispatch.run(who, "/" + VanillaDispatch.relabel(own, blocked), false));
@@ -305,7 +315,12 @@ final class Commands {
     /** Runs a command line of the command map; false when it has no such command. */
     static boolean dispatch(CommandSender who, String line) {
         try {
-            return CommandOrder.run(() -> Layer.server.commandMap.dispatch(who, line));
+            return CommandOrder.run(() -> {
+                if (who instanceof VProgram program) {
+                    program.allow(line);
+                }
+                return Layer.server.commandMap.dispatch(who, line);
+            });
         } catch (org.bukkit.command.CommandException e) {
             Native.log(
                     SoulCore.LOG_LEVEL_ERROR,
@@ -613,6 +628,20 @@ final class Commands {
             return false;
         }
         return c.testPermissionSilent(p);
+    }
+
+    /**
+     * Whether a program may run a command now. The server hides a tree from players who may not use
+     * it, but not from programs, so this checks what {@link #mayUse} does; without the command's
+     * permission the program gets Bukkit's message. A closed program has no node any more.
+     */
+    static boolean mayRun(VProgram program, String label) {
+        Command c = command(label);
+        return c != null
+                && !(c instanceof org.bukkit.command.PluginIdentifiableCommand pc
+                        && !pc.getPlugin().isEnabled())
+                && VProgram.asks(program.id(), "soulshale.program." + label)
+                && c.testPermission(program);
     }
 
     /** The command a label names, if Bukkit has one. */

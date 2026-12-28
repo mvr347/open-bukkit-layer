@@ -33,6 +33,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.translation.Translator;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulEvents;
 import org.openbukkit.abi.SoulNetwork;
 import org.openbukkit.jvm.Native;
 
@@ -52,6 +53,9 @@ final class ConfigurePhase {
 
     /** Paper's {@code AsyncPlayerConnectionConfigureEvent} (internal name). */
     static final String EVENT = "io/papermc/paper/event/connection/configuration/AsyncPlayerConnectionConfigureEvent";
+
+    /** From this minor on the server tells of the end of every login ({@code PLAYER_CONNECTION_CLOSE}). */
+    private static final int TELLS_LOGINS = 98;
 
     /** Whether the event comes in the configuration (else with the login, without dialogs). */
     static volatile boolean installed;
@@ -349,8 +353,8 @@ final class ConfigurePhase {
     }
 
     /**
-     * Paper's {@code PlayerConnectionCloseEvent} for a held connection that closed (the server
-     * fires it only for joined players): listeners that wait for its dialog stop waiting.
+     * A held connection that closed: what listeners wait for of it ends. An older server fires
+     * Paper's {@code PlayerConnectionCloseEvent} only for joined players, so it comes from here.
      */
     private static void closed() {
         for (VConfigConnection view : CONFIGURING.values()) {
@@ -362,7 +366,7 @@ final class ConfigurePhase {
                 continue;
             }
             try {
-                if (Events.listens(PlayerConnectionCloseEvent.class)) {
+                if (SoulEvents.hostMinor() < TELLS_LOGINS && Events.listens(PlayerConnectionCloseEvent.class)) {
                     PlayerProfile profile = view.getProfile();
                     Layer.server.pluginManager.fire(new PlayerConnectionCloseEvent(
                             profile.getId(),

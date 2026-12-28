@@ -44,6 +44,15 @@ layer. Servers for older versions can run plugins that use only the API, see
 - Report it [here](https://github.com/hthoene/open-bukkit-layer/issues), not to the author of the plugin. Some
   plugins run with an adapter of ours (`openbukkit-compat-<plugin>.jar`).
 
+### Plugins that do not run
+
+The layer does not load these plugins, in any version. The console says so in one line, the server and the other
+plugins start as usual, and the plugin's files stay as they are.
+
+| Plugin | Why |
+|---|---|
+| CraftEngine | It adds its own blocks to Minecraft's Java code. Soulshale is written in Rust and does not have that code. |
+
 ### Settings
 
 The first start writes `plugins/openbukkit/config.toml`. Change what you need and restart the server. The most

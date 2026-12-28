@@ -12,6 +12,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
+import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
 import org.bukkit.plugin.RegisteredListener;
 import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
@@ -108,5 +109,41 @@ final class SelfTestPortals {
         check(
                 nowhere.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 1,
                 "an entity without a destination stays where it is");
+        leavesEnd();
+        removedEffects(world);
+    }
+
+    /** Leaving the End is a respawn without a cause, but a rider's teleport has the one of its vehicle. */
+    private static void leavesEnd() {
+        VWorld end;
+        try {
+            end = (VWorld) VWorld.NEW.invokeExact(2L, "minecraft:the_end", "world_the_end");
+        } catch (Throwable e) {
+            throw new AssertionError(e);
+        }
+        var player = VPlayer.create(end, java.util.UUID.randomUUID(), "Leaver");
+        Location exit = new Location(end, 0, 64, 0);
+        player.leavesEnd = true;
+        check(
+                RespawnEvents.endPortal(player, exit) == TeleportCause.UNKNOWN,
+                "a player that leaves the End alone respawns");
+        // a server that does not ask for the place of a respawn cannot tell the two apart
+        boolean told = RespawnEvents.KIND == SoulEvents.EVENT_PLAYER_RESPAWN_LOCATION;
+        check(
+                RespawnEvents.endPortal(player, exit) == (told ? TeleportCause.END_PORTAL : TeleportCause.UNKNOWN),
+                "a player that rides out of the End goes through its portal");
+    }
+
+    /** A removed entity keeps its state, but its effects ended with the removal. */
+    private static void removedEffects(VWorld world) {
+        var zombie = (VEntity) VEntity.create(world, java.util.UUID.randomUUID(), org.bukkit.entity.EntityType.ZOMBIE);
+        var nbt = new java.util.HashMap<String, Object>(java.util.Map.of(
+                "Air",
+                (short) 7,
+                "active_effects",
+                java.util.List.of(java.util.Map.of("id", "minecraft:speed", "duration", 600))));
+        zombie.keepAtRemoval(new Object[] {nbt, 0.08, 0.0, 0.6, 1.95, -1.0, 20.0, 0.0, 0.0, null, 0.0});
+        check(zombie.removedData.containsKey("Air"), "a removed mob keeps its data");
+        check(!zombie.removedData.containsKey("active_effects"), "but not its effects");
     }
 }

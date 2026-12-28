@@ -183,7 +183,7 @@ final class ItemCopies {
                 block.setType(Material.AIR);
                 yield out;
             }
-            default -> "unknown way " + way;
+            default -> throw new IllegalArgumentException("unknown way " + way);
         };
     }
 }

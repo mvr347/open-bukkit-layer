@@ -42,6 +42,7 @@ final class NativeBatch {
         static final boolean CONTENTS = on(SoulInventories.NAME, SoulInventories.MAJOR, 8);
         static final boolean ROLLED = on(SoulInventories.NAME, SoulInventories.MAJOR, 10);
         static final boolean OWN_MENU = on(SoulInventories.NAME, SoulInventories.MAJOR, 14);
+        static final boolean WHOLE_PLAYER = on(SoulInventories.NAME, SoulInventories.MAJOR, 16);
         static final boolean BLOCKS = on(SoulBlocks.NAME, SoulBlocks.MAJOR, 10);
         static final boolean WORLDS = on(SoulWorlds.NAME, SoulWorlds.MAJOR, 17);
         static final boolean PLAYERS = on(SoulPlayers.NAME, SoulPlayers.MAJOR, 15);
@@ -150,6 +151,16 @@ final class NativeBatch {
      */
     static VItemStack[] rolledStacks(Holder holder, int first, int count) {
         return stacks(holder, first, count, Has.ROLLED);
+    }
+
+    /** The slots of a player's ender chest behind its inventory, cursor and crafting grid ({@code HOLDER_PLAYER}). */
+    private static final int ENDER_CHEST = 46;
+
+    /** The stacks of a player's ender chest, as {@link #stacks}; null when the server has no such call. */
+    static VItemStack[] enderChest(UUID player, int count) {
+        return Has.WHOLE_PLAYER
+                ? stacks(new Holder(SoulInventories.HOLDER_PLAYER, player, null, 0, 0, 0), ENDER_CHEST, count)
+                : null;
     }
 
     private static void rollLoot(Holder holder, int first, int count) {

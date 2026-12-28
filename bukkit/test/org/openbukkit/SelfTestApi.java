@@ -96,6 +96,17 @@ final class SelfTestApi {
                         .getKeys(false)
                         .isEmpty(),
                 "missing file read as empty");
+
+        var none = new org.bukkit.configuration.file.YamlConfiguration();
+        var bukkit = new org.bukkit.configuration.file.YamlConfiguration();
+        bukkit.loadFromString("settings:\n  allow-end: false\n");
+        var paper = new org.bukkit.configuration.file.YamlConfiguration();
+        paper.loadFromString("misc:\n  enable-end: false\n  enable-nether: false\n");
+        check(
+                ClosedDimensions.of(none, none, "true").equals(new ClosedDimensions(false, false))
+                        && ClosedDimensions.of(bukkit, none, "false").equals(new ClosedDimensions(true, true))
+                        && ClosedDimensions.of(none, paper, "true").equals(new ClosedDimensions(true, true)),
+                "Paper's settings close the Nether and the End");
     }
 
     /**

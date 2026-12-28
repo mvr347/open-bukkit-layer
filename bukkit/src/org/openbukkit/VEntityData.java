@@ -106,6 +106,8 @@ public abstract class VEntityData extends org.bukkit.craftbukkit.persistence.Cra
 
     /** Writes a value ({@code nbt}, null removes it) with {@code call}, or here for an entity the server does not have. */
     private void write(String name, Object nbt, java.util.function.IntSupplier call, String what) {
+        // the call names the entity by its UUID
+        UnloadedEntities.change(entity, live -> live.write(call, what));
         if (writtenHere(name, nbt)) return;
         try {
             entity.write(call, what);

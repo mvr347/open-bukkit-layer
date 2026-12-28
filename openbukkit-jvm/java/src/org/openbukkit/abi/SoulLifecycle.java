@@ -8,14 +8,27 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.lifecycle 1.2: its constants, records and functions. */
+/** Interface soulshale.lifecycle 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulLifecycle {
     private SoulLifecycle() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 2;
+    public static final int VERSION_MINOR = 3;
+
+    // Constants plugin_state.
+    public static final int PLUGIN_STATE_RUNNING = 0;
+    public static final int PLUGIN_STATE_DISABLED = 1;
+    public static final int PLUGIN_STATE_FAILED = 2;
+    public static final int PLUGIN_STATE_NEXT_START = 3;
+    public static final int PLUGIN_STATE_STARTING = 4;
+
+    // Constants change_result.
+    public static final int CHANGE_RESULT_OFF = 0;
+    public static final int CHANGE_RESULT_ON = 1;
+    public static final int CHANGE_RESULT_NEXT_START = 2;
+    public static final int CHANGE_RESULT_FAILED = 3;
 
     /** Record PluginEntry: layout, size and field offsets. */
     public static final class PluginEntry {
@@ -44,10 +57,73 @@ public final class SoulLifecycle {
             ADDRESS.withName("table")).withName("ServiceInfo");
     }
 
+    /** Record PluginStatus: layout, size and field offsets. */
+    public static final class PluginStatus {
+        private PluginStatus() {}
+        public static final long SIZE = 128;
+        public static final long size = 0;
+        public static final long kind = 4;
+        public static final long state = 8;
+        public static final long id = 16;
+        public static final long key = 32;
+        public static final long name = 48;
+        public static final long version = 64;
+        public static final long group = 80;
+        public static final long reason = 96;
+        public static final long file = 112;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("kind"),
+            JAVA_INT.withName("state"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("id"),
+            SoulCore.Str.LAYOUT.withName("key"),
+            SoulCore.Str.LAYOUT.withName("name"),
+            SoulCore.Str.LAYOUT.withName("version"),
+            SoulCore.Str.LAYOUT.withName("group"),
+            SoulCore.Str.LAYOUT.withName("reason"),
+            SoulCore.Str.LAYOUT.withName("file")).withName("PluginStatus");
+    }
+
+    /** Record PluginChange: layout, size and field offsets. */
+    public static final class PluginChange {
+        private PluginChange() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long result = 4;
+        public static final long text = 8;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("result"),
+            SoulCore.Str.LAYOUT.withName("text")).withName("PluginChange");
+    }
+
+    /** Record ChangeSpec: layout, size and field offsets. */
+    public static final class ChangeSpec {
+        private ChangeSpec() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long done = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("done"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user")).withName("ChangeSpec");
+    }
+
+    /** Descriptors of the callback types (for upcall stubs). */
+    public static final class Fn {
+        private Fn() {}
+        public static final FunctionDescriptor ChangeFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    }
+
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.lifecycle";
     public static final int MAJOR = 1;
-    public static final int MINOR = 2;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -162,6 +238,51 @@ public final class SoulLifecycle {
         Native.bump();
         try {
             return (int) H_plugin_id.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_all_plugins {
+        static final MethodHandle H = Native.link(T.TABLE, "lifecycle.all_plugins", 64, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** lifecycle.all_plugins [host] -> Each<PluginStatus> (normal). */
+    public static int all_plugins(int plugin, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_all_plugins.H.invokeExact(plugin, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_plugin_enabled {
+        static final MethodHandle H = Native.link(T.TABLE, "lifecycle.set_plugin_enabled", 72, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** lifecycle.set_plugin_enabled [host] (normal). */
+    public static int set_plugin_enabled(int plugin, MemorySegment id, int on, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_set_plugin_enabled.H.invokeExact(plugin, id, on, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_load_plugin {
+        static final MethodHandle H = Native.link(T.TABLE, "lifecycle.load_plugin", 80, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** lifecycle.load_plugin [host] (normal). */
+    public static int load_plugin(int plugin, MemorySegment file, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_load_plugin.H.invokeExact(plugin, file, spec);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

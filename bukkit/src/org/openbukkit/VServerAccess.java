@@ -108,7 +108,11 @@ public abstract class VServerAccess extends VServerSystems {
 
     @Override
     public Set<OfflinePlayer> getBannedPlayers() {
-        return onList(SoulServer.ACCESS_LIST_BAN, "Server.getBannedPlayers");
+        Set<OfflinePlayer> out = new LinkedHashSet<>();
+        for (var entry : VBanList.PROFILES.read()) {
+            out.add(offlineObject(entry.getBanTarget().getId()));
+        }
+        return out;
     }
 
     @Override
@@ -116,24 +120,29 @@ public abstract class VServerAccess extends VServerSystems {
         return onList(SoulServer.ACCESS_LIST_WHITELIST, "Server.getWhitelistedPlayers");
     }
 
+    private static String filled(String address) {
+        return VBanList.given(
+                address == null || address.isBlank() ? null : address, "Address cannot be null or blank.");
+    }
+
     @Override
     public void banIP(String address) {
-        VBanList.IPS.addBan(address, null, (java.util.Date) null, null);
+        VBanList.IPS.addBan(filled(address), null, (java.util.Date) null, null);
     }
 
     @Override
     public void unbanIP(String address) {
-        VBanList.IPS.pardon(address);
+        VBanList.IPS.pardon(filled(address));
     }
 
     @Override
     public void banIP(InetAddress address) {
-        VBanList.IPS.addBan(address, null, (java.util.Date) null, null);
+        VBanList.IPS.addBan(VBanList.given(address, "Address cannot be null."), null, (java.util.Date) null, null);
     }
 
     @Override
     public void unbanIP(InetAddress address) {
-        VBanList.IPS.pardon(address);
+        VBanList.IPS.pardon(VBanList.given(address, "Address cannot be null."));
     }
 
     /** Reads the whitelist from its file again; unlike {@code /whitelist reload} nobody is kicked. */

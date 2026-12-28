@@ -897,9 +897,9 @@ def paper_template(args, jar=None, name="paper-template"):
     """A Paper directory after one start: its libraries, patched jar and generated world."""
     jar = jar or args.paper
     template = os.path.join(args.out, name)
-    # The template of another Paper jar (an earlier reference version) is made again.
+    # The template of another Paper jar (an earlier reference version) or seed is made again.
     stamp = os.path.join(template, "paper.source")
-    source = os.path.realpath(jar)
+    source = f"{os.path.realpath(jar)} seed {pt.SEED}"
     if os.path.isdir(os.path.join(template, "world")) and os.path.exists(stamp):
         with open(stamp) as fh:
             if fh.read() == source:

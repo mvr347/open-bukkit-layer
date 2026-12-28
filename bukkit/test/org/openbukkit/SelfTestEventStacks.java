@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.Arena;
@@ -13,6 +14,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.inventory.ItemStack;
+import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulEvents;
 
 /** The handles of stacks listeners changed: released once each, and only when the event is over. */
@@ -58,10 +60,17 @@ final class SelfTestEventStacks {
 
     /** A stack that is only its amount: any other needs a server. */
     private static final class Counted extends ItemStack {
-        private final int amount;
+        private int amount;
+        /** Whether a clone is a stack of its own, which listeners change in place. */
+        private final boolean copies;
 
         Counted(int amount) {
+            this(amount, false);
+        }
+
+        Counted(int amount, boolean copies) {
             this.amount = amount;
+            this.copies = copies;
         }
 
         @Override
@@ -75,8 +84,23 @@ final class SelfTestEventStacks {
         }
 
         @Override
+        public void setAmount(int amount) {
+            this.amount = amount;
+        }
+
+        @Override
         public ItemStack clone() {
-            return this;
+            return copies ? new Counted(amount, true) : this;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Counted counted && counted.amount == amount;
+        }
+
+        @Override
+        public int hashCode() {
+            return amount;
         }
 
         @Override
@@ -86,6 +110,7 @@ final class SelfTestEventStacks {
     }
 
     static void run() {
+        ownItems();
         EventStacks before = EventStacks.current;
         Listener listener = new Listener() {};
         var plugin = (org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(
@@ -139,13 +164,47 @@ final class SelfTestEventStacks {
         }
     }
 
+    /** A dropper gives its item for one changed in place, and keeps it when a listener set another, as on Paper. */
+    private static void ownItems() {
+        EventStacks before = EventStacks.current;
+        try (Arena arena = Arena.ofConfined()) {
+            Table table = new Table();
+            EventStacks.current = new EventStacks(table);
+            java.util.function.Consumer<InventoryMoveItemEvent> edit =
+                    m -> m.getItem().setAmount(m.getItem().getAmount() + 1);
+            java.util.function.Consumer<InventoryMoveItemEvent> set = m -> m.setItem(new Counted(7, true));
+            check(own(arena, List.of(edit)) == 1, "changed in place: the dropper's own");
+            check(own(arena, List.of(set)) == 0, "another one: the dropper keeps its item");
+            check(own(arena, List.of(set, edit)) == 0, "another one, then changed in place");
+            check(own(arena, List.of(edit, set)) == 0, "changed in place, then another one");
+            check(own(arena, List.of(edit, edit)) == 1, "changed in place twice");
+            table.tick();
+            check(table.live.isEmpty(), "handles left: " + table.live.size());
+        } finally {
+            EventStacks.current = before;
+        }
+    }
+
+    private static int own(Arena arena, List<java.util.function.Consumer<InventoryMoveItemEvent>> listeners) {
+        var e = arena.allocate(SoulEvents.ItemMoveEvent.SIZE, 8);
+        e.set(JAVA_INT, SoulCore.EventHeader.size, (int) SoulEvents.ItemMoveEvent.SIZE);
+        var event = new InventoryMoveItemEvent(null, new Counted(1, true), null, true);
+        var shared = ContainerEvents.movedStack(e, event);
+        for (var listener : listeners) {
+            listener.accept(event);
+            shared.write();
+            shared.keepNow();
+        }
+        return e.get(JAVA_INT, SoulEvents.ItemMoveEvent.takes_own);
+    }
+
     /** One move; the first listener's handle, which another plugin may keep, lives as long as the last one's. */
     private static void move(Table table, java.lang.foreign.MemorySegment e) {
         long at = SoulEvents.ItemMoveEvent.item;
         e.fill((byte) 0);
         ItemStack item = new Counted(1);
         InventoryMoveItemEvent event = new InventoryMoveItemEvent(null, item, null, true);
-        var fire = EventStates.Fire.of(e, event).shares(Shared.stack(e, at, event::getItem, event::setItem, item));
+        var fire = EventStates.Fire.of(e, event).shares(ContainerEvents.movedStack(e, event));
         long first = 0;
         for (EventPriority p : EventPriority.values()) {
             fire.run(p);

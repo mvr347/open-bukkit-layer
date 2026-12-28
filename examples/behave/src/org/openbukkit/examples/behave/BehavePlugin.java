@@ -207,6 +207,7 @@ public final class BehavePlugin extends JavaPlugin {
             case "click" -> Clicks.run(a, fixture.a(), fixture.world(), recorder.policy);
             case "large" -> LargeItems.run(a[0], fixture.a(), fixture.world());
             case "hand" -> HandItems.run(recorder.eventClasses(), a, fixture.a(), fixture.world(), fixture);
+            case "itemfacts" -> ItemFacts.run();
             case "copies" -> ItemCopies.run(a[0], fixture.a(), fixture.world());
             case "spawncopy" -> SpawnCopies.run(a, fixture.a(), fixture.world());
             case "valid" -> Validity.run(a, fixture);
@@ -216,6 +217,7 @@ public final class BehavePlugin extends JavaPlugin {
             case "growth" -> Growth.run(a, fixture.a(), fixture.world());
             case "goals" -> Goals.run(a, fixture.a(), fixture.world());
             case "live" -> LiveItems.run(a, fixture.a(), fixture.world());
+            case "bans" -> Bans.run(a, fixture.a());
             case "settings" -> Settings.run(a, fixture.a());
             case "death" -> DeathItems.run(a, fixture.a(), fixture.world(), fixture);
             default -> Map.of("error", "unknown command " + cmd);
@@ -230,6 +232,7 @@ public final class BehavePlugin extends JavaPlugin {
             org.bukkit.block.Dropper.class,
             org.bukkit.block.Crafter.class,
             org.bukkit.block.ShulkerBox.class,
+            org.bukkit.block.DecoratedPot.class,
             org.bukkit.block.BrushableBlock.class);
 
     /** The block state {@code @last} calls: the one the last {@code @state:} or {@code @live:} got. */
@@ -449,6 +452,13 @@ public final class BehavePlugin extends JavaPlugin {
             } else if (c == org.bukkit.attribute.Attribute.class) {
                 Object k = org.bukkit.Registry.ATTRIBUTE.get(
                         NamespacedKey.minecraft(w.toLowerCase(java.util.Locale.ROOT)));
+                return k == null ? NO : k;
+            } else if (c == org.bukkit.potion.PotionEffectType.class) {
+                Object k = org.bukkit.Registry.MOB_EFFECT.get(
+                        NamespacedKey.minecraft(w.toLowerCase(java.util.Locale.ROOT)));
+                return k == null ? NO : k;
+            } else if (c == org.bukkit.loot.LootTable.class) {
+                Object k = Bukkit.getLootTable(NamespacedKey.fromString(w));
                 return k == null ? NO : k;
             } else if (c.isEnum()) {
                 for (Object k : c.getEnumConstants()) {

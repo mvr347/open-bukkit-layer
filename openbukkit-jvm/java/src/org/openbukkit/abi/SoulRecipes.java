@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.recipes 1.4: its constants, records and functions. */
+/** Interface soulshale.recipes 1.5: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulRecipes {
     private SoulRecipes() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 4;
+    public static final int VERSION_MINOR = 5;
 
     // Constants recipe_type.
     public static final int RECIPE_TYPE_UNKNOWN = 0;
@@ -82,7 +82,7 @@ public final class SoulRecipes {
     /** Record Recipe: layout, size and field offsets. */
     public static final class Recipe {
         private Recipe() {}
-        public static final long SIZE = 136;
+        public static final long SIZE = 144;
         public static final long size = 0;
         public static final long key = 8;
         public static final long recipe_type = 24;
@@ -96,6 +96,7 @@ public final class SoulRecipes {
         public static final long cooking_time = 108;
         public static final long show_notification = 112;
         public static final long trim_pattern = 120;
+        public static final long incomplete = 136;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -111,13 +112,15 @@ public final class SoulRecipes {
             JAVA_INT.withName("cooking_time"),
             JAVA_INT.withName("show_notification"),
             MemoryLayout.paddingLayout(4),
-            SoulCore.Str.LAYOUT.withName("trim_pattern")).withName("Recipe");
+            SoulCore.Str.LAYOUT.withName("trim_pattern"),
+            JAVA_INT.withName("incomplete"),
+            MemoryLayout.paddingLayout(4)).withName("Recipe");
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.recipes";
     public static final int MAJOR = 1;
-    public static final int MINOR = 4;
+    public static final int MINOR = 5;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

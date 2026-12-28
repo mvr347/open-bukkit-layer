@@ -18,6 +18,14 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         throw new UnsupportedOperationException();
     }
 
+    /** Entities a new attribute was registered on, and which one ({@code null minecraft:luck}). */
+    final java.util.List<String> registered = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @Override
+    public void registerAttribute(java.util.UUID entity, String attribute) {
+        registered.add(entity + " " + attribute);
+    }
+
     final SelfTestChunkViews.Host chunks = new SelfTestChunkViews.Host();
 
     @Override
@@ -94,8 +102,12 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         return chunkX == 0 && chunkZ == 0 ? new int[0] : null;
     }
 
+    /** The threads {@link #sendPacket} was called on, in the order of the packets. */
+    final List<Thread> senders = new CopyOnWriteArrayList<>();
+
     @Override
     public void sendPacket(UUID player, byte[] body) {
+        senders.add(Thread.currentThread());
         SelfTest.SENT.computeIfAbsent(player, k -> new CopyOnWriteArrayList<>()).add(body);
     }
 

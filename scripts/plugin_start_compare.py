@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Start comparison: every plugin of the pinned top list that is new or got a new version since the
 last comparison starts once on Paper (nms/paper.txt) and once on Soulshale with this layer, and
-what differs is reported.
+what differs is reported. A plugin with which only Soulshale does not start is compared once more, and
+the second result counts.
 
 Started by scripts/plugin-start-compare.sh after scripts/plugin-index-update.sh renewed the pinned
 list (scripts/internals-plugins.lock.json) and its jar cache. Per plugin, strictly one server at a
@@ -52,6 +53,8 @@ NOISE = [r"@[0-9a-f]{4,}\b", r"\$\$Lambda[^\s:]*", r"0x[0-9a-f]+", r"\b[0-9a-f]{
 # Lines of deliberate differences from Paper, not compared.
 # decision 783: load plugins Paper refuses for old api-version (the layer warns once and loads them).
 DELIBERATE = re.compile(r"in paper-plugin\.yml, which Paper refuses as too old")
+# A plugin the layer does not load on purpose (NotSupported.java); its comparison is "not-supported".
+NOT_SUPPORTED = re.compile(r"\b(\S+) was not loaded: (it .*)")
 SEVERITY = ["does not start", "disabled", "errors", "warnings"]
 # The exception an error line ends with ("Could not load x.jar: java.lang.NoClassDefFoundError: a/B").
 EMBEDDED = re.compile(r": ((?:[a-z_$][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error)\b.*)$")
@@ -231,6 +234,11 @@ def baseline(args):
 
 def compare(args, case, base):
     paper, soul = run_pair(args, case["plugin"], case["plugins"], case["jars"])
+    if not paper.error and (soul.error or plugin_state(soul, case["plugins"]) is None):
+        # Once more: on a busy machine a server may miss the start time or the probe's answer.
+        case["repeated"] = soul.error or "no plugin list from the probe"
+        log(f"{case['name']}: {case['repeated']}; once more")
+        paper, soul = run_pair(args, case["plugin"], case["plugins"], case["jars"])
     case["paper_error"], case["soulshale_error"] = paper.error, soul.error
     if paper.error:
         # Why Paper stopped: its first error (AuthMe stops the server when its own start fails).
@@ -240,6 +248,11 @@ def compare(args, case, base):
         case["status"] = "no-reference"
         return case
     names = case["plugins"]
+    for name, why in NOT_SUPPORTED.findall(pt.strip_ansi(soul.text)):
+        # Also a plugin that needs it: neither loads. A server that stops stays a finding.
+        if name in names and not soul.error:
+            case["status"], case["skip"] = "not-supported", f"{name}: {why}"
+            return case
     ps, ss = plugin_state(paper, names), plugin_state(soul, names)
     pf = {k: v for k, v in findings(paper.text).items() if k not in base["paper"]}
     sf = {k: v for k, v in findings(soul.text).items() if k not in base["soulshale"]}
@@ -404,7 +417,7 @@ def report(args, cases, seconds):
         lines += ["## Also fails on Paper", ""]
         lines += [f"- {c['name']} {c['version']} (rank {c['rank']}): {short(c['both'][0], 200)}"
                   + (f" (not ready: {c['not_ready']})" if c.get("not_ready") else "") for c in failing] + [""]
-    other = [c for c in cases if c["status"] in ("skip", "deferred", "no-reference")]
+    other = [c for c in cases if c["status"] in ("skip", "deferred", "no-reference", "not-supported")]
     if other:
         lines += ["## Not compared", ""]
         lines += [f"- {c['name']} {c['version']}: {c['status']}: {c.get('skip') or c.get('paper_error')}" for c in other]

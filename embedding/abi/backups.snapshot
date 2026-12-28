@@ -1,0 +1,19 @@
+abi 1.0
+const backup_format::INCREMENTAL: u32 = 0
+const backup_format::ZIP: u32 = 1
+const backup_limits::OPEN: u32 = 4
+const backup_limits::IDLE_SECONDS: u32 = 600
+struct BackupInfo size=64 align=8
+  size: u32 @0
+  format: u32 @4
+  created: u64 @8
+  bytes: u64 @16
+  added_bytes: u64 @24
+  id: Str @32
+  label: Str @48
+struct Backups size=48 align=8
+  list(plugin:PluginId)->Each<BackupInfo> [global] @8
+  open(plugin:PluginId,id:Str)->u64 [global] @16
+  close(plugin:PluginId,backup:u64) [global] @24
+  chunk_nbt(plugin:PluginId,backup:u64,dimension:Str,x:i32,z:i32)->Bytes [global] @32
+  entities_nbt(plugin:PluginId,backup:u64,dimension:Str,x:i32,z:i32)->Bytes [global] @40

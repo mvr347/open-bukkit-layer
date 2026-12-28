@@ -138,10 +138,21 @@ public abstract class VInventory implements Inventory, VItemStack.Slots {
     @Override
     public ItemStack[] getContents() {
         ItemStack[] out = new ItemStack[contentsSize()];
+        VItemStack[] together = together();
+        int known = together == null ? 0 : Math.min(together.length, out.length);
         for (int i = 0; i < out.length; i++) {
-            out[i] = getItem(i);
+            out[i] = i >= known ? getItem(i) : together[i] == null ? null : together[i].mirror(this, i);
         }
         return out;
+    }
+
+    /**
+     * The stacks of the first slots (null for an empty one) in one call, for a thread that does not hold
+     * the world: it waits for the world once, not once a slot, and no item moves between two of its
+     * reads. Null when every slot is read by itself.
+     */
+    VItemStack[] together() {
+        return null;
     }
 
     /** As Paper: every slot is written, also a result that {@link #getContents} leaves out. */

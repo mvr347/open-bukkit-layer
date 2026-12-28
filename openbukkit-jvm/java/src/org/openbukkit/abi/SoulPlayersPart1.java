@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulPlayers} 1.33, reached through {@code SoulPlayers}. */
+/** Part 1 of the constants and records of {@link SoulPlayers} 1.36, reached through {@code SoulPlayers}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulPlayersPart1 {
     SoulPlayersPart1() {}
@@ -411,6 +411,26 @@ public abstract class SoulPlayersPart1 {
             SoulCore.Uuid.LAYOUT.withName("player"),
             SoulCore.Str.LAYOUT.withName("name"),
             JAVA_LONG.withName("last_seen")).withName("KnownPlayer");
+    }
+
+    /** Record RespawnPoint: layout, size and field offsets. */
+    public static final class RespawnPoint {
+        private RespawnPoint() {}
+        public static final long SIZE = 48;
+        public static final long size = 0;
+        public static final long dimension = 8;
+        public static final long pos = 24;
+        public static final long yaw = 36;
+        public static final long pitch = 40;
+        public static final long forced = 44;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("dimension"),
+            SoulCore.BlockPos.LAYOUT.withName("pos"),
+            JAVA_FLOAT.withName("yaw"),
+            JAVA_FLOAT.withName("pitch"),
+            JAVA_INT.withName("forced")).withName("RespawnPoint");
     }
 
     /** Descriptors of the callback types (for upcall stubs). */

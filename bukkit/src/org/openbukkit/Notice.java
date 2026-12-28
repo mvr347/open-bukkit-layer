@@ -74,7 +74,7 @@ final class Notice {
                         + plain(Component.text().append(parts).build()));
     }
 
-    private static String plain(Component text) {
+    static String plain(Component text) {
         return PlainTextComponentSerializer.plainText().serialize(text);
     }
 }

@@ -35,11 +35,11 @@ final class PlayerRecords {
     /** The obtained criteria of each advancement, with when they were obtained (epoch milliseconds). */
     private final Map<String, Map<String, Long>> advancements = new HashMap<>();
 
-    /** The values of statistics it does not have. */
+    /** The values of statistics it does not have; null: they are 0. */
     private final java.util.function.ToIntFunction<String> others;
 
     PlayerRecords(String text) {
-        this(text, criteria -> 0);
+        this(text, null);
     }
 
     private PlayerRecords(String text, java.util.function.ToIntFunction<String> others) {
@@ -112,7 +112,10 @@ final class PlayerRecords {
     /** A statistic by its criteria name ({@link VStatistics}). */
     synchronized int statistic(String criteria) {
         read();
-        return statistics.computeIfAbsent(criteria, others::applyAsInt);
+        // A plugin may ask for every statistic there is: the ones the player lacks are not kept.
+        return others == null
+                ? statistics.getOrDefault(criteria, 0)
+                : statistics.computeIfAbsent(criteria, others::applyAsInt);
     }
 
     synchronized void statistic(String criteria, int value) {

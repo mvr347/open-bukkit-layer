@@ -3,6 +3,7 @@ package org.openbukkit.nms;
 
 import com.mojang.brigadier.CommandDispatcher;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.commands.CommandSourceStack;
@@ -26,7 +27,7 @@ final class LayerStartSelfTest {
         }
     }
 
-    static void run() throws Exception {
+    static void run(FakeHost host) throws Exception {
         upstreamCommands();
         Class<?> mode = Class.forName("org.openbukkit.NmsMode");
         var attached = mode.getDeclaredField("attached");
@@ -43,6 +44,7 @@ final class LayerStartSelfTest {
                     "persistent data (an item's meta) in onLoad, before NMS mode runs (EasyArmorStands)");
             packetHandles();
             wrapperHandles();
+            attributeMaximaInTime(host);
             running.set(null, true);
             Class<?> type = Class.forName("io.papermc.paper.command.brigadier.PaperCommands");
             Object commands = type.getField("INSTANCE").get(null);
@@ -56,6 +58,107 @@ final class LayerStartSelfTest {
             running.set(null, false);
             attached.set(null, false);
         }
+    }
+
+    /** Raises the highest health while it loads and again while it enables, as EliteMobs does. */
+    static final class RaisesHealth extends org.bukkit.plugin.java.JavaPlugin {
+        private final net.minecraft.world.entity.ai.attributes.Attribute health =
+                net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH.value();
+
+        @SuppressWarnings("deprecation")
+        RaisesHealth(org.bukkit.Server server, org.bukkit.plugin.PluginDescriptionFile description) {
+            super(
+                    new org.bukkit.plugin.java.JavaPluginLoader(server),
+                    description,
+                    new java.io.File("raises-health"),
+                    new java.io.File("raises-health.jar"));
+        }
+
+        private void raise(double max) {
+            Fields.set(health, net.minecraft.world.entity.ai.attributes.RangedAttribute.class, "maxValue", max);
+        }
+
+        @Override
+        public void onLoad() {
+            raise(70_000);
+        }
+
+        @Override
+        public void onEnable() {
+            raise(80_000);
+        }
+    }
+
+    /**
+     * The highest values a plugin writes in {@code onLoad} and {@code onEnable} are at the server when
+     * the plugin loaded or enabled, not a tick later: the worlds and players the server loads next would
+     * lose the health above the old one.
+     */
+    private static void attributeMaximaInTime(FakeHost host) throws Exception {
+        String name = "minecraft:max_health";
+        double before = host.maxima.get(name);
+        Class<?> layerType = Class.forName("org.openbukkit.Layer");
+        for (String service : List.of("VBridge", "VPluginLoader")) { // as Layer.load does
+            Class.forName("org.openbukkit.Impl")
+                    .getMethod("of", Class.class)
+                    .invoke(null, Class.forName("org.openbukkit." + service));
+        }
+        var server = layerType.getField("server");
+        var bukkit = org.bukkit.Bukkit.class.getDeclaredField("server");
+        bukkit.setAccessible(true);
+        Object old = server.get(null);
+        Object oldBukkit = bukkit.get(null);
+        if (old == null) {
+            Class<?> base = Class.forName("org.bukkit.craftbukkit.CraftServerBase");
+            server.set(
+                    null,
+                    Class.forName("org.openbukkit.Impl")
+                            .getMethod("create", Class.class)
+                            .invoke(null, base));
+        }
+        try {
+            var description = new org.bukkit.plugin.PluginDescriptionFile(new java.io.StringReader(
+                    "name: RaisesHealth\nversion: '1'\nmain: " + RaisesHealth.class.getName() + "\n"));
+            var plugin = new RaisesHealth((org.bukkit.Server) server.get(null), description);
+            var candidate = made("org.openbukkit.Layer$Candidate", plugin.getDataFolder(), description, false);
+            var onLoad = layerType.getDeclaredMethod("onLoad", Class.forName("org.openbukkit.Layer$Created"));
+            onLoad.setAccessible(true);
+            onLoad.invoke(made("org.openbukkit.Layer"), made("org.openbukkit.Layer$Created", candidate, plugin, null));
+            SelfTest.check(host.maxima.get(name) == 70_000, "a highest health set in onLoad is at the server after it");
+            var create = Class.forName("org.openbukkit.VPluginManager")
+                    .getDeclaredMethod("create", org.bukkit.Server.class, org.bukkit.command.SimpleCommandMap.class);
+            create.setAccessible(true);
+            Object manager = create.invoke(
+                    null,
+                    server.get(null),
+                    new org.bukkit.command.SimpleCommandMap(plugin.getServer(), new HashMap<>()));
+            var managers = Class.forName("org.openbukkit.VServerWorlds").getDeclaredField("pluginManager");
+            managers.setAccessible(true);
+            managers.set(server.get(null), manager);
+            bukkit.set(null, server.get(null));
+            try {
+                ((org.bukkit.plugin.PluginManager) manager).enablePlugin(plugin);
+            } catch (RuntimeException e) {
+                // There is no whole server: what comes after the maxima (its plugin list) fails.
+            }
+            SelfTest.check(host.maxima.get(name) == 80_000, "one set in onEnable is at the server after it");
+            plugin.raise(before);
+            AttributeMaxima.sync();
+        } finally {
+            server.set(null, old);
+            bukkit.set(null, oldBukkit);
+        }
+    }
+
+    /** An object of the layer by the constructor that takes that many arguments. */
+    private static Object made(String type, Object... arguments) throws Exception {
+        for (var c : Class.forName(type).getDeclaredConstructors()) {
+            if (c.getParameterCount() == arguments.length) {
+                c.setAccessible(true);
+                return c.newInstance(arguments);
+            }
+        }
+        throw new NoSuchMethodException(type);
     }
 
     /**

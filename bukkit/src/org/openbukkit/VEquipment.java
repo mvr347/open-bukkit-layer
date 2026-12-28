@@ -113,6 +113,7 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
 
     private int write(EquipmentSlot slot, ItemStack item) {
         String snbt = VItemStack.snbt(item);
+        UnloadedEntities.change(entity, live -> live.getEquipment().setItem(slot, item));
         if (data() != null) return keep(slot, snbt);
         long stack = Api.inventoryStack(snbt);
         try {
@@ -317,6 +318,7 @@ public abstract class VEquipment implements EntityEquipment, VItemStack.Slots {
 
     @Override
     public void setDropChance(EquipmentSlot slot, float chance) {
+        UnloadedEntities.change(entity, live -> live.getEquipment().setDropChance(slot, chance));
         VEntityKinds.merge(entity, Map.of("drop_chances", Map.of(names(slot)[1], chance)));
     }
 

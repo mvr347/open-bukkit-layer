@@ -12,9 +12,12 @@ import org.bukkit.configuration.file.YamlConfiguration;
 public final class SpigotConfig {
     private SpigotConfig() {}
 
-    /** spigot.yml in the server folder (empty when there is none). */
-    public static YamlConfiguration config = org.openbukkit.ConfigFiles.load(new File("spigot.yml"));
+    /**
+     * spigot.yml in the server folder (empty when there is none); {@code settings.bungeecord} is also on
+     * when only soulshale.toml says so.
+     */
+    public static YamlConfiguration config = org.openbukkit.ProxySettings.spigot(new File("spigot.yml"));
 
-    /** {@code settings.bungeecord} of spigot.yml. */
+    /** {@code settings.bungeecord} of {@link #config}. */
     public static boolean bungee = config.getBoolean("settings.bungeecord");
 }

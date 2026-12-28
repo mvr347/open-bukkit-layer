@@ -162,7 +162,7 @@ final class WorldNames {
         yml.set(parent + "." + legacy, null);
         try {
             File tmp = new File(file.getPath() + ".tmp");
-            yml.save(tmp);
+            (file.getName().equals("spigot.yml") ? ProxySettings.forFile(yml, file) : yml).save(tmp);
             Files.move(
                     tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             report.add("World " + key + " is named " + name + " as on Paper (was " + legacy + "): moved " + what

@@ -75,6 +75,8 @@ final class RuntimeLoads {
             try {
                 created.add(Layer.instance.create(c));
                 found(c);
+            } catch (NotSupported e) {
+                e.log();
             } catch (Throwable t) {
                 Native.log(
                         SoulCore.LOG_LEVEL_ERROR, "Could not load " + c.file().getName() + ": " + Native.trace(t));

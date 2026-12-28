@@ -9,8 +9,6 @@ constant	org/bukkit/enchantments/Enchantment.getStartLevel()I	Paper reads Enchan
 constant	org/bukkit/entity/Player.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
 constant	org/bukkit/entity/Entity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
 constant	org/bukkit/entity/LivingEntity.getMaxFreezeTicks()I	Paper reads Entity.getTicksRequiredToFreeze(), 140 for every entity.
-constant	org/bukkit/Server.getAllowEnd()Z	The server always runs the End; Paper's default setting is true.
-constant	org/bukkit/Server.getAllowNether()Z	The server always runs the Nether; Paper's default setting is true.
 constant	org/bukkit/Server.getUpdateFolder()Ljava/lang/String;	No bukkit.yml: Paper's default update folder.
 constant	org/bukkit/block/Campfire.getSize()I	Paper counts the campfire's item list, always 4 slots.
 constant	org/bukkit/generator/LimitedRegion.getBuffer()I	Paper's buffer is the constant 16 too.
@@ -25,3 +23,4 @@ conditional	org/bukkit/entity/HappyGhast.setMemory(Lorg/bukkit/entity/memory/Mem
 conditional	org/bukkit/entity/LivingEntity.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
 conditional	org/bukkit/entity/Mob.setMemory(Lorg/bukkit/entity/memory/MemoryKey;Ljava/lang/Object;)V	Throws for a value it cannot map, as Paper's memory mapper does.
 empty	io/papermc/paper/datapack/DatapackManager.refreshPacks()V	The layer reads the pack repository again on every call: nothing to refresh.
+conditional	org/bukkit/loot/LootTable.populateLoot(Lorg/bukkit/loot/LootContext;)Ljava/util/Collection;	Throws UnsupportedOperationException only on a server without soulshale.loot (older host); no context or missing keys throw IllegalArgumentException as on Paper.

@@ -5,8 +5,8 @@
 # (kinds: broken, hazard, flag, error, diff), a tab, the reason with its ticket. Remove a line once
 # its cause is fixed (the report lists the lines that matched nothing).
 ^InvSee\+\+ \| error: 	InvSee++ 0.31.24 refuses Minecraft 26.4.1, also on Paper (#1823)
-^Flow: Join listeners \| diff: view:view_hide	the first player or entity a viewer hides reaches it once as a spawn packet, taken back the same tick; its client leaves the unlisted player out
 ^Flow: Listener edits and async refusals \| diff: left_blocks	deliberate: a block set with physics off the main thread is refused before the write, on Paper after it: there the new block stands without its neighbours' updates (the torch floats) and the items of the replaced chest are gone, and a plugin that gives the item back because the call failed doubles it
 ^Flow: Listener edits and async refusals \| diff: left_items	deliberate: Player.give off the main thread that Paper refuses for a drop or an advancement gives nothing; on Paper the items that fit are in the inventory when the exception comes, and a plugin that gives them again doubles them
 ^Flow: Listener edits and async refusals \| diff: left_mobs	deliberate: an entity that Paper refuses to make larger off the main thread stays as it was; on Paper it is larger when the exception comes, without the move that belongs to it
 ^Flow: FancyNpcs \| diff: chat:rejoined$	random: when two players join in the same tick, the second one sees the join message of the first too; on Paper the first message goes out before the second player is listed (run of 2026-12-25)
+^Flow: TAB \| diff: chat:rejoined$	random: when both bots rejoin at once, the leave message of one reaches the other only if that is back in the game by then (run of 2026-12-27, one of four)

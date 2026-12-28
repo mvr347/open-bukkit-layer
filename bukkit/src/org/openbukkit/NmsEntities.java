@@ -105,6 +105,8 @@ final class NmsEntities {
                 }
                 e.setUUID(entity.getUniqueId());
                 state.mojang = e;
+            } else {
+                draftChanges(state);
             }
             load(e, Snbt.write(state.snapshot()));
             state.mojangData = data(e);
@@ -122,7 +124,9 @@ final class NmsEntities {
             var before = VEntityKinds.compound(state.mojangData);
             var after = VEntityKinds.compound(now);
             after.forEach((k, v) -> {
-                if (!k.equals("UUID") && !v.equals(before.get(k))) {
+                // the UUID as well: a rolled back mob comes back as the one it was
+                Object was = before.get(k);
+                if (k.equals("UUID") ? !java.util.Arrays.equals((int[]) v, (int[]) was) : !v.equals(was)) {
                     state.nbt.put(k, v);
                 }
             });

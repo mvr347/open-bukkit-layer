@@ -16,6 +16,9 @@ fi
 RUN=("$JAVA" --enable-native-access=ALL-UNNAMED
     --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED
     -Dopenbukkit.abi.checks=true -cp "$BUILD/classes/test:$LAYER")
-# With a small host of its own, so in a JVM of its own.
+# With small hosts of their own, so in JVMs of their own.
 "${RUN[@]}" org.openbukkit.SelfTestProtection
+"${RUN[@]}" org.openbukkit.SelfTestPrograms
+"${RUN[@]}" org.openbukkit.SelfTestDirectReads
+"${RUN[@]}" org.openbukkit.SelfTestChat
 exec "${RUN[@]}" org.openbukkit.SelfTest "$BUILD/dist/plugins" "$CLASSPATH_MC"

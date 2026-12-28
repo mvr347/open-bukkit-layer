@@ -19,14 +19,15 @@ LOGS="$BUILD/logs/check"
 # Mojang's classes with this module's shadow server, the layer's classes in a loader beside them
 # (boot.TestLaunch). On the class path are only the boot packages, as in NMS mode.
 nms_self_test() {
-    local boot="$BUILD/classes/nms-boot" run="$BUILD/nms-self-test" package=org/openbukkit/nms
+    local boot="$BUILD/classes/nms-boot" run="$BUILD/nms-self-test" package=org/openbukkit/nms api
+    api="$(tr ':' '\n' <<<"$CLASSPATH_LIBS" | grep '/paper-api-')"
     rm -rf "$boot" "$run"
     mkdir -p "$boot/$package" "$run"
     cp -r "$BUILD/classes/nms/$package/boot" "$BUILD/classes/nms-test/$package/boot" "$boot/$package/"
     cd "$run"
     "$JAVA" --enable-native-access=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED \
         -cp "$boot:$CLASSPATH_LIBS" org.openbukkit.nms.boot.TestLaunch \
-        "$BUILD/classes/bukkit:$BUILD/classes/jvm:$BUILD/classes/compat/protocollib" \
+        "$BUILD/classes/bukkit:$BUILD/classes/jvm:$BUILD/classes/compat/protocollib:$ROOT/bukkit/resources/:$api" \
         "$BUILD/classes/nms:$BUILD/classes/nms-test:$CLASSPATH_MC"
 }
 

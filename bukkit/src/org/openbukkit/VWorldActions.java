@@ -126,8 +126,11 @@ public abstract class VWorldActions extends VWorldRules {
             init.accept(entity);
             if (state.removed) return source == null ? entity : null;
             if (VWorldGaps.Unspawned.insert(entity, null, this, state) != null) return entity;
-            if (WorldEvents.spawnCancelled()) return source == null ? entity : null;
-            throw new IllegalStateException("Could not spawn " + type);
+            if (WorldEvents.spawnCancelled()
+                    || state.refused != SoulCore.STATUS_OK && VWorldGaps.Unspawned.taken(entity, this)) {
+                return source == null ? entity : null;
+            }
+            throw new IllegalStateException("Could not spawn " + type + ": " + state.why);
         } finally {
             if (source != null || state.prepared != 0) state.discard();
             state.busy = false;

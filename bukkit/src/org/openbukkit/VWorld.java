@@ -38,6 +38,9 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
      */
     long loadEventChunk = NO_CHUNK;
 
+    /** While it is being unloaded: makes the entities plugins hold keep their state ({@link UnloadedEntities#leaving}). */
+    volatile java.util.List<Runnable> leaving;
+
     static final long NO_CHUNK = Long.MIN_VALUE;
 
     /** The new chunks whose populate event follows their entities' load event ({@link #packChunk}). */

@@ -929,11 +929,62 @@ public class VItemStack extends ItemStack {
 
     @Override
     public boolean isRepairableBy(ItemStack repairMaterial) {
-        return false;
+        var repairable = getData(io.papermc.paper.datacomponent.DataComponentTypes.REPAIRABLE);
+        return repairable != null
+                && repairMaterial != null
+                && !repairMaterial.isEmpty()
+                && repairable
+                        .types()
+                        .contains(io.papermc.paper.registry.TypedKey.create(
+                                io.papermc.paper.registry.RegistryKey.ITEM,
+                                repairMaterial.getType().getKey()));
     }
 
+    /** Vanilla's use duration: its item classes' own ones, else what the stack's components say. */
     @Override
     public int getMaxItemUseDuration(org.bukkit.entity.LivingEntity entity) {
-        return 0;
+        if (isEmpty()) {
+            return 0;
+        }
+        String item = getType().getKey().getKey();
+        switch (item) {
+            case "bow", "crossbow", "trident" -> {
+                return LONG_USE_TICKS;
+            }
+            case "spyglass" -> {
+                return 1200;
+            }
+            case "brush" -> {
+                return 200;
+            }
+            case "goat_horn" -> {
+                String id = "minecraft:instrument";
+                Map<String, Object> c = components();
+                Object horn = c.get(id);
+                if (horn == null && !c.containsKey("!" + id)) {
+                    String snbt = ItemDefaults.component(getType().getKey(), id);
+                    horn = snbt == null ? null : Snbt.parse(snbt);
+                }
+                NamespacedKey key = horn instanceof String name ? NamespacedKey.fromString(name) : null;
+                var instrument = key == null ? null : org.bukkit.Registry.INSTRUMENT.get(key);
+                return instrument == null ? 0 : (int) Math.floor(instrument.getDuration() * 20.0F);
+            }
+            default -> {
+                if (item.equals("bundle") || item.endsWith("_bundle")) {
+                    return 200;
+                }
+            }
+        }
+        var consumable = getData(io.papermc.paper.datacomponent.DataComponentTypes.CONSUMABLE);
+        if (consumable != null) {
+            return (int) (consumable.consumeSeconds() * 20.0F);
+        }
+        return hasData(io.papermc.paper.datacomponent.DataComponentTypes.BLOCKS_ATTACKS)
+                        || hasData(io.papermc.paper.datacomponent.DataComponentTypes.KINETIC_WEAPON)
+                ? LONG_USE_TICKS
+                : 0;
     }
+
+    /** Vanilla's use duration of what is held as long as the player wants (bows, shields, spears). */
+    private static final int LONG_USE_TICKS = 72000;
 }

@@ -1,4 +1,4 @@
-abi 1.35
+abi 1.38
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -399,7 +399,7 @@ struct ActionSpec size=64 align=8
   target: Uuid @16
   pos: BlockPos @32
   data: Str @48
-struct Entities size=544 align=8
+struct Entities size=568 align=8
   location(ctx:Ctx,entity:Uuid)->Location [read(entity)] @8
   kind(ctx:Ctx,entity:Uuid)->Key [read(entity)] @16
   teleport(ctx:Ctx,entity:Uuid,to:In<Location>) [write(entity)] @24
@@ -467,3 +467,6 @@ struct Entities size=544 align=8
   effects(ctx:Ctx,entity:Uuid)->Each<ActiveEffect> [read(entity)] @520
   is_unloaded(ctx:Ctx,world:WorldHandle,entity:Uuid)->Bool [read(world)] @528
   remove_unloaded(ctx:Ctx,world:WorldHandle,entity:Uuid)->Bool [write(world)] @536
+  open_unloaded(ctx:Ctx,world:WorldHandle,entity:Uuid)->Bool [write(world)] @544
+  close_unloaded(ctx:Ctx,world:WorldHandle,entity:Uuid) [write(world)] @552
+  move_to(ctx:Ctx,entity:Uuid,to:In<Location>,flags:u32) [write(entity)] @560

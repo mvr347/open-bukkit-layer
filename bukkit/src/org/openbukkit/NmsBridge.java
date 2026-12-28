@@ -125,7 +125,8 @@ final class NmsBridge extends NmsWorldHost {
         if (sender instanceof VPlayer p) {
             return ((net.minecraft.server.level.ServerPlayer) handle(p)).createCommandSourceStack();
         }
-        return Nms.server().createCommandSourceStack();
+        var console = Nms.server().createCommandSourceStack();
+        return sender instanceof VProgram p ? PaperSource.of(p, console) : console;
     }
 
     static io.papermc.paper.command.brigadier.CommandSourceStack paperSource(
@@ -620,9 +621,8 @@ final class NmsBridge extends NmsWorldHost {
 
     @Override
     public Object bukkitSender(Object stack) {
-        if (stack instanceof PaperSource source) {
-            return source.getSender();
-        }
+        var known = PaperSource.sender((net.minecraft.commands.CommandSourceStack) stack);
+        if (known != null) return known;
         var entity = ((net.minecraft.commands.CommandSourceStack) stack).getEntity();
         return entity != null ? bukkitEntity(entity) : Layer.server.getConsoleSender();
     }

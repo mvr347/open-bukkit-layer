@@ -172,6 +172,11 @@ The layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and 
 working directory, and keeps its own files in `plugins/openbukkit/`. Run the server with its
 server folder as the working directory.
 
+`Server.getAllowNether()` and `getAllowEnd()` answer from Paper's settings: false with
+`misc.enable-nether` or `misc.enable-end` off in `config/paper-global.yml`, `allow-nether=false` in
+`server.properties` or `settings.allow-end: false` in `bukkit.yml`. The host does not load the closed
+dimension.
+
 ## Check a host with real plugins
 
 The conformance kit (in the host guide) checks that every function answers. The smoke test

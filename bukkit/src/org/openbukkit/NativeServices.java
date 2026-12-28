@@ -38,6 +38,9 @@ import org.openbukkit.jvm.Native;
 public final class NativeServices {
     private NativeServices() {}
 
+    /** {@code protection_area_register}. */
+    private static final int SERVICES_WITH_AREAS = 2;
+
     /** Whether the server has the standard contracts. */
     public static boolean available() {
         return SoulServices.available();
@@ -610,7 +613,47 @@ public final class NativeServices {
                 EntityType type);
     }
 
+    /** Answers about whole boxes of the layer's {@link Protection}, asked instead of it for native plugins' edits. */
+    public interface AreaProtection {
+        /**
+         * What {@code player} (null: none) may do ({@code PLACE} or {@code BREAK}) in the box, both corners
+         * inclusive: {@code PROTECTION_ANSWER_DENY} for nowhere in it, {@code ABSTAIN} for no
+         * objection, or {@code MIXED}. For {@code MIXED} the refused blocks are the bits of {@code
+         * denied}, the lowest of the first word first, x before z before y; it is null when the caller
+         * wants none. Asked from any thread, several at once, and never more lenient than {@link
+         * Protection#check} for each block. A failure refuses the whole box.
+         */
+        int check(
+                UUID player,
+                int action,
+                World world,
+                int minX,
+                int minY,
+                int minZ,
+                int maxX,
+                int maxY,
+                int maxZ,
+                long[] denied);
+    }
+
     private static volatile Protection protection;
+    private static volatile AreaProtection areaProtection;
+
+    /** Adds answers about whole boxes to {@link #provideProtection}; false on a server that asks for none. */
+    public static boolean provideAreaProtection(AreaProtection p) {
+        if (!available() || SoulServices.hostMinor() < SERVICES_WITH_AREAS) {
+            return false;
+        }
+        areaProtection = p;
+        MemorySegment spec = Native.scratch().alloc(SoulServices.ProtectionAreaSpec.SIZE);
+        spec.fill((byte) 0);
+        spec.set(JAVA_INT, SoulServices.ProtectionAreaSpec.size, (int) SoulServices.ProtectionAreaSpec.SIZE);
+        spec.set(
+                ADDRESS,
+                SoulServices.ProtectionAreaSpec.check,
+                Native.upcall(NativeServices.class, "checkArea", SoulServices.Fn.ProtectionAreaFn));
+        return SoulServices.protection_area_register(Native.plugin, spec) == SoulCore.STATUS_OK;
+    }
 
     /** Provides protection answers to native plugins; replaces the layer's earlier provider. */
     public static boolean provideProtection(Protection p, int priority) {
@@ -683,6 +726,49 @@ public final class NativeServices {
         if (available() && protection != null) {
             SoulServices.protection_unregister(Native.plugin);
             protection = null;
+            areaProtection = null;
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static int checkArea(MemorySegment user, MemorySegment query, MemorySegment answer) {
+        try {
+            AreaProtection p = areaProtection;
+            MemorySegment q = query.reinterpret(SoulServices.ProtectionAreaQuery.SIZE);
+            MemorySegment out = answer.reinterpret(SoulServices.ProtectionAreaAnswer.SIZE);
+            World world = Layer.server.world(Native.index(Native.handle(q, SoulServices.ProtectionAreaQuery.world)));
+            int said = SoulServices.PROTECTION_ANSWER_ABSTAIN;
+            if (p != null && world != null) {
+                long words = out.get(JAVA_LONG, SoulServices.ProtectionAreaAnswer.deny + SoulCore.Items.len);
+                long[] denied = words == 0 ? null : new long[(int) words];
+                long min = SoulServices.ProtectionAreaQuery.area + SoulCore.BlockBox.min;
+                long max = SoulServices.ProtectionAreaQuery.area + SoulCore.BlockBox.max;
+                said = p.check(
+                        nonZero(Native.uuid(q.asSlice(SoulServices.ProtectionAreaQuery.player, SoulCore.Uuid.SIZE))),
+                        q.get(JAVA_INT, SoulServices.ProtectionAreaQuery.action),
+                        world,
+                        q.get(JAVA_INT, min + SoulCore.BlockPos.x),
+                        q.get(JAVA_INT, min + SoulCore.BlockPos.y),
+                        q.get(JAVA_INT, min + SoulCore.BlockPos.z),
+                        q.get(JAVA_INT, max + SoulCore.BlockPos.x),
+                        q.get(JAVA_INT, max + SoulCore.BlockPos.y),
+                        q.get(JAVA_INT, max + SoulCore.BlockPos.z),
+                        denied);
+                if (denied != null && said == SoulServices.PROTECTION_ANSWER_MIXED) {
+                    MemorySegment.copy(
+                            denied,
+                            0,
+                            out.get(ADDRESS, SoulServices.ProtectionAreaAnswer.deny + SoulCore.Items.ptr)
+                                    .reinterpret(words * Long.BYTES),
+                            JAVA_LONG,
+                            0,
+                            denied.length);
+                }
+            }
+            out.set(JAVA_INT, SoulServices.ProtectionAreaAnswer.answer, said);
+            return SoulCore.STATUS_OK;
+        } catch (Throwable t) {
+            return failed("A protection check of an area", t);
         }
     }
 

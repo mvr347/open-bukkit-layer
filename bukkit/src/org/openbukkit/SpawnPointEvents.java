@@ -87,8 +87,9 @@ final class SpawnPointEvents {
     }
 
     /**
-     * {@code PLAYER_SPAWN_CHANGE}: the player uses a bed or anchor, a command sets its point, or it
-     * respawns without the bed or anchor of its point, which is cleared (no location).
+     * {@code PLAYER_SPAWN_CHANGE}: the player uses a bed or anchor, a command or a native plugin
+     * sets its point, or it respawns without the bed or anchor of its point. A point that is
+     * cleared has no location.
      */
     static Events.State create(MemorySegment e, VPlayer player, VWorld world) {
         List<Event> fired = new ArrayList<>(2);
@@ -110,6 +111,7 @@ final class SpawnPointEvents {
                     case SoulEvents.SPAWN_CHANGE_CAUSE_RESPAWN_ANCHOR -> PlayerSetSpawnEvent.Cause.RESPAWN_ANCHOR;
                     case SoulEvents.SPAWN_CHANGE_CAUSE_COMMAND -> PlayerSetSpawnEvent.Cause.COMMAND;
                     case SoulEvents.SPAWN_CHANGE_CAUSE_RESPAWN -> PlayerSetSpawnEvent.Cause.PLAYER_RESPAWN;
+                    case SoulEvents.SPAWN_CHANGE_CAUSE_OTHER -> PlayerSetSpawnEvent.Cause.PLUGIN;
                     default -> PlayerSetSpawnEvent.Cause.UNKNOWN;
                 };
         boolean forced = known && !cleared && e.get(JAVA_INT, SoulEvents.PlayerBlockEvent.spawn_forced) != 0;

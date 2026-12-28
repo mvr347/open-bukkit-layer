@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.hosting 1.7: its constants, records and functions. */
+/** Interface soulshale.hosting 1.8: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulHosting {
     private SoulHosting() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 7;
+    public static final int VERSION_MINOR = 8;
 
     // Constants hosting_limits.
     public static final int HOSTING_LIMITS_MAX_HOSTED_PLUGINS = 4096;
@@ -138,17 +138,34 @@ public final class SoulHosting {
             SoulCore.Str.LAYOUT.withName("grant")).withName("ChildRights");
     }
 
+    /** Record JoinGate: layout, size and field offsets. */
+    public static final class JoinGate {
+        private JoinGate() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long ready = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("ready"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user")).withName("JoinGate");
+    }
+
     /** Descriptors of the callback types (for upcall stubs). */
     public static final class Fn {
         private Fn() {}
         public static final FunctionDescriptor HangReportFn = FunctionDescriptor.ofVoid(ADDRESS, ADDRESS);
         public static final FunctionDescriptor HostedLockFn = FunctionDescriptor.of(JAVA_INT, ADDRESS);
+        public static final FunctionDescriptor JoinGateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.hosting";
     public static final int MAJOR = 1;
-    public static final int MINOR = 7;
+    public static final int MINOR = 8;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -355,6 +372,21 @@ public final class SoulHosting {
         Native.bump();
         try {
             return (int) H_set_child_rights.H.invokeExact(plugin, child, rights);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_join_gate {
+        static final MethodHandle H = Native.link(T.TABLE, "hosting.set_join_gate", 112, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** hosting.set_join_gate [host] (normal). */
+    public static int set_join_gate(int plugin, int child, MemorySegment gate) {
+        Native.bump();
+        try {
+            return (int) H_set_join_gate.H.invokeExact(plugin, child, gate);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

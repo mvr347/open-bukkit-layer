@@ -33,8 +33,14 @@ final class RespawnEvents {
     /** The native event behind {@code PlayerRespawnEvent}. */
     static final int KIND = ASKED ? SoulEvents.EVENT_PLAYER_RESPAWN_LOCATION : SoulEvents.EVENT_PLAYER_RESPAWN;
 
-    /** Both events of a respawn go together: the one after it tells what the choice of the place knew. */
+    /**
+     * Both events of a respawn go together: the one after it tells what the choice of the place knew.
+     * A teleport needs the choice too: only a player that leaves the End by itself has one.
+     */
     static void imply(Set<Integer> kinds) {
+        if (ASKED && kinds.contains(SoulEvents.EVENT_PLAYER_TELEPORT)) {
+            kinds.add(KIND);
+        }
         if (kinds.contains(SoulEvents.EVENT_PLAYER_RESPAWN) || kinds.contains(KIND)) {
             kinds.add(KIND);
             kinds.add(SoulEvents.EVENT_PLAYER_RESPAWN);
@@ -56,6 +62,18 @@ final class RespawnEvents {
         return from != null && from.getWorld() != null && from.getWorld().getEnvironment() == World.Environment.THE_END;
     }
 
+    /**
+     * The cause of a teleport through an End portal at {@code from}, as Paper: a player leaves the End
+     * by a respawn, whose teleport names none, but one that rides out goes with its vehicle's.
+     */
+    static PlayerTeleportEvent.TeleportCause endPortal(VPlayer player, Location from) {
+        boolean respawns = player.leavesEnd || !ASKED;
+        player.leavesEnd = false;
+        return isEnd(from) && respawns
+                ? PlayerTeleportEvent.TeleportCause.UNKNOWN
+                : PlayerTeleportEvent.TeleportCause.END_PORTAL;
+    }
+
     /** The server asks where a player respawns. */
     static Events.State place(MemorySegment e) {
         VPlayer player = Layer.server.players.get(Events.uuid(e, SoulEvents.RespawnLocationEvent.player));
@@ -74,6 +92,7 @@ final class RespawnEvents {
                 reason,
                 Events.location(e, SoulEvents.RespawnLocationEvent.location));
         player.respawning = choice;
+        player.leavesEnd = reason == RespawnReason.END_PORTAL;
         return Events.listens(PlayerRespawnEvent.class) ? new Place(e, player, choice) : null;
     }
 

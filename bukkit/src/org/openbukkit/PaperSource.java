@@ -60,6 +60,56 @@ final class PaperSource extends CommandSourceStack
         return new PaperSource((CommandSourceStack) base, sender, location, executor);
     }
 
+    /**
+     * The Mojang side of a program: every source made from it keeps the program as its sender. It
+     * has the lowest operator level when the program is an operator and else none, as the server
+     * tells no plugin a program's level.
+     */
+    private record ProgramOutput(VProgram program) implements net.minecraft.commands.CommandSource {
+        @Override
+        public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+            program.sendMessage(io.papermc.paper.adventure.PaperAdventure.asAdventure(message));
+        }
+
+        @Override
+        public boolean acceptsSuccess() {
+            return true;
+        }
+
+        @Override
+        public boolean acceptsFailure() {
+            return true;
+        }
+
+        @Override
+        public boolean shouldInformAdmins() {
+            return true;
+        }
+    }
+
+    /** The source of a program, on the console's {@code base} but with its own output and rights. */
+    static CommandSourceStack of(VProgram program, CommandSourceStack base) {
+        var rights = program.isOp()
+                ? net.minecraft.server.permissions.LevelBasedPermissionSet.MODERATOR
+                : net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS;
+        return new CommandSourceStack(
+                new ProgramOutput(program),
+                base.getPosition(),
+                base.getRotation(),
+                base.getLevel(),
+                rights,
+                net.minecraft.network.chat.Component.literal(program.getName()),
+                base.getServer());
+    }
+
+    /** The Bukkit sender a source was made for; null for the console's and an entity's own. */
+    static CommandSender sender(CommandSourceStack stack) {
+        if (stack instanceof PaperSource source) {
+            return source.sender;
+        }
+        return source(stack) instanceof ProgramOutput output ? output.program() : null;
+    }
+
     @Override
     public CommandSourceStack getHandle() {
         return this;

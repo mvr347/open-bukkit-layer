@@ -1,0 +1,3 @@
+# Compile-time only: the CoreProtect plugin jar the bridge is written against (never shipped).
+# <url> <sha1>
+https://cdn.modrinth.com/data/Lu3KuzdV/versions/PTDli43x/CoreProtect-CE-25.0.jar b7a17e8b462a61856deb38c59e092642270c1066

@@ -350,6 +350,10 @@ configuration reference):
   Paper or Spigot plugins.
 - `plugins.openbukkit.auto-update`: replaces an older installed layer at start. `config.toml`
   and the Java runtime stay.
+- `proxy.bungeecord`, `proxy.velocity-secret`, `proxy.online-mode`: plugins see them through
+  `Server.getServerConfig()`, and `proxy.bungeecord` also as `settings.bungeecord` of
+  `SpigotConfig`. The secret is not shown to them there, and nothing is written into `spigot.yml` or
+  `config/paper-global.yml`: for a plugin that reads such a file itself, set the value there too.
 
 ## spark's API
 

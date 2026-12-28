@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.blocks 1.19: its constants, records and functions. */
+/** Interface soulshale.blocks 1.20: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulBlocks {
     private SoulBlocks() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 19;
+    public static final int VERSION_MINOR = 20;
 
     // Constants set_mode.
     public static final int SET_MODE_UPDATE = 0;
@@ -167,7 +167,7 @@ public final class SoulBlocks {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.blocks";
     public static final int MAJOR = 1;
-    public static final int MINOR = 19;
+    public static final int MINOR = 20;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -931,6 +931,23 @@ public final class SoulBlocks {
         Native.bump();
         try {
             return (int) H_neighbor_changed.H.invokeExact(ctx, world, pos, source, state, moved);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_box_as {
+        static final MethodHandle H = Native.link(T.TABLE, "blocks.set_box_as", 368, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.BlockBox.LAYOUT, SoulCore.Items.LAYOUT, JAVA_INT, ADDRESS, ADDRESS), false);
+    }
+    /** blocks.set_box_as [write(world)] -> u64 (normal). */
+    public static int set_box_as(MemorySegment ctx, MemorySegment world, MemorySegment area, MemorySegment states, int mode, MemorySegment source, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("blocks.set_box_as");
+        Native.bump();
+        try {
+            return (int) H_set_box_as.H.invokeExact(ctx, world, area, states, mode, source, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

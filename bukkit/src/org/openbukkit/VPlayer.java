@@ -1307,6 +1307,9 @@ public abstract class VPlayer extends VPlayerDisplay
     Location diedAt;
     /** How the place of the respawn under way was chosen ({@link RespawnEvents}); null outside one. */
     RespawnEvents.Choice respawning;
+
+    /** Whether the server chose a place outside the End for the player, which stands in the exit portal: its teleport comes next. */
+    boolean leavesEnd;
     /** With {@link #movedFrom}: the packet's {@code onGround}, which Paper has applied already. */
     boolean movedOnGround;
     /** Where the last fired {@code PlayerMoveEvent} left the player (Paper's next {@code from}); null: none. */

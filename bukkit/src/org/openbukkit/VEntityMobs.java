@@ -382,28 +382,12 @@ final class VEntityMobs {
 
         @Override
         default boolean isLeashed() {
-            return nbt(this).get("leash") != null;
+            return EntityReads.leashed(this);
         }
 
         @Override
         default Entity getLeashHolder() {
-            Object leash = nbt(this).get("leash");
-            if (leash == null) {
-                throw VEntity.answer("Entity not leashed");
-            }
-            if (VEntityKinds.uuid(leash) != null) {
-                return VEntityKinds.entity(VEntityKinds.uuid(leash));
-            }
-            Location knot = VEntityKinds.pos(this, leash);
-            if (knot != null) {
-                var box = org.bukkit.util.BoundingBox.of(knot.add(0.5, 0.5, 0.5), 0.5, 0.5, 0.5);
-                for (Entity e : ((VWorld) getWorld()).entitiesIn(box, null)) {
-                    if (e.getType() == EntityType.LEASH_KNOT) {
-                        return e;
-                    }
-                }
-            }
-            return null;
+            return EntityReads.leashHolder(this);
         }
     }
 

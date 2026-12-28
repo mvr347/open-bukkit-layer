@@ -171,7 +171,7 @@ final class Generators {
 
     /**
      * The spawn a generator gives a new world ({@code getFixedSpawnLocation}), which Paper takes
-     * instead of searching one: {x, y, z, yaw}; null when it gives none. The world does not exist
+     * instead of searching one: {x, y, z, yaw, pitch}; null when it gives none. The world does not exist
      * yet: the generator gets a stand-in with its name, seed, environment and the environment's
      * heights, whose other methods throw (such a generator's world is searched as without one).
      */
@@ -206,7 +206,7 @@ final class Generators {
             if (spawn == null || !Double.isFinite(spawn.getX() + spawn.getY() + spawn.getZ())) {
                 return null;
             }
-            return new double[] {spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getYaw()};
+            return new double[] {spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getYaw(), spawn.getPitch()};
         } catch (NoSuchMethodException | RuntimeException e) {
             return null;
         }

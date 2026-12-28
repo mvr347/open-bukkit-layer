@@ -43,7 +43,7 @@ final class VSenders {
     }
 
     /**
-     * Server-side senders with an operator's permissions as Bukkit's {@code PermissibleBase} gives
+     * Server-side senders with an operator's permissions (but {@link VProgram}) as Bukkit's {@code PermissibleBase} gives
      * them (permissions whose default is false or not-op are not granted, attachments count).
      */
     abstract static class Trusted implements CommandSender {
@@ -154,6 +154,16 @@ final class VSenders {
             @Override
             public void sendMessage(net.md_5.bungee.api.chat.BaseComponent... components) {
                 Trusted.this.sendMessage(Texts.bungee(components));
+            }
+
+            @Override
+            public void sendMessage(java.util.UUID sender, net.md_5.bungee.api.chat.BaseComponent component) {
+                sendMessage(component);
+            }
+
+            @Override
+            public void sendMessage(java.util.UUID sender, net.md_5.bungee.api.chat.BaseComponent... components) {
+                sendMessage(components);
             }
         };
 

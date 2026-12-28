@@ -17,6 +17,10 @@ each with the measurement plugin OpenBukkitBehave (examples/behave) and two bots
    every 25 calls), and one seed of asynchronous queries; the same seed makes the same calls on both
    servers, so every difference can be run again (--only-fuzz <seed>).
 
+Every answer of the plugin ("bh" steps) is compared, setup commands as well. An answer that is an error
+of the plugin itself (unknown method, no such entity) fails the run on either server, also when both
+have it; the report counts the answers IGNORE_CALLS leaves out.
+
 In every phase a listener of each synchronous event (Probe.java) reads the event's entities, blocks,
 worlds, inventories and chunks and writes them back without effect, as plugins do; the calls only one
 server rejects are compared (keys "probe <event> <call> <exception>: <message>"). After the run, the
@@ -55,7 +59,7 @@ IGNORE_FIELDS = {
     r"^ItemSpawnEvent\.getLocation$": "items drop at random offsets",
     r"Event\.getDeathSoundPitch$": "random per death (Vanilla's voice pitch)",
 }
-# Fields that depend on the generated world (spawn point, terrain) in the start-up recording.
+# Fields that depend on where a new player lands (a random spot around the spawn) in the start-up recording.
 IGNORE_STARTUP = r"\.(getSpawnLocation|getLocation|getFrom|getTo|getRespawnLocation|getCriterion|getAdvancement)$"
 # Events whose order among themselves is a hash order on Paper: compared as a set.
 # Calls whose list answer is in a hash order on Paper: compared as a set.
@@ -87,7 +91,6 @@ IGNORE_CALLS = {
     r"^villager\.(getReputations|rayTraceEntities)\(": "the battery converted the villager (zombify) before: Paper answers from the removed entity's stale state",
     r"^player[AB]\.getBodyYaw\(": "the body follows the bot's last moves and arm swings before the battery, tick by "
                                 "tick (timing): Paper answered -50 and -34.5 for the same player between runs",
-    r"^player[AB]\.getCompassTarget\(": "the generated world's spawn point",
     r"^player[AB]\.getOrigin\(": "where the player first joined: a random spot of the generated world's spawn area",
     r"^player[AB]\.getSent(Chunks|ChunkKeys)\(": "the chunk ring follows the player's last tracked position (timing)",
     r"\.(getChunkSnapshot|getChunksTasks|getLoadedChunks|getChunkCount|getEntityCount|getTileEntityCount|getTickableTileEntityCount|getPlayerCount|getEntities|getLivingEntities|getPluginChunkTickets|getEntitiesByClass|getForceLoadedChunks)\(": "chunks and entities outside the test area",
@@ -274,6 +277,7 @@ class Side(st.Side):
         self.last = False
         self.ran = 0
         self.errors = []
+        self.faults = []
         self.kicks = []
         self.log_findings = {}
 
@@ -339,7 +343,9 @@ class Side(st.Side):
                             continue
                         self.answers[m.get("id")] = m.get("result")
             if qid in self.answers:
-                return self.answers.pop(qid)
+                r = self.answers.pop(qid)
+                self.faults += [f"{command[:120]}: {e}" for e in errors_in(r)]
+                return r
             if self.server.proc.poll() is not None:
                 return self.abort(f"server stopped (exit {self.server.proc.returncode}) at: {command[:80]}")
             if self.args.aborted.is_set():
@@ -383,27 +389,46 @@ class Side(st.Side):
     def eid(self, name):
         if name not in self.eids:
             self.eids[name] = self.behave(f"eid {name}")
+            if self.eids[name] == -1:
+                self.faults.append(f"eid {name}: no such entity")
         return self.eids[name]
+
+
+def errors_in(r):
+    """The errors of the measurement plugin in an answer (an unknown command or method, an exception of its own), also
+    of the calls inside events. The same on both servers they are no difference, but then nothing was measured."""
+    if isinstance(r, dict):
+        if set(r) == {"error"}:
+            return [r["error"]]
+        return [e for x in r.get("inside") or [] for e in errors_in(x.get("call"))]
+    return [e for x in r for e in errors_in(x)] if isinstance(r, list) else []
+
+
+def answers_of(command, r):
+    """The answer of a "bh" step as the records compare_calls() compares: every answer gives at least one."""
+    if command.startswith(("call ", "chain ", "seq ", "draft ")):
+        return r if isinstance(r, list) else [r]
+    return [r] if isinstance(r, dict) and "call" in r else [{"call": command, "args": [], "r": r, "answer": True}]
 
 
 def run_steps(side, steps, results, label):
     """Runs scenario steps on one side; recording steps go into results[label + ...]."""
-    for s in steps:
+    for n, s in enumerate(steps):
         if side.server.proc.poll() is not None:
             raise RuntimeError("server stopped")
         word, _, rest = s.partition(" ")
         if word == "bh":
             r = side.behave(rest)
-            if rest.startswith(("call ", "genworld ", "shop ", "model", "hand count ", "valid said", "chunkspawns said", "chunkevents said")):
-                results.setdefault(label + "/calls", []).append(r)
-            elif rest.startswith(("chain ", "seq ", "draft ")):
-                results.setdefault(label + "/calls", []).extend(r if isinstance(r, list) else [r])
-            elif rest.startswith("click set "):
+            if rest.startswith("click set "):
                 clicked = rest.split(" ", 2)[2]
-            elif rest.startswith("click look "):
-                results.setdefault(label + "/calls", []).append({"call": "click", "args": [clicked], "r": r})
-            elif rest == "persist":
+            if rest == "persist":
                 results.setdefault(label + "/persist", []).append(r)
+                time.sleep(0.3)
+                continue
+            if rest.startswith("click look "):
+                r = {"call": "click", "args": [clicked], "r": r}
+            results.setdefault(label + "/calls", []).extend(
+                {**x, "step": n} if isinstance(x, dict) else x for x in answers_of(rest, r))
             time.sleep(0.3)
         elif word == "wait" and label != bs.LAST["name"]:
             side.wait(float(rest))
@@ -414,7 +439,7 @@ def run_steps(side, steps, results, label):
             got = st.step(side, "view x", [])[1]
             if rest == "forget":
                 continue
-            results.setdefault(label + "/calls", []).append({"call": "clients", "args": [rest], "r": {
+            results.setdefault(label + "/calls", []).append({"call": "clients", "args": [rest], "step": n, "r": {
                 bot: [line for line in lines if line.startswith("view: got " + rest)] for bot, lines in sorted(got.items())}})
         elif word == "quick":
             # A bot step whose effect is there after a few ticks, without the pause of the others.
@@ -520,6 +545,7 @@ class Joined:
             self.results["_coverage_stories"] = join_coverage(self.results["_coverage_stories"], self.results.get("_coverage"))
         self.error = "; ".join(s.error for s in sides if s.error) or None
         self.kicks = [k for s in sides for k in s.kicks]
+        self.faults = list(dict.fromkeys(e for s in sides for e in s.faults))
         self.errors = [e for s in sides for e in s.errors][:30]
         self.log_findings = {k: v for s in reversed(sides) for k, v in s.log_findings.items()}
         self.ran = sum(s.ran for s in sides)
@@ -605,6 +631,8 @@ def run_side(side, args, scenarios, stories=(), rest=True):
                 restart(side)
             side.last = True
             scenario(side, bs.LAST, side.results)
+            if side.kind != "paper":
+                side.error = side.dead
         else:
             take_probe(side)
     except Aborted as e:
@@ -689,7 +717,7 @@ def restart(side):
         fh.write(st.pt.PROPERTIES.format(port=side.port) + "gamemode=survival\nwhite-list=false\nenforce-whitelist=false\n")
     side.come_up()
     time.sleep(2)
-    side.behave("end")
+    side.results["_restart/events"] = side.behave("end")
     side.results["_restart/state"] = side.behave("state")
 
 
@@ -709,6 +737,8 @@ def ignored_field(name):
 
 STARTUP = False
 SCENARIO = ""
+# How many answers were not compared, by the reason (IGNORE_CALLS), for the report.
+LEFT_OUT = collections.Counter()
 
 
 def ignored_call(call, label=""):
@@ -930,9 +960,20 @@ def compare_calls(a, b, label=""):
     out = []
     if not isinstance(a, list) or not isinstance(b, list):
         return [{"call": "_answer", "paper": a, "soulshale": b}] if a != b else []
+    if any(isinstance(x, dict) and "step" in x for x in a + b):
+        # A scenario's answers step by step: where the calls of one part ways, the next step's are compared again.
+        steps = [collections.defaultdict(list), collections.defaultdict(list)]
+        for by_step, answers in zip(steps, (a, b)):
+            for x in answers:
+                by_step[x.get("step", -1)].append({k: v for k, v in x.items() if k != "step"})
+        for n in sorted(steps[0].keys() | steps[1].keys()):
+            out += compare_calls(steps[0][n], steps[1][n], label)
+        return out
     diverged = set()
     for x, y in zip(a, b):
         if not isinstance(x, dict) or not isinstance(y, dict):
+            if x != y:
+                out.append({"call": "_answer", "paper": x, "soulshale": y})
             continue
         if x.get("call") != y.get("call") or x.get("args") != y.get("args"):
             out.append({"call": x.get("call"), "paper": "different call sequence", "soulshale": y.get("call")})
@@ -941,7 +982,9 @@ def compare_calls(a, b, label=""):
             if x != y:
                 out.append({"call": "_answer", "paper": x, "soulshale": y})
             continue
-        if ignored_call(x["call"], label):
+        why = None if x.get("answer") else ignored_call(x["call"], label)
+        if why:
+            LEFT_OUT[why] += 1
             continue
         if same_json(x.get("r"), y.get("r")):
             x = dict(x, r=y.get("r"))
@@ -958,6 +1001,8 @@ def compare_calls(a, b, label=""):
             d = {"call": x["call"], "args": x.get("args"), "paper": x.get("r"), "soulshale": y.get("r")}
             if y.get("why"):
                 d["why"] = y["why"]
+            if x.get("answer"):
+                d["answer"] = True
             if x.get("ev") != y.get("ev"):
                 d["events"] = [x.get("ev"), y.get("ev")]
             if "after" in x:
@@ -998,7 +1043,7 @@ def compare(paper, soul):
         a, b = paper.results.get(label), soul.results.get(label)
         if label.endswith("/events"):
             global STARTUP
-            STARTUP = label.startswith("_startup")
+            STARTUP = label.startswith(("_startup", "_restart"))
             global SCENARIO
             SCENARIO = label[:-len("/events")]
             a, b, known = split_known(SCENARIO, a, b)
@@ -1103,9 +1148,16 @@ def divergence_keys(label, d):
         return list(d)
     if label.startswith(("api:", "fuzz:")) or label == "fuzzasync" or label.endswith("/calls"):
         kind = re.sub(r":.*$", "", label) if ":" in label else ("fuzzasync" if label == "fuzzasync" else "calls")
-        return [f"call {kind} " + ("sequence" if x.get("paper") == "different call sequence" or x.get("call") in
-                                   ("_count", "_answer") else x.get("call", "?"))
-                for x in d if x.get("kind") != "known"]
+        scen = scenario_key(label) if label.endswith("/calls") else "story"
+        out = []
+        for x in d:
+            if x.get("kind") == "known":
+                continue
+            if x.get("paper") == "different call sequence" or x.get("call") in ("_count", "_answer"):
+                out.append(f"call {kind} sequence" if scen == "story" else f"answer {scen} sequence")
+            else:
+                out.append(f"answer {scen} {x['call']}" if x.get("answer") else f"call {kind} {x.get('call', '?')}")
+        return out
     scen = scenario_key(label)
     part = label.rsplit("/", 1)[-1]
     if part == "events":
@@ -1189,6 +1241,7 @@ def report(args, paper, soul, diffs, unregistered):
         "api_methods_invoked_soulshale_with_stories": len(stories_cov.get("keys") or []) or None,
         "unregistered_divergences": len(unregistered),
         "paper_error": paper.error, "soulshale_error": soul.error,
+        "paper_faults": paper.faults or None, "soulshale_faults": soul.faults or None,
         "paper_bot_kicks": paper.kicks or None, "soulshale_bot_kicks": soul.kicks or None,
     }
     with open(os.path.join(args.out, "report.json"), "w") as fh:
@@ -1199,6 +1252,11 @@ def report(args, paper, soul, diffs, unregistered):
              f"## Unregistered divergences: {len(unregistered)}", "",
              "Not in the registry (" + os.path.relpath(args.known) + "): fix them or register them with a ticket.", ""]
     lines += [f"- `{k}` (first in {v})" for k, v in sorted(unregistered.items())]
+    for name, side in (("Paper", paper), ("Soulshale", soul)):
+        if side.faults:
+            lines += ["", f"## Commands without an answer on {name}: nothing was measured", ""] + [f"- `{e}`" for e in side.faults]
+    lines += ["", "## Answers not compared (IGNORE_CALLS)", ""]
+    lines += [f"- {n}×: {why}" for why, n in LEFT_OUT.most_common()] or ["- none"]
     lines += probe_report(paper, soul, diffs)
     lines += ["",
              "## API calls that differ (by method, most first)", "",
@@ -1339,6 +1397,10 @@ def main():
     unregistered = divergences(diffs, load_known(args.known))
     report(args, paper, soul, diffs, unregistered)
     failed = [f"{name} run failed: {side.error}" for name, side in (("Paper", paper), ("Soulshale", soul)) if side.error]
+    for name, side in (("Paper", paper), ("Soulshale", soul)):
+        broken = side.faults + [f"{k}: {v}" for k, v in side.results.items() if k.endswith("/error")]
+        if broken:
+            failed.append(f"{len(broken)} commands without an answer on {name} (report.md): " + "; ".join(broken[:5]))
     failed += [f"{name} bot kicked in {k}" for name, side in (("Paper", paper), ("Soulshale", soul)) for k in side.kicks]
     if unregistered:
         failed.append(f"{len(unregistered)} unregistered divergences (report.md; fix them or register them in "

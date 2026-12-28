@@ -8,23 +8,38 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.translations 1.0: its constants, records and functions. */
+/** Interface soulshale.translations 1.2: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulTranslations {
     private SoulTranslations() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 0;
+    public static final int VERSION_MINOR = 2;
 
     // Constants translation_limits.
     public static final int TRANSLATION_LIMITS_MAX_JSON = 4194304;
     public static final int TRANSLATION_LIMITS_MAX_KEYS = 65536;
+    public static final int TRANSLATION_LIMITS_MAX_TEXT = 262144;
+
+    /** Record FoundPattern: layout, size and field offsets. */
+    public static final class FoundPattern {
+        private FoundPattern() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long pattern = 8;
+        public static final long locale = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("pattern"),
+            SoulCore.Str.LAYOUT.withName("locale")).withName("FoundPattern");
+    }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.translations";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 2;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -94,6 +109,51 @@ public final class SoulTranslations {
         Native.bump();
         try {
             return (int) H_pattern.H.invokeExact(plugin, key, locale, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_vanilla {
+        static final MethodHandle H = Native.link(T.TABLE, "translations.vanilla", 40, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** translations.vanilla [global] -> Str (normal). */
+    public static int vanilla(int plugin, MemorySegment key, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_vanilla.H.invokeExact(plugin, key, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_plain {
+        static final MethodHandle H = Native.link(T.TABLE, "translations.plain", 48, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Text.LAYOUT, ADDRESS), false);
+    }
+    /** translations.plain [global] -> Str (normal). */
+    public static int plain(int plugin, MemorySegment text, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_plain.H.invokeExact(plugin, text, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_find {
+        static final MethodHandle H = Native.link(T.TABLE, "translations.find", 56, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** translations.find [host] -> Each<FoundPattern> (normal). */
+    public static int find(int plugin, MemorySegment key, MemorySegment locale, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_find.H.invokeExact(plugin, key, locale, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
