@@ -65,6 +65,10 @@ final class ServerStateEvents {
 
     static Events.State create(int kind, MemorySegment h) {
         if (!NATIVE) {
+            // the layer asks for this kind itself to drop what it keeps, whichever path fires Bukkit's event
+            if (kind == SoulEvents.EVENT_RESOURCES_RELOADED) {
+                VAdvancements.changed();
+            }
             return null;
         }
         return switch (kind) {
