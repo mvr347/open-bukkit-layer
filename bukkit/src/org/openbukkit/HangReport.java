@@ -60,6 +60,11 @@ final class HangReport {
 
     /** The upcall: writes {@link #dump} into the host's sink. */
     private static void write(MemorySegment user, MemorySegment sink) {
+        try {
+            blame();
+        } catch (Throwable t) {
+            // The dump matters more than the note.
+        }
         String text;
         try {
             text = dump();
@@ -82,6 +87,25 @@ final class HangReport {
             }
         } catch (Throwable t) {
             // Nothing to report to: the host logs what arrived.
+        }
+    }
+
+    /** Notes the plugin the server is stuck in ({@link PluginHealth}). */
+    private static void blame() {
+        Layer layer = Layer.instance;
+        if (layer == null || layer.health == null) {
+            return;
+        }
+        Map<String, String> packages = new java.util.HashMap<>();
+        for (org.bukkit.plugin.Plugin p : List.copyOf(layer.plugins)) {
+            String main = p.getClass().getName();
+            if (main.lastIndexOf('.') > 0) {
+                packages.put(p.getName(), main.substring(0, main.lastIndexOf('.')));
+            }
+        }
+        String plugin = PluginHealth.blame(Thread.getAllStackTraces().values(), packages);
+        if (plugin != null) {
+            layer.health.hung(plugin);
         }
     }
 

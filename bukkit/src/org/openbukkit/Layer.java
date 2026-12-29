@@ -134,6 +134,41 @@ public final class Layer implements JvmPlugin {
         };
     }
 
+    /** The updates and hangs of the plugins; set at the start. */
+    PluginHealth health;
+
+    /** The plugins this start left out after repeated hangs. */
+    private final Set<String> quarantined = new HashSet<>();
+
+    /** Adds what an updated plugin's jar brought to its YAML files ({@link ConfigUpdates}). */
+    private static void updateConfigs(java.util.Collection<Candidate> found, Path plugins) {
+        if (!settingBool("safety.update-configs", true)) {
+            return;
+        }
+        String keep = setting("safety.keep-configs");
+        Set<String> kept = keep == null ? Set.of() : names(keep);
+        for (Candidate c : found) {
+            String name = c.description.getName();
+            if (!kept.contains(name)) {
+                ConfigUpdates.apply(
+                        name, c.file, plugins.resolve(name), plugins.resolve("openbukkit/shipped").resolve(name));
+            }
+        }
+    }
+
+    /** The names of a list setting, written as TOML text or as a list. */
+    private static Set<String> names(String value) {
+        return java.util.stream.Stream.of(value.split(","))
+                .map(n -> n.replaceAll("[\\[\\]\"']", "").strip())
+                .filter(n -> !n.isEmpty())
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** The names of {@code safety.never-quarantine}; without it the login plugins, which must not go missing. */
+    static Set<String> neverQuarantined(String value) {
+        return names(value == null ? "LoveAuth,AuthMe,nLogin" : value);
+    }
+
     /** A setting of {@code plugins/openbukkit/config.toml}; null when it is not set. */
     private static String setting(String key) {
         var s = Native.scratch();
@@ -195,7 +230,10 @@ public final class Layer implements JvmPlugin {
                 .toAbsolutePath()
                 .normalize()
                 .getParent();
-        PluginUpdates.install(dir);
+        health = new PluginHealth(dir);
+        health.countHang();
+        health.rollBack();
+        PluginUpdates.install(dir, health);
         List<Path> jars;
         try (var files = Files.list(dir)) {
             jars = files.filter(p -> p.toString().endsWith(".jar")).sorted().toList();
@@ -221,6 +259,13 @@ public final class Layer implements JvmPlugin {
         Map<String, Candidate> notSupported = NotSupported.remove(found);
         bundled(found);
         SparkStats.enableEarlyIfRequested(found.containsKey(SparkStats.PLUGIN));
+        for (String name : health.quarantine(
+                List.copyOf(found.keySet()),
+                (int) settingInt("safety.quarantine-after", 3),
+                neverQuarantined(setting("safety.never-quarantine")))) {
+            found.remove(name);
+            quarantined.add(name);
+        }
         for (String name : PluginAdmin.parkedNames()) {
             Candidate c = found.remove(name);
             if (c != null) {
@@ -279,6 +324,8 @@ public final class Layer implements JvmPlugin {
             CustomPermissions.load();
         }
         PluginPacks.beforePlugins();
+        // Before a plugin's code runs: it may read its files as early as its constructor.
+        updateConfigs(found.values(), dir);
         List<Created> created = createAll(found, later);
         for (Created p : created) {
             try {
@@ -611,7 +658,8 @@ public final class Layer implements JvmPlugin {
     /**
      * Load order: dependencies ({@code depend}, {@code softdepend}) first, {@code loadbefore}
      * reversed, {@code STARTUP} plugins before {@code POSTWORLD} ones; a plugin whose required
-     * dependency is missing is skipped. Cycles are broken in file order.
+     * dependency is missing is skipped. A cycle is broken inside itself, at a plugin whose required
+     * dependencies are loaded; plugins that only depend on the cycle wait for it.
      */
     static List<Candidate> order(Map<String, Candidate> found) {
         return order(found, Set.of());
@@ -685,24 +733,74 @@ public final class Layer implements JvmPlugin {
         while (!rest.isEmpty()) {
             Candidate next = null;
             for (Candidate c : rest) {
-                if (done.containsAll(after.getOrDefault(c.description.getName(), Set.of()).stream()
-                        .filter(found::containsKey)
-                        .toList())) {
+                if (unmet(c.description.getName(), after, found, done).isEmpty()) {
                     next = c;
                     break;
                 }
             }
             if (next == null) {
-                next = rest.getFirst();
+                next = breakCycle(rest, after, found, done, provided);
                 Native.log(
                         SoulCore.LOG_LEVEL_WARN,
-                        "Circular dependency involving " + next.description.getName() + "; loading it first");
+                        "Circular dependency: loading " + next.description.getName() + " before "
+                                + String.join(", ", unmet(next.description.getName(), after, found, done)));
             }
             rest.remove(next);
             done.add(next.description.getName());
             out.add(next);
         }
         return out;
+    }
+
+    /** The plugins {@code name} still waits for. */
+    private static List<String> unmet(
+            String name, Map<String, Set<String>> after, Map<String, Candidate> found, Set<String> done) {
+        return after.getOrDefault(name, Set.of()).stream()
+                .filter(d -> found.containsKey(d) && !done.contains(d))
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * The plugin to load although it still waits: one of a cycle that waits for nothing outside
+     * it, so only an edge of the cycle is ignored, and if there is one, a plugin whose required
+     * dependencies are loaded.
+     */
+    private static Candidate breakCycle(
+            List<Candidate> rest,
+            Map<String, Set<String>> after,
+            Map<String, Candidate> found,
+            Set<String> done,
+            Map<String, String> provided) {
+        Candidate inCycle = null;
+        for (Candidate c : rest) {
+            String name = c.description.getName();
+            Set<String> waitsFor = reach(name, after, found, done);
+            if (!waitsFor.stream().allMatch(d -> reach(d, after, found, done).contains(name))) {
+                continue;
+            }
+            if (c.description.getDepend().stream().map(provided::get).allMatch(done::contains)) {
+                return c;
+            }
+            if (inCycle == null) {
+                inCycle = c;
+            }
+        }
+        return inCycle != null ? inCycle : rest.getFirst();
+    }
+
+    /** Everything {@code name} waits for, directly or not. */
+    private static Set<String> reach(
+            String name, Map<String, Set<String>> after, Map<String, Candidate> found, Set<String> done) {
+        Set<String> seen = new HashSet<>();
+        List<String> todo = new ArrayList<>(unmet(name, after, found, done));
+        while (!todo.isEmpty()) {
+            String next = todo.removeLast();
+            if (seen.add(next)) {
+                todo.addAll(unmet(next, after, found, done));
+            }
+        }
+        return seen;
     }
 
     private LibraryLoader libraryLoader;
@@ -1255,6 +1353,15 @@ public final class Layer implements JvmPlugin {
                             : org.bukkit.event.server.ServerLoadEvent.LoadType.STARTUP));
             // Also lists the plugins that did not load (red in /plugins) when none enabled.
             server.pluginManager.reportHosted();
+            health.started(
+                    plugins.stream()
+                            .filter(JavaPlugin::isEnabled)
+                            .map(JavaPlugin::getName)
+                            .collect(java.util.stream.Collectors.toSet()),
+                    java.util.stream.Stream.concat(quarantined.stream(), parked.keySet().stream())
+                            .toList());
+            // A hang the server came out of is no reason to hold anything against a plugin.
+            server.scheduler.runTaskTimer(null, health::recovered, 200, 200);
             CompatCheck.registerCommand(server);
             CompatCheck.scheduleStartupReport(server);
             PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
@@ -1359,6 +1466,9 @@ public final class Layer implements JvmPlugin {
             NmsMode.awaitCloses();
             server.pluginManager.disablePlugins();
             NmsMode.saveAllData();
+            if (health != null) {
+                health.cleanStop();
+            }
             SparkStats.disable();
             server.scheduler.cancelTasks(null);
             org.openbukkit.jvm.Leftovers.runShutdownHooks(Layer.class.getClassLoader());

@@ -174,6 +174,24 @@ final class VBossBars {
         }
     }
 
+    /**
+     * Forgets a player who left: their next connection sees no bar, so the next {@code
+     * showBossBar} or {@code addPlayer} has to send it again.
+     */
+    static void left(UUID player) {
+        for (Shown s : SHOWN.values()) {
+            if (s.viewers.remove(player) && s.viewers.isEmpty()) {
+                SHOWN.remove(s.bar, s);
+                s.bar.removeListener(s);
+            }
+        }
+        synchronized (PLUGIN_BARS) {
+            for (PluginBar bar : PLUGIN_BARS) {
+                bar.players.remove(player);
+            }
+        }
+    }
+
     /** The bars a player sees ({@code BossBarViewer.activeBossBars}). */
     static List<BossBar> shownTo(UUID player) {
         List<BossBar> out = new ArrayList<>();
@@ -186,6 +204,10 @@ final class VBossBars {
     }
 
     // ----- Bukkit's boss bars without a key
+
+    /** The plugins' bars still in use, to drop players who leave. */
+    private static final Set<PluginBar> PLUGIN_BARS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
     /** A boss bar a plugin made and shows to the players it adds ({@code Server.createBossBar}). */
     static final class PluginBar implements org.bukkit.boss.BossBar {
@@ -206,6 +228,7 @@ final class VBossBars {
             this.style = VEntityKinds.notNull(style, "Style");
             this.flags.addAll(List.of(flags));
             this.handle = ClientApi.on() ? ClientApi.barCreate(this, look()) : 0;
+            PLUGIN_BARS.add(this);
         }
 
         /** Shows the bar to players or takes it from them. */

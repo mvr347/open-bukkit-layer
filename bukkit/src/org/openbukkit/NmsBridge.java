@@ -1343,8 +1343,11 @@ final class NmsBridge extends NmsWorldHost {
         }
     }
 
-    /** Bukkit views of menus without their own, by menu (as CraftBukkit keeps one per menu). */
-    private static final java.util.Map<Object, org.bukkit.inventory.InventoryView> VIEWS =
+    /**
+     * Bukkit views of menus without their own, by menu (as CraftBukkit keeps one per menu). The
+     * value is weak: a view holds its menu, and a strong one would keep the key alive for good.
+     */
+    private static final java.util.Map<Object, java.lang.ref.WeakReference<org.bukkit.inventory.InventoryView>> VIEWS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     private static final java.lang.invoke.MethodHandle NEW_VIEW = Impl.constructor(
@@ -1371,7 +1374,8 @@ final class NmsBridge extends NmsWorldHost {
                     .getUUID());
             return owner == null ? null : owner.ownView();
         }
-        org.bukkit.inventory.InventoryView known = VIEWS.get(menu);
+        java.lang.ref.WeakReference<org.bukkit.inventory.InventoryView> kept = VIEWS.get(menu);
+        org.bukkit.inventory.InventoryView known = kept == null ? null : kept.get();
         if (known != null) {
             return known;
         }
@@ -1402,7 +1406,7 @@ final class NmsBridge extends NmsWorldHost {
                                             : m.getSlot(0).container),
                             net.kyori.adventure.text.Component.empty(),
                             menu);
-            VIEWS.put(menu, view);
+            VIEWS.put(menu, new java.lang.ref.WeakReference<>(view));
             return view;
         } catch (Throwable t) {
             throw Native.rethrow(t);
