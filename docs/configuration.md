@@ -350,11 +350,20 @@ was in (`plugins/openbukkit/health.properties`).
 |---|---|---|
 | `quarantine-after` | `3` | A plugin the server hung in at this many runs in a row is left out of one start. `0`: never. |
 | `never-quarantine` | `"LoveAuth,AuthMe,nLogin"` | Plugins that always load, such as login plugins. |
+| `update-configs` | `true` | After a plugin update its YAML files get the new settings (below). |
+| `keep-configs` | `""` | Plugins whose files the layer never touches. |
 
 An updated plugin that does not enable, or that the server hangs in before its next clean stop,
 goes back to the previous jar at the next start; the new one is kept in
 `plugins/openbukkit/failed/`. Crashes that name no plugin (out of memory, a fault of the Java
 virtual machine) change nothing.
+
+With `update-configs` the layer keeps the YAML files each jar brought in
+`plugins/openbukkit/shipped/`. When a new jar brings different ones, the owner's files get the
+new keys (with their comments) and the new defaults of values the owner had not changed. Changed
+values stay, removed keys stay removed, and keys naming a version are left to the plugin. The
+file as it was is in `plugins/openbukkit/shipped/<plugin>/before/`. The first start only records
+what the jars bring, so changes start with the next update.
 
 ## Related settings of Soulshale
 

@@ -140,12 +140,33 @@ public final class Layer implements JvmPlugin {
     /** The plugins this start left out after repeated hangs. */
     private final Set<String> quarantined = new HashSet<>();
 
-    /** The names of {@code safety.never-quarantine}; without it the login plugins, which must not go missing. */
-    static Set<String> neverQuarantined(String value) {
-        return java.util.stream.Stream.of((value == null ? "LoveAuth,AuthMe,nLogin" : value).split(","))
+    /** Adds what an updated plugin's jar brought to its YAML files ({@link ConfigUpdates}). */
+    private static void updateConfigs(java.util.Collection<Candidate> found, Path plugins) {
+        if (!settingBool("safety.update-configs", true)) {
+            return;
+        }
+        String keep = setting("safety.keep-configs");
+        Set<String> kept = keep == null ? Set.of() : names(keep);
+        for (Candidate c : found) {
+            String name = c.description.getName();
+            if (!kept.contains(name)) {
+                ConfigUpdates.apply(
+                        name, c.file, plugins.resolve(name), plugins.resolve("openbukkit/shipped").resolve(name));
+            }
+        }
+    }
+
+    /** The names of a list setting, written as TOML text or as a list. */
+    private static Set<String> names(String value) {
+        return java.util.stream.Stream.of(value.split(","))
                 .map(n -> n.replaceAll("[\\[\\]\"']", "").strip())
                 .filter(n -> !n.isEmpty())
                 .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** The names of {@code safety.never-quarantine}; without it the login plugins, which must not go missing. */
+    static Set<String> neverQuarantined(String value) {
+        return names(value == null ? "LoveAuth,AuthMe,nLogin" : value);
     }
 
     /** A setting of {@code plugins/openbukkit/config.toml}; null when it is not set. */
@@ -303,6 +324,8 @@ public final class Layer implements JvmPlugin {
             CustomPermissions.load();
         }
         PluginPacks.beforePlugins();
+        // Before a plugin's code runs: it may read its files as early as its constructor.
+        updateConfigs(found.values(), dir);
         List<Created> created = createAll(found, later);
         for (Created p : created) {
             try {

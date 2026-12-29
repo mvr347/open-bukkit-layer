@@ -486,6 +486,7 @@ public final class SelfTest {
         SelfTestEnableOnce.run();
         SelfTestLoadOrder.run();
         SelfTestPluginHealth.run();
+        SelfTestConfigUpdates.run();
         SelfTestKinds.worldParts();
         SelfTestKinds.worldServerAccess(world);
         legacyMaterials(args.length > 1 ? args[1] : null);
