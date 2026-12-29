@@ -89,7 +89,7 @@ final class SelfTestPluginUpdates {
     }
 
     private static void update(String folder, Set<String> pins) throws IOException {
-        PluginUpdates.install(plugins, folder, pins);
+        PluginUpdates.install(plugins, folder, pins, new PluginHealth(Files.createTempDirectory("health")));
     }
 
     /** A plugin jar whose file {@code v} (stored as it is) tells its version. */

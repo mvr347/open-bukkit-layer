@@ -49,17 +49,17 @@ final class PluginUpdates {
     }
 
     /** Installs the updates of the configured folder; whatever goes wrong, the plugins then load as they are. */
-    static void install(Path plugins) {
+    static void install(Path plugins, PluginHealth health) {
         folder = configured();
         try {
-            install(plugins, folder, pins());
+            install(plugins, folder, pins(), health);
         } catch (IOException | RuntimeException e) {
             Native.log(SoulCore.LOG_LEVEL_ERROR, "Could not update plugins from the folder " + folder + ": " + e);
         }
     }
 
     /** Installs the updates in {@code plugins/<folder>}; with {@code pins} only jars of these SHA-256 hashes. */
-    static void install(Path plugins, String folder, Set<String> pins) throws IOException {
+    static void install(Path plugins, String folder, Set<String> pins, PluginHealth health) throws IOException {
         Path updates = plugins.resolve(folder);
         if (folder.isBlank() || Files.notExists(updates)) {
             return;
@@ -83,7 +83,7 @@ final class PluginUpdates {
             for (Path update : waiting) {
                 if (plugin.equals(pluginName(update))) {
                     try {
-                        replace(jar, update, plugin, pins);
+                        replace(jar, update, plugin, pins, health);
                     } catch (IOException e) {
                         Native.log(SoulCore.LOG_LEVEL_ERROR, "Could not update " + jar + " with " + update + ": " + e);
                     }
@@ -97,7 +97,8 @@ final class PluginUpdates {
      * Puts {@code update} in the place of {@code jar}. At every moment one whole version of the
      * plugin is in the plugins folder, and the update is only deleted once it is installed.
      */
-    private static void replace(Path jar, Path update, String plugin, Set<String> pins) throws IOException {
+    private static void replace(Path jar, Path update, String plugin, Set<String> pins, PluginHealth health)
+            throws IOException {
         // No .jar at the end: neither the server nor the layer takes a rest of it for a plugin.
         Path copy = jar.resolveSibling(jar.getFileName() + ".update");
         try {
@@ -106,17 +107,22 @@ final class PluginUpdates {
             try (FileChannel written = FileChannel.open(copy, StandardOpenOption.WRITE)) {
                 written.force(true);
             }
+            health.keep(plugin, jar);
             Files.move(copy, jar, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(copy);
         }
+        String oldName = jar.getFileName().toString();
+        String newName = oldName;
         Path renamed = jar.resolveSibling(update.getFileName());
         // The old name stays where the new one belongs to another file or would not load.
         if (renamed.toString().endsWith(".jar")
                 && !renamed.equals(jar)
                 && (Files.notExists(renamed) || plugin.equals(pluginName(renamed)))) {
             Files.move(jar, renamed, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            newName = renamed.getFileName().toString();
         }
+        health.updated(plugin, oldName, newName);
         Files.delete(update);
     }
 

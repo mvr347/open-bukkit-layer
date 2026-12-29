@@ -341,6 +341,21 @@ A later release of these plugins with another version number gets the real versi
 pretend-versions = "MyPlugin=26.3, CoreProtect=off"
 ```
 
+## `[safety]`: broken plugins and config updates
+
+The layer keeps the jar an update from the update folder replaced, and notes which plugin a hang
+was in (`plugins/openbukkit/health.properties`).
+
+| Key | Default | Effect |
+|---|---|---|
+| `quarantine-after` | `3` | A plugin the server hung in at this many runs in a row is left out of one start. `0`: never. |
+| `never-quarantine` | `"LoveAuth,AuthMe,nLogin"` | Plugins that always load, such as login plugins. |
+
+An updated plugin that does not enable, or that the server hangs in before its next clean stop,
+goes back to the previous jar at the next start; the new one is kept in
+`plugins/openbukkit/failed/`. Crashes that name no plugin (out of memory, a fault of the Java
+virtual machine) change nothing.
+
 ## Related settings of Soulshale
 
 These are in Soulshale's `soulshale.toml`, not in the layer's file (see Soulshale's

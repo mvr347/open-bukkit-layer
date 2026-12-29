@@ -134,6 +134,20 @@ public final class Layer implements JvmPlugin {
         };
     }
 
+    /** The updates and hangs of the plugins; set at the start. */
+    PluginHealth health;
+
+    /** The plugins this start left out after repeated hangs. */
+    private final Set<String> quarantined = new HashSet<>();
+
+    /** The names of {@code safety.never-quarantine}; without it the login plugins, which must not go missing. */
+    static Set<String> neverQuarantined(String value) {
+        return java.util.stream.Stream.of((value == null ? "LoveAuth,AuthMe,nLogin" : value).split(","))
+                .map(n -> n.replaceAll("[\\[\\]\"']", "").strip())
+                .filter(n -> !n.isEmpty())
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
     /** A setting of {@code plugins/openbukkit/config.toml}; null when it is not set. */
     private static String setting(String key) {
         var s = Native.scratch();
@@ -195,7 +209,10 @@ public final class Layer implements JvmPlugin {
                 .toAbsolutePath()
                 .normalize()
                 .getParent();
-        PluginUpdates.install(dir);
+        health = new PluginHealth(dir);
+        health.countHang();
+        health.rollBack();
+        PluginUpdates.install(dir, health);
         List<Path> jars;
         try (var files = Files.list(dir)) {
             jars = files.filter(p -> p.toString().endsWith(".jar")).sorted().toList();
@@ -221,6 +238,13 @@ public final class Layer implements JvmPlugin {
         Map<String, Candidate> notSupported = NotSupported.remove(found);
         bundled(found);
         SparkStats.enableEarlyIfRequested(found.containsKey(SparkStats.PLUGIN));
+        for (String name : health.quarantine(
+                List.copyOf(found.keySet()),
+                (int) settingInt("safety.quarantine-after", 3),
+                neverQuarantined(setting("safety.never-quarantine")))) {
+            found.remove(name);
+            quarantined.add(name);
+        }
         for (String name : PluginAdmin.parkedNames()) {
             Candidate c = found.remove(name);
             if (c != null) {
@@ -1306,6 +1330,15 @@ public final class Layer implements JvmPlugin {
                             : org.bukkit.event.server.ServerLoadEvent.LoadType.STARTUP));
             // Also lists the plugins that did not load (red in /plugins) when none enabled.
             server.pluginManager.reportHosted();
+            health.started(
+                    plugins.stream()
+                            .filter(JavaPlugin::isEnabled)
+                            .map(JavaPlugin::getName)
+                            .collect(java.util.stream.Collectors.toSet()),
+                    java.util.stream.Stream.concat(quarantined.stream(), parked.keySet().stream())
+                            .toList());
+            // A hang the server came out of is no reason to hold anything against a plugin.
+            server.scheduler.runTaskTimer(null, health::recovered, 200, 200);
             CompatCheck.registerCommand(server);
             CompatCheck.scheduleStartupReport(server);
             PerfMonitor.setFfiCounters(settingBool("metrics.ffi-counters", false));
@@ -1410,6 +1443,9 @@ public final class Layer implements JvmPlugin {
             NmsMode.awaitCloses();
             server.pluginManager.disablePlugins();
             NmsMode.saveAllData();
+            if (health != null) {
+                health.cleanStop();
+            }
             SparkStats.disable();
             server.scheduler.cancelTasks(null);
             org.openbukkit.jvm.Leftovers.runShutdownHooks(Layer.class.getClassLoader());
