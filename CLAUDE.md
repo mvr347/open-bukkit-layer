@@ -7,3 +7,8 @@
   predicate only after building a state for every block entity: run predicates first, as Paper does.
 - **`isChunkLoaded` must answer false, never throw**, for a chunk or world the server does not hold.
 - **Merge upstream release tags, not upstream `main`**: `main` of the layer pins a server interface newer than the latest server release.
+- **Per-player state the layer keeps must be dropped in `VServer.left` (2026-12-29).** Boss bars stayed "seen" by a player who left, so `showBossBar`/`addPlayer`
+  after a rejoin sent nothing; pending cookie requests never ended. A new map or set keyed by player gets its removal there.
+- **A `WeakHashMap` whose value holds the key never frees anything (2026-12-29)** (`NmsBridge` menu views held their menu). Make such a value weak.
+- **Break a load-order cycle inside the cycle (2026-12-29).** "Load the first remaining file" also loaded plugins that only depended on the cycle before their
+  dependencies.

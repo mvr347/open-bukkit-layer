@@ -611,7 +611,8 @@ public final class Layer implements JvmPlugin {
     /**
      * Load order: dependencies ({@code depend}, {@code softdepend}) first, {@code loadbefore}
      * reversed, {@code STARTUP} plugins before {@code POSTWORLD} ones; a plugin whose required
-     * dependency is missing is skipped. Cycles are broken in file order.
+     * dependency is missing is skipped. A cycle is broken inside itself, at a plugin whose required
+     * dependencies are loaded; plugins that only depend on the cycle wait for it.
      */
     static List<Candidate> order(Map<String, Candidate> found) {
         return order(found, Set.of());
@@ -685,24 +686,74 @@ public final class Layer implements JvmPlugin {
         while (!rest.isEmpty()) {
             Candidate next = null;
             for (Candidate c : rest) {
-                if (done.containsAll(after.getOrDefault(c.description.getName(), Set.of()).stream()
-                        .filter(found::containsKey)
-                        .toList())) {
+                if (unmet(c.description.getName(), after, found, done).isEmpty()) {
                     next = c;
                     break;
                 }
             }
             if (next == null) {
-                next = rest.getFirst();
+                next = breakCycle(rest, after, found, done, provided);
                 Native.log(
                         SoulCore.LOG_LEVEL_WARN,
-                        "Circular dependency involving " + next.description.getName() + "; loading it first");
+                        "Circular dependency: loading " + next.description.getName() + " before "
+                                + String.join(", ", unmet(next.description.getName(), after, found, done)));
             }
             rest.remove(next);
             done.add(next.description.getName());
             out.add(next);
         }
         return out;
+    }
+
+    /** The plugins {@code name} still waits for. */
+    private static List<String> unmet(
+            String name, Map<String, Set<String>> after, Map<String, Candidate> found, Set<String> done) {
+        return after.getOrDefault(name, Set.of()).stream()
+                .filter(d -> found.containsKey(d) && !done.contains(d))
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * The plugin to load although it still waits: one of a cycle that waits for nothing outside
+     * it, so only an edge of the cycle is ignored, and if there is one, a plugin whose required
+     * dependencies are loaded.
+     */
+    private static Candidate breakCycle(
+            List<Candidate> rest,
+            Map<String, Set<String>> after,
+            Map<String, Candidate> found,
+            Set<String> done,
+            Map<String, String> provided) {
+        Candidate inCycle = null;
+        for (Candidate c : rest) {
+            String name = c.description.getName();
+            Set<String> waitsFor = reach(name, after, found, done);
+            if (!waitsFor.stream().allMatch(d -> reach(d, after, found, done).contains(name))) {
+                continue;
+            }
+            if (c.description.getDepend().stream().map(provided::get).allMatch(done::contains)) {
+                return c;
+            }
+            if (inCycle == null) {
+                inCycle = c;
+            }
+        }
+        return inCycle != null ? inCycle : rest.getFirst();
+    }
+
+    /** Everything {@code name} waits for, directly or not. */
+    private static Set<String> reach(
+            String name, Map<String, Set<String>> after, Map<String, Candidate> found, Set<String> done) {
+        Set<String> seen = new HashSet<>();
+        List<String> todo = new ArrayList<>(unmet(name, after, found, done));
+        while (!todo.isEmpty()) {
+            String next = todo.removeLast();
+            if (seen.add(next)) {
+                todo.addAll(unmet(next, after, found, done));
+            }
+        }
+        return seen;
     }
 
     private LibraryLoader libraryLoader;

@@ -188,6 +188,16 @@ public interface VPlayerGaps extends Player {
                 && org.openbukkit.abi.SoulClient.hostMinor() >= 1
                 && ServerStateEvents.NATIVE;
 
+        /** Ends the requests of a player who left: no answer comes any more. */
+        static void forget(UUID player) {
+            Map<String, Queue<CompletableFuture<byte[]>>> waiting = PENDING.remove(player);
+            if (waiting != null) {
+                waiting.values()
+                        .forEach(queue -> queue.forEach(future ->
+                                future.completeExceptionally(new IllegalStateException("Player is not online"))));
+            }
+        }
+
         static synchronized void listen() {
             if (listening) {
                 return;
