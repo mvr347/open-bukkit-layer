@@ -82,6 +82,23 @@ final class VAdvancements {
             throw new UnsupportedOperationException(
                     "Open Bukkit Layer: the server does not offer advancements to plugins");
         }
+        // Events that name an advancement ask for it each time (the criterion grant event, again and
+        // again for a criterion a plugin cancels): read it once until the advancements change.
+        Map<String, Advancement> kept = Events.need(SoulEvents.EVENT_RESOURCES_RELOADED) ? known : null;
+        if (kept == null) {
+            return read(key);
+        }
+        Advancement found = kept.get(key.toString());
+        if (found == null) {
+            found = read(key);
+            if (found != null) {
+                kept.put(key.toString(), found);
+            }
+        }
+        return found;
+    }
+
+    private static Advancement read(NamespacedKey key) {
         var s = Native.scratch();
         VAdvancement[] out = new VAdvancement[1];
         int status = Native.forEach(sink -> SoulAdvancements.info(Native.plugin, s.str(key.toString()), sink), rec -> {
@@ -171,7 +188,7 @@ final class VAdvancements {
     }
 
     /**
-     * What {@link #iterator} read of each advancement, until the server's advancements change: a plugin
+     * What {@link #get} and {@link #iterator} read of each advancement, until the server's advancements change: a plugin
      * that saves its players goes through all of them for each player. A read that began before a change
      * ends in the map from before it, which nobody asks any more.
      */
