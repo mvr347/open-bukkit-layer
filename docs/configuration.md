@@ -130,7 +130,8 @@ The largest Java heap in MiB. The heap starts small and grows only as far as the
   - in both cases it always leaves at least 448 MiB of the memory to the server and the JVM's
     other memory, and it is at least 64 MiB.
 - **When you need it:** when plugins run out of heap (`OutOfMemoryError: Java heap space` in the
-  log), or to cap what the plugins may take. Values below 64 count as 64.
+  log), or to cap what the plugins may take. Values below 64 count as 64. On Soulshale,
+  `/soulshale memory` shows how much of the heap is in use.
 
 ```toml
 [jvm]

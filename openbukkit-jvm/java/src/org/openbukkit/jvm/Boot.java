@@ -25,7 +25,8 @@ public final class Boot {
     private static final int CALL_NOOP = 2;
     private static final int CALL_UPCALL_LOOP = 3;
     private static final int CALL_MARK_THREAD = 4;
-    private static final int CALLS = 5;
+    private static final int CALL_RESIDENT = 5;
+    private static final int CALLS = 6;
     /** What {@link #load} answers for a {@link StartRefused} ({@code START_REFUSED} in lib.rs). */
     private static final int START_REFUSED = 1000;
     /** Whether the native call table holds this class's enable and disable. */
@@ -39,7 +40,8 @@ public final class Boot {
      * @param host the host's root table ({@code HostRoot})
      * @param id the plugin id
      * @param calls the native call table: enable and disable (written here), then two
-     *     functions for measurements and the one {@link Native} calls on a thread's first upcall
+     *     functions for measurements, the one {@link Native} calls on a thread's first upcall and
+     *     {@link Native#resident}
      * @return a status of {@link SoulCore.status}, or {@link #START_REFUSED}
      */
     public static int load(long host, int id, long calls) {
@@ -65,6 +67,7 @@ public final class Boot {
                 Native.noop = table.getAtIndex(ADDRESS, CALL_NOOP).address();
                 Native.upcallLoop = table.getAtIndex(ADDRESS, CALL_UPCALL_LOOP).address();
                 Native.linkMarkThread(table.getAtIndex(ADDRESS, CALL_MARK_THREAD));
+                Native.resident = table.getAtIndex(ADDRESS, CALL_RESIDENT).address();
                 Exit.install();
                 linked = true;
             }

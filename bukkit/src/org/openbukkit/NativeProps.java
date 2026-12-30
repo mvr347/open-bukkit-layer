@@ -72,6 +72,7 @@ final class NativeProps {
         static final boolean EVENTS_75 = on(SoulEvents.NAME, SoulEvents.MAJOR, 75);
         static final boolean EVENTS_81 = on(SoulEvents.NAME, SoulEvents.MAJOR, 81);
         static final boolean EVENTS_87 = on(SoulEvents.NAME, SoulEvents.MAJOR, 87);
+        static final boolean EVENTS_107 = on(SoulEvents.NAME, SoulEvents.MAJOR, 107);
         static final boolean ENTITIES_27 = on(SoulEntities.NAME, SoulEntities.MAJOR, 27);
         static final boolean ENTITIES_28 = on(SoulEntities.NAME, SoulEntities.MAJOR, 28);
         static final boolean BLOCKS_16 = on(SoulBlocks.NAME, SoulBlocks.MAJOR, 16);
@@ -299,6 +300,11 @@ final class NativeProps {
      */
     static boolean hasEvents87() {
         return Has.EVENTS_87;
+    }
+
+    /** Events 1.107: what dealt damage where its type names something wider (poison, a sweep attack). */
+    static boolean hasEvents107() {
+        return Has.EVENTS_107;
     }
 
     /** Entities 1.16: an entity's motion without its whole data ({@code entities.velocity}). */

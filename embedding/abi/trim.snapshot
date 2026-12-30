@@ -1,4 +1,5 @@
-abi 1.2
+abi 1.3
+type TrimDoneFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,done:*constTrimDone)->Status
 const trim_keep::NONE: u32 = 0
 const trim_keep::INHABITED: u32 = 1
 const trim_keep::BLOCK_ENTITY: u32 = 2
@@ -15,6 +16,21 @@ const trim_folder::REGION: u32 = 0
 const trim_folder::POI: u32 = 1
 const trim_format::ANVIL: u32 = 0
 const trim_format::SOULSHALE: u32 = 1
+struct TrimDone size=80 align=8
+  size: u32 @0
+  status: Status @4
+  message: Str @8
+  run: Str @24
+  results: Items<u32> @40
+  changed: u64 @56
+  present: u64 @64
+  damaged: u32 @72
+  gone: Bool @76
+struct TrimJobSpec size=32 align=8
+  size: u32 @0
+  done: TrimDoneFn @8
+  drop: Option<DropFn> @16
+  user: *mutc_void @24
 struct TrimWorld size=32 align=8
   size: u32 @0
   format: u32 @4
@@ -55,7 +71,7 @@ struct TrimRun size=24 align=8
   size: u32 @0
   created: u64 @8
   bytes: u64 @16
-struct Trim size=160 align=8
+struct Trim size=176 align=8
   world(plugin:PluginId,world:WorldHandle)->TrimWorld [global] @8
   generator(plugin:PluginId,world:WorldHandle)->Str [global] @16
   dimension(plugin:PluginId,world:WorldHandle)->Str [global] @24
@@ -75,3 +91,5 @@ struct Trim size=160 align=8
   backup(plugin:PluginId,label:Str) [global] @136
   busy(plugin:PluginId)->Bool [global] @144
   remove_chosen(plugin:PluginId,world:WorldHandle,run:Str,chunks:Items<i64>,results:ItemsMut<u32>)->TrimRemoved [global] @152
+  begin_remove_chosen(plugin:PluginId,world:WorldHandle,run:Str,json:Bytes,chunks:Items<i64>,spec:In<TrimJobSpec>) [global] @160
+  begin_restore(plugin:PluginId,world:WorldHandle,run:Str,spec:In<TrimJobSpec>) [global] @168

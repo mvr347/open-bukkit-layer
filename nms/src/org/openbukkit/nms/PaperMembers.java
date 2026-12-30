@@ -35,6 +35,11 @@ import org.bukkit.NamespacedKey;
 public final class PaperMembers {
     private PaperMembers() {}
 
+    /** For Paper's {@code GlobalConfiguration.proxies}. */
+    public static NmsHost.ProxySetup proxySetup() {
+        return Nms.host().proxySetup();
+    }
+
     private static NamespacedKey key(Identifier id) {
         return new NamespacedKey(id.getNamespace(), id.getPath());
     }
@@ -143,6 +148,17 @@ public final class PaperMembers {
 
     public static net.minecraft.world.level.chunk.ChunkAccess chunkIfLoadedImmediately(Level level, int x, int z) {
         return chunkNow(level, x, z);
+    }
+
+    /** Paper's {@code AbstractContainerMenu.broadcastCarriedItem()}: the client gets the stack on its cursor, changed or not. */
+    public static void broadcastCarriedItem(net.minecraft.world.inventory.AbstractContainerMenu menu) {
+        Class<?> type = net.minecraft.world.inventory.AbstractContainerMenu.class;
+        net.minecraft.world.item.ItemStack carried = menu.getCarried().copy();
+        ((net.minecraft.world.inventory.RemoteSlot) Fields.get(menu, type, "remoteCarried")).force(carried);
+        var synchronizer = (net.minecraft.world.inventory.ContainerSynchronizer) Fields.get(menu, type, "synchronizer");
+        if (synchronizer != null) {
+            synchronizer.sendCarriedChange(menu, carried);
+        }
     }
 
     /** Paper's {@code BlockGetter.getBlockStateIfLoaded(pos)}: null where no chunk is loaded. */

@@ -1,4 +1,4 @@
-abi 1.17
+abi 1.19
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -11,8 +11,10 @@ const chunk_limits::MAX_HOLDS: u32 = 512
 const chunk_limits::MAX_UPDATE_BLOCKS: u32 = 65536
 const chunk_limits::MAX_ON_DISK_BATCH: u32 = 1024
 const chunk_limits::MAX_SHARED_CAPTURES: u32 = 1024
+const chunk_limits::MAX_RELIGHT: u32 = 1024
 const block_update_flag::SHAPES: u32 = 1
 const block_update_flag::NEIGHBORS: u32 = 2
+const block_update_flag::NO_DROPS: u32 = 4
 const chunk_hold::FORCED: u32 = 1
 const chunk_hold::PLUGIN: u32 = 2
 const chunk_hold::KEPT: u32 = 3
@@ -54,7 +56,7 @@ struct SectionMask size=24 align=8
   size: u32 @0
   y: i32 @4
   blocks: Items<u64> @8
-struct Chunks size=296 align=8
+struct Chunks size=304 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -91,3 +93,4 @@ struct Chunks size=296 align=8
   on_disk_since(ctx:Ctx,world:WorldHandle,mark:u64,chunks:Items<i64>,out:ItemsMut<Bool>) [read(world)] @272
   save_from_first_change(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [write(world)] @280
   holds(ctx:Ctx,world:WorldHandle)->Each<ChunkHold> [read(world)] @288
+  relight(ctx:Ctx,world:WorldHandle,chunks:Items<i64>) [write(world)] @296

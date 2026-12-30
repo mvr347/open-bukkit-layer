@@ -8,19 +8,21 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.worldgen 1.3: its constants, records and functions. */
+/** Interface soulshale.worldgen 1.4: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulWorldgen {
     private SoulWorldgen() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 3;
+    public static final int VERSION_MINOR = 4;
 
     // Constants area_flag.
     public static final int AREA_FLAG_SEED = 1;
     public static final int AREA_FLAG_NO_STRUCTURES = 2;
     public static final int AREA_FLAG_BLOCK_ENTITIES = 4;
+    public static final int AREA_FLAG_NO_POPULATORS = 8;
+    public static final int AREA_FLAG_NO_OWN_POPULATORS = 16;
 
     // Constants area_feature_flag.
     public static final int AREA_FEATURE_FLAG_PLACED = 1;
@@ -206,7 +208,7 @@ public final class SoulWorldgen {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.worldgen";
     public static final int MAJOR = 1;
-    public static final int MINOR = 3;
+    public static final int MINOR = 4;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

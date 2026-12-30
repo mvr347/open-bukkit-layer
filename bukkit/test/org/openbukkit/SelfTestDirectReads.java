@@ -15,6 +15,7 @@ import org.openbukkit.abi.SoulCore;
 import org.openbukkit.abi.SoulData;
 import org.openbukkit.abi.SoulEntities;
 import org.openbukkit.abi.SoulServer;
+import org.openbukkit.abi.SoulWorlds;
 import org.openbukkit.jvm.Native;
 
 /**
@@ -33,6 +34,8 @@ final class SelfTestDirectReads {
     private static MemorySegment entities;
     private static MemorySegment server;
     private static MemorySegment data;
+    private static MemorySegment worlds;
+    private static int silentSpawns;
     private static String proxyOnline = "true";
     private static int pause = 60;
     private static UUID leash = new UUID(0, 0);
@@ -44,7 +47,9 @@ final class SelfTestDirectReads {
         String n = Native.string(name);
         MemorySegment t = n.equals(SoulEntities.NAME)
                 ? entities
-                : n.equals(SoulServer.NAME) ? server : n.equals(SoulData.NAME) ? data : null;
+                : n.equals(SoulServer.NAME)
+                        ? server
+                        : n.equals(SoulData.NAME) ? data : n.equals(SoulWorlds.NAME) ? worlds : null;
         if (t == null) return MemorySegment.NULL;
         found.reinterpret(2).set(JAVA_SHORT, 0, (short) 99);
         return t;
@@ -57,6 +62,17 @@ final class SelfTestDirectReads {
 
     @SuppressWarnings("unused")
     private static void log(int plugin, int level, MemorySegment text) {}
+
+    @SuppressWarnings("unused")
+    private static int worldInfo(int plugin, MemorySegment world, MemorySegment sink) {
+        return SoulCore.STATUS_OK; // nothing to tell
+    }
+
+    @SuppressWarnings("unused")
+    private static int spawnSilently(MemorySegment ctx, MemorySegment world, MemorySegment to) {
+        silentSpawns++;
+        return SoulCore.STATUS_OK;
+    }
 
     @SuppressWarnings("unused")
     private static int pauseWhenEmpty(int plugin, MemorySegment out) {
@@ -142,6 +158,15 @@ final class SelfTestDirectReads {
         data = table();
         data.set(JAVA_INT, 0, 80); // nothing after server_rule
         put(data, 72, stub("serverRule", FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS)));
+        worlds = table();
+        put(
+                worlds,
+                16,
+                stub("worldInfo", FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, ADDRESS)));
+        put(
+                worlds,
+                544,
+                stub("spawnSilently", FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, ADDRESS)));
         MemorySegment root = ARENA.allocate(SoulCore.HostRoot.SIZE, 8);
         root.set(
                 ADDRESS,
@@ -162,6 +187,7 @@ final class SelfTestDirectReads {
         MemorySegment none = Native.host;
         host();
         proxy();
+        check(SoulWorlds.available(), "the worlds, looked up once: before the server starts");
         Native.host = none; // the server and its player are made without one
         Layer.server = Impl.create(org.bukkit.craftbukkit.CraftServerBase.class);
         org.bukkit.Bukkit.setServer(Layer.server);
@@ -172,6 +198,9 @@ final class SelfTestDirectReads {
         VPlayer player = VPlayer.create(world, new UUID(5, 6), "Awake");
         host();
         Ctx.set(ARENA.allocate(8));
+
+        // This host has no set_spawn, which moves the compasses of the players online.
+        check(world.setSpawnLocation(1, 64, 2) && silentSpawns == 1, "a spawn no client is told");
 
         check(Layer.server.getPauseWhenEmptyTime() == 60, "the pause of the empty server");
         pause = 5; // a native plugin

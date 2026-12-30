@@ -1,7 +1,8 @@
-abi 1.103
+abi 1.108
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
+type ChatPieceAddFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,side:u32,order:i32,text:Str,format:u32,)->Status
 type ResourcePackAddFn = unsafeextern"C"fn(state:*mutc_void,id:Uuid,url:Str,hash:Str,prompt:Text,required:Bool,)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -291,6 +292,8 @@ const event::SERVER_LOG: u32 = 2577
 const event::PLAYERS_SAVED: u32 = 2578
 const event::BAN_CHANGE: u32 = 2579
 const event::REPORT_FINISH: u32 = 2580
+const event::RESOURCES_RELOAD_FINISH: u32 = 2581
+const event::ECONOMY_PAYMENTS_SAVED: u32 = 2582
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
 const subscribe_flag::NESTED: u32 = 2
@@ -384,6 +387,12 @@ const fish_state::CAUGHT_FISH: u32 = 2
 const fish_state::IN_GROUND: u32 = 3
 const fish_state::REEL_IN: u32 = 4
 const chat_format::CHAT_LINE: u32 = 2
+const chat_side::BEFORE: u32 = 0
+const chat_side::AFTER: u32 = 1
+const leave_reason::DISCONNECTED: u32 = 0
+const leave_reason::KICKED: u32 = 1
+const leave_reason::TIMED_OUT: u32 = 2
+const leave_reason::ERRONEOUS_STATE: u32 = 3
 const level_fate::WITH_INVENTORY: u32 = 0
 const level_fate::KEEP: u32 = 1
 const level_fate::RESET: u32 = 2
@@ -446,6 +455,12 @@ const regain_reason::MAGIC_REGEN: u32 = 5
 const regain_reason::WITHER_SPAWN: u32 = 6
 const regain_reason::WITHER: u32 = 7
 const regain_reason::CUSTOM: u32 = 8
+const damage_origin::TYPE: u32 = 0
+const damage_origin::POISON: u32 = 1
+const damage_origin::MELTING: u32 = 2
+const damage_origin::SWEEP_ATTACK: u32 = 3
+const damage_origin::DRY_OUT: u32 = 4
+const damage_origin::TOUCH: u32 = 5
 const combust_cause::OTHER: u32 = 0
 const combust_cause::ENTITY: u32 = 1
 const combust_cause::BLOCK: u32 = 2
@@ -737,13 +752,14 @@ struct CustomEvent size=64 align=8
   name: Str @16
   source: Str @32
   data: Bytes @48
-struct PlayerJoinEvent size=80 align=8
+struct PlayerJoinEvent size=88 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
   world: WorldHandle @48
   message: Str @56
   message_out: *constTextOut @72
+  reason: u32 @80
 struct LoginEvent size=152 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -770,7 +786,7 @@ struct ResourcePacksOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
   add: ResourcePackAddFn @16
-struct PlayerTextEvent size=152 align=8
+struct PlayerTextEvent size=160 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
@@ -783,6 +799,11 @@ struct PlayerTextEvent size=152 align=8
   timestamp: i64 @128
   salt: i64 @136
   unlogged: Bool @144
+  pieces_out: *constChatPiecesOut @152
+struct ChatPiecesOut size=24 align=8
+  size: u32 @0
+  state: *mutc_void @8
+  add: ChatPieceAddFn @16
 struct ChatRendererOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
@@ -917,7 +938,7 @@ struct PlayerBlockEvent size=160 align=8
   spawn: Location @104
   spawn_message_out: *constTextOut @144
   spawn_cleared: Bool @152
-struct PlayerDeathEvent size=208 align=8
+struct PlayerDeathEvent size=216 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -942,6 +963,7 @@ struct PlayerDeathEvent size=208 align=8
   full_message: Str @168
   screen_message_out: *constTextOut @184
   screen_message: Str @192
+  origin: u32 @208
 struct PlayerWorldEvent size=80 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -1100,6 +1122,7 @@ struct EntityDamageEvent size=144 align=8
   source: BlockPos @120
   source_state: BlockState @132
   direct_kind: Key @136
+  origin: u32 @140
 struct EntityDeathEvent size=64 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1107,7 +1130,7 @@ struct EntityDeathEvent size=64 align=8
   kind: Key @40
   damage_type: Key @44
   killer: Uuid @48
-struct EntityDyingEvent size=128 align=8
+struct EntityDyingEvent size=136 align=8
   header: EventHeader @0
   world: WorldHandle @12
   entity: Uuid @24
@@ -1123,6 +1146,7 @@ struct EntityDyingEvent size=128 align=8
   sound_pitch: f32 @112
   play_sound: Bool @116
   revive_health: f64 @120
+  origin: u32 @128
 struct EntitySpawnEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16
@@ -2299,6 +2323,16 @@ struct ReportEvent size=24 align=8
 struct ReloadEvent size=16 align=4
   header: EventHeader @0
   cause: u32 @12
+struct ReloadFinishEvent size=48 align=8
+  header: EventHeader @0
+  cause: u32 @12
+  failed: u32 @16
+  number: u64 @24
+  problems: Items<PackProblem> @32
+struct PaymentsSavedEvent size=48 align=8
+  header: EventHeader @0
+  economy: Str @16
+  payments: Items<Uuid> @32
 struct Events size=88 align=8
   subscribe(plugin:PluginId,spec:In<SubscribeSpec>)->u64 [host] @8
   unsubscribe(plugin:PluginId,handler:u64) [host] @16

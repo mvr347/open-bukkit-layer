@@ -6,7 +6,9 @@ import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import com.google.gson.JsonObject;
 import java.lang.foreign.MemorySegment;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -197,6 +199,29 @@ final class VAdvancements {
     /** The advancements may be others now: the data packs were reloaded, or a plugin loaded or removed one. */
     static void changed() {
         known = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Replaces a player's whole progress by {@code progress} (the obtained criteria of each advancement
+     * by key, with when) without rewards, messages, toasts and events. False from a server that cannot
+     * (players before 1.37): nothing changed.
+     */
+    static boolean replaceProgress(VPlayer player, Map<String, Map<String, Instant>> progress) {
+        if (SoulPlayers.hostMinor() < 37) {
+            return false;
+        }
+        JsonObject all = new JsonObject();
+        progress.forEach((advancement, obtained) -> {
+            JsonObject criteria = new JsonObject();
+            obtained.forEach((criterion, when) -> criteria.addProperty(criterion, when.toEpochMilli()));
+            all.add(advancement, criteria);
+        });
+        var s = Native.scratch();
+        Ctx.check(
+                SoulPlayers.set_advancements(Ctx.current(), s.uuid(player.getUniqueId()), s.str(all.toString())),
+                "advancement progress");
+        player.sharedRecords.changed();
+        return true;
     }
 
     /** All advancements, read one by one as the iterator goes. */

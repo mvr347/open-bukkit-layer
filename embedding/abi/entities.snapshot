@@ -1,4 +1,4 @@
-abi 1.38
+abi 1.39
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -245,6 +245,10 @@ const prop::VILLAGER_CURE_TICKS: u32 = 296
 const prop::BULLET_TARGET: u32 = 297
 const prop::OWNER: u32 = 298
 const prop::LEASH_HOLDER: u32 = 299
+const prop::PUSHED_ON_CLIENT: u32 = 300
+const prop::PUSHED_ON_SERVER: u32 = 301
+const prop::PUSHED_ON_CLIENT_NOW: u32 = 302
+const prop::PUSHED_ON_SERVER_NOW: u32 = 303
 const xp_orb_reason::UNKNOWN: u32 = 0
 const xp_orb_reason::PLAYER_DEATH: u32 = 1
 const xp_orb_reason::ENTITY_DEATH: u32 = 2

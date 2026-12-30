@@ -43,6 +43,17 @@ final class SelfTestEnableOnce {
         }
     }
 
+    /** A plugin with a generator of its own. */
+    abstract static class Generating extends JavaPlugin {
+        @Override
+        public ChunkGenerator getDefaultWorldGenerator(String world, String id) {
+            return null;
+        }
+    }
+
+    /** One that inherits it. */
+    abstract static class Inheriting extends Generating {}
+
     /** Enables the plugin; without a server, up to telling the host its plugin list. */
     private static void enable(JavaPlugin plugin) {
         try {
@@ -53,6 +64,11 @@ final class SelfTestEnableOnce {
     }
 
     static void run() throws Exception {
+        check(
+                Generators.offers(Generating.class)
+                        && Generators.offers(Inheriting.class)
+                        && !Generators.offers(Failing.class),
+                "only plugins with a generator of their own are listed as generators");
         // the service classes a plugin needs, made as Layer.load makes them
         Impl.of(VBridge.class);
         Impl.of(VPluginLoader.class);

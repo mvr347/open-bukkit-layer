@@ -5,10 +5,35 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 2 of the constants and records of {@link SoulEvents} 1.103, reached through {@code SoulEvents}. */
+/** Part 2 of the constants and records of {@link SoulEvents} 1.108, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart2 extends SoulEventsPart3 {
     SoulEventsPart2() {}
+
+    /** Record FishEvent: layout, size and field offsets. */
+    public static final class FishEvent {
+        private FishEvent() {}
+        public static final long SIZE = 88;
+        public static final long header = 0;
+        public static final long player = 16;
+        public static final long state = 32;
+        public static final long hook = 40;
+        public static final long caught = 56;
+        public static final long hand = 72;
+        public static final long experience = 76;
+        public static final long item = 80;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("player"),
+            JAVA_INT.withName("state"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("hook"),
+            SoulCore.Uuid.LAYOUT.withName("caught"),
+            JAVA_INT.withName("hand"),
+            JAVA_INT.withName("experience"),
+            JAVA_LONG.withName("item")).withName("FishEvent");
+    }
 
     /** Record PlayerBlockEvent: layout, size and field offsets. */
     public static final class PlayerBlockEvent {
@@ -55,7 +80,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
     /** Record PlayerDeathEvent: layout, size and field offsets. */
     public static final class PlayerDeathEvent {
         private PlayerDeathEvent() {}
-        public static final long SIZE = 208;
+        public static final long SIZE = 216;
         public static final long header = 0;
         public static final long world = 12;
         public static final long player = 24;
@@ -80,6 +105,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
         public static final long full_message = 168;
         public static final long screen_message_out = 184;
         public static final long screen_message = 192;
+        public static final long origin = 208;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
@@ -107,7 +133,9 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
             JAVA_DOUBLE.withName("revive_health"),
             SoulCore.Str.LAYOUT.withName("full_message"),
             ADDRESS.withName("screen_message_out"),
-            SoulCore.Str.LAYOUT.withName("screen_message")).withName("PlayerDeathEvent");
+            SoulCore.Str.LAYOUT.withName("screen_message"),
+            JAVA_INT.withName("origin"),
+            MemoryLayout.paddingLayout(4)).withName("PlayerDeathEvent");
     }
 
     /** Record PlayerWorldEvent: layout, size and field offsets. */
@@ -548,6 +576,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
         public static final long source = 120;
         public static final long source_state = 132;
         public static final long direct_kind = 136;
+        public static final long origin = 140;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
@@ -570,7 +599,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
             SoulCore.BlockPos.LAYOUT.withName("source"),
             JAVA_INT.withName("source_state"),
             JAVA_INT.withName("direct_kind"),
-            MemoryLayout.paddingLayout(4)).withName("EntityDamageEvent");
+            JAVA_INT.withName("origin")).withName("EntityDamageEvent");
     }
 
     /** Record EntityDeathEvent: layout, size and field offsets. */
@@ -596,7 +625,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
     /** Record EntityDyingEvent: layout, size and field offsets. */
     public static final class EntityDyingEvent {
         private EntityDyingEvent() {}
-        public static final long SIZE = 128;
+        public static final long SIZE = 136;
         public static final long header = 0;
         public static final long world = 12;
         public static final long entity = 24;
@@ -612,6 +641,7 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
         public static final long sound_pitch = 112;
         public static final long play_sound = 116;
         public static final long revive_health = 120;
+        public static final long origin = 128;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             SoulCore.WorldHandle.LAYOUT.withName("world"),
@@ -630,7 +660,9 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
             JAVA_FLOAT.withName("sound_volume"),
             JAVA_FLOAT.withName("sound_pitch"),
             JAVA_INT.withName("play_sound"),
-            JAVA_DOUBLE.withName("revive_health")).withName("EntityDyingEvent");
+            JAVA_DOUBLE.withName("revive_health"),
+            JAVA_INT.withName("origin"),
+            MemoryLayout.paddingLayout(4)).withName("EntityDyingEvent");
     }
 
     /** Record EntitySpawnEvent: layout, size and field offsets. */
@@ -1345,26 +1377,6 @@ public abstract class SoulEventsPart2 extends SoulEventsPart3 {
             JAVA_INT.withName("kind"),
             MemoryLayout.paddingLayout(4),
             SoulCore.Uuid.LAYOUT.withName("target")).withName("MergeEvent");
-    }
-
-    /** Record PreSpawnEvent: layout, size and field offsets. */
-    public static final class PreSpawnEvent {
-        private PreSpawnEvent() {}
-        public static final long SIZE = 80;
-        public static final long header = 0;
-        public static final long kind = 12;
-        public static final long at = 16;
-        public static final long reason = 56;
-        public static final long spawner = 60;
-        public static final long abort = 72;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            JAVA_INT.withName("kind"),
-            SoulCore.Location.LAYOUT.withName("at"),
-            JAVA_INT.withName("reason"),
-            SoulCore.BlockPos.LAYOUT.withName("spawner"),
-            JAVA_INT.withName("abort"),
-            MemoryLayout.paddingLayout(4)).withName("PreSpawnEvent");
     }
 
 }

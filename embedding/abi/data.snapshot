@@ -1,5 +1,15 @@
-abi 1.13
+abi 1.15
 type RegistryEntryFn = unsafeextern"C"fn(user:*mutc_void,registry:Str,entry:Str,json:Str,out:*constTextOut,)->Status
+type PackCheckDoneFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,done:*constPackCheckDone)->Status
+const pack_action::RELOAD: u32 = 0
+const pack_action::ENABLE: u32 = 1
+const pack_action::DISABLE: u32 = 2
+const pack_flag::PATH: u32 = 1
+const pack_flag::BEFORE: u32 = 2
+const pack_flag::AFTER: u32 = 4
+const pack_effect::FAILS_RELOAD: u32 = 1
+const pack_effect::FAILS_START: u32 = 2
+const pack_effect::LEFT_OUT: u32 = 4
 const block_type_flag::AIR: u32 = 1
 const block_type_flag::SOLID: u32 = 2
 const block_type_flag::OCCLUDING: u32 = 4
@@ -112,7 +122,31 @@ struct BlockStateFacts size=48 align=8
   total: u32 @8
   light_opacity: ItemsMut<u8> @16
   map_rgb: ItemsMut<u32> @32
-struct Data size=248 align=8
+struct PackChange size=48 align=8
+  size: u32 @0
+  action: u32 @4
+  flags: u32 @8
+  pack: Str @16
+  beside: Str @32
+struct PackProblem size=88 align=8
+  size: u32 @0
+  effect: u32 @4
+  pack: Str @8
+  file: Str @24
+  registry: Str @40
+  id: Str @56
+  message: Str @72
+struct PackCheckDone size=40 align=8
+  size: u32 @0
+  status: Status @4
+  message: Str @8
+  problems: Items<PackProblem> @24
+struct PackCheckSpec size=32 align=8
+  size: u32 @0
+  done: PackCheckDoneFn @8
+  drop: Option<DropFn> @16
+  user: *mutc_void @24
+struct Data size=272 align=8
   config_load(plugin:PluginId,defaults:Str) [host] @8
   config_string(plugin:PluginId,key:Str)->Str [host] @16
   config_int(plugin:PluginId,key:Str)->i64 [host] @24
@@ -143,3 +177,6 @@ struct Data size=248 align=8
   block_state_facts(plugin:PluginId,facts:InOut<BlockStateFacts>) [global] @224
   upgrade_chunk(plugin:PluginId,dimension:Str,generator:u32,nbt:Bytes)->Bytes [global] @232
   set_attribute_max(plugin:PluginId,attribute:Key,max:f64) [global] @240
+  check_packs(plugin:PluginId,change:In<PackChange>)->Each<PackProblem> [global] @248
+  reload_packs(plugin:PluginId,change:In<PackChange>)->u64 [global] @256
+  begin_check_packs(plugin:PluginId,change:In<PackChange>,spec:In<PackCheckSpec>) [global] @264

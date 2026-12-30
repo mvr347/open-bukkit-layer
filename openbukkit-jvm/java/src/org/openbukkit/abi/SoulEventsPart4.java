@@ -5,10 +5,46 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 4 of the constants and records of {@link SoulEvents} 1.103, reached through {@code SoulEvents}. */
+/** Part 4 of the constants and records of {@link SoulEvents} 1.108, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart4 {
     SoulEventsPart4() {}
+
+    /** Record CrafterCraftEvent: layout, size and field offsets. */
+    public static final class CrafterCraftEvent {
+        private CrafterCraftEvent() {}
+        public static final long SIZE = 64;
+        public static final long header = 0;
+        public static final long world = 12;
+        public static final long pos = 20;
+        public static final long recipe = 32;
+        public static final long result = 48;
+        public static final long result_out = 56;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            SoulCore.WorldHandle.LAYOUT.withName("world"),
+            SoulCore.BlockPos.LAYOUT.withName("pos"),
+            SoulCore.Str.LAYOUT.withName("recipe"),
+            JAVA_LONG.withName("result"),
+            ADDRESS.withName("result_out")).withName("CrafterCraftEvent");
+    }
+
+    /** Record CreativeSlotEvent: layout, size and field offsets. */
+    public static final class CreativeSlotEvent {
+        private CreativeSlotEvent() {}
+        public static final long SIZE = 48;
+        public static final long header = 0;
+        public static final long player = 16;
+        public static final long slot = 32;
+        public static final long item = 40;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("player"),
+            JAVA_INT.withName("slot"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("item")).withName("CreativeSlotEvent");
+    }
 
     /** Record TradeSelectEvent: layout, size and field offsets. */
     public static final class TradeSelectEvent {
@@ -1302,12 +1338,45 @@ public abstract class SoulEventsPart4 {
             JAVA_INT.withName("cause")).withName("ReloadEvent");
     }
 
+    /** Record ReloadFinishEvent: layout, size and field offsets. */
+    public static final class ReloadFinishEvent {
+        private ReloadFinishEvent() {}
+        public static final long SIZE = 48;
+        public static final long header = 0;
+        public static final long cause = 12;
+        public static final long failed = 16;
+        public static final long number = 24;
+        public static final long problems = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            JAVA_INT.withName("cause"),
+            JAVA_INT.withName("failed"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("number"),
+            SoulCore.Items.LAYOUT.withName("problems")).withName("ReloadFinishEvent");
+    }
+
+    /** Record PaymentsSavedEvent: layout, size and field offsets. */
+    public static final class PaymentsSavedEvent {
+        private PaymentsSavedEvent() {}
+        public static final long SIZE = 48;
+        public static final long header = 0;
+        public static final long economy = 16;
+        public static final long payments = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Str.LAYOUT.withName("economy"),
+            SoulCore.Items.LAYOUT.withName("payments")).withName("PaymentsSavedEvent");
+    }
+
     /** Descriptors of the callback types (for upcall stubs). */
     public static final class Fn {
         private Fn() {}
         public static final FunctionDescriptor EventFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
         public static final FunctionDescriptor ChatRenderFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
         public static final FunctionDescriptor ChatRendererSetFn = FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor ChatPieceAddFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, JAVA_INT);
         public static final FunctionDescriptor ResourcePackAddFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, SoulCore.Str.LAYOUT, SoulCore.Text.LAYOUT, JAVA_INT);
     }
 

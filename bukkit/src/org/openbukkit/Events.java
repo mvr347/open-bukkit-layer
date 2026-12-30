@@ -897,7 +897,7 @@ final class Events {
             Component left = fromJson(str(e, SoulEvents.PlayerJoinEvent.message));
             event = player.kicked
                     ? new PlayerQuitEvent(player, player.kickLeaveMessage, PlayerQuitEvent.QuitReason.KICKED)
-                    : new PlayerQuitEvent(player, left, PlayerQuitEvent.QuitReason.DISCONNECTED);
+                    : new PlayerQuitEvent(player, left, PlayerEvents.quitReason(e));
             message = share(Shared.message(
                     e,
                     SoulEvents.PlayerJoinEvent.message,

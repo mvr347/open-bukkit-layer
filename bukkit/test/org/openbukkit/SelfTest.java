@@ -287,6 +287,14 @@ public final class SelfTest {
                         && Layer.baseKinds(false).contains(org.openbukkit.abi.SoulEvents.EVENT_PLAYER_COMMAND)
                         && Layer.baseKinds(false).contains(org.openbukkit.abi.SoulEvents.EVENT_SERVER_COMMAND),
                 "a layer with plugins gets every player event");
+        var reasons = new java.util.ArrayList<String>();
+        for (int reason = 0; reason < 5; reason++) {
+            reasons.add(PlayerEvents.quitReason(reason).name());
+        }
+        check(
+                reasons.equals(
+                        java.util.List.of("DISCONNECTED", "KICKED", "TIMED_OUT", "ERRONEOUS_STATE", "DISCONNECTED")),
+                "the quit reason is the server's, an unknown one a disconnect");
     }
 
     /**
@@ -436,8 +444,7 @@ public final class SelfTest {
         SelfTestApi.trialBlocks();
         SelfTestEvents.eventKinds();
         SelfTestEvents.restingEvents();
-        SelfTestEvents.damageModifiersFromTheEvent();
-        SelfTestEvents.damageOfNobody();
+        SelfTestDamage.run();
         SelfTestEvents.shotForce();
         SelfTestEvents.scratchGrowth();
         SelfTestEvents.abi2Areas();

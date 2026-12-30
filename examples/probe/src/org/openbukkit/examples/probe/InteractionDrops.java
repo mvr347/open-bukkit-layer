@@ -3,6 +3,7 @@ package org.openbukkit.examples.probe;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -20,6 +21,9 @@ import org.bukkit.inventory.ItemStack;
 
 /** Arm one main-hand click, then read the inventory and the actual drops on a later tick. */
 final class InteractionDrops implements Listener {
+    /** What the test itself drops: others, as of blocks that break elsewhere in the world, do not count. */
+    private static final Set<Material> EXPECTED = Set.of(Material.GOLD_INGOT, Material.DIAMOND, Material.EMERALD);
+
     private String action;
     private boolean cancel;
     private Boolean result;
@@ -91,7 +95,7 @@ final class InteractionDrops implements Listener {
 
     @EventHandler
     public void spawn(ItemSpawnEvent event) {
-        if (action != null) {
+        if (action != null && EXPECTED.contains(event.getEntity().getItemStack().getType())) {
             spawns++;
             if (cancel && action.equals("world")) event.setCancelled(true);
         }

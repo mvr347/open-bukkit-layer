@@ -2,6 +2,7 @@
 package org.bukkit.craftbukkit;
 
 import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.BubbleColumnUpParticleOptions;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.DustColorTransitionOptions;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -15,6 +16,7 @@ import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.particles.SpellParticleOption;
 import net.minecraft.core.particles.TrailParticleOption;
 import net.minecraft.core.particles.VibrationParticleOption;
+import net.minecraft.core.particles.WaterCurrentDownParticleOptions;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.openbukkit.NmsMode;
@@ -64,9 +66,12 @@ public final class CraftParticle {
             case org.bukkit.block.data.BlockData b ->
                 new BlockParticleOption(typed(type), ((org.bukkit.craftbukkit.block.data.CraftBlockData) b).getState());
             case Float f ->
-                particle == Particle.SCULK_CHARGE
-                        ? new SculkChargeParticleOptions(f)
-                        : PowerParticleOption.create(typed(type), f);
+                switch (particle) {
+                    case SCULK_CHARGE -> new SculkChargeParticleOptions(f);
+                    case CURRENT_DOWN -> new WaterCurrentDownParticleOptions(f);
+                    case BUBBLE_COLUMN_UP -> new BubbleColumnUpParticleOptions(f);
+                    default -> PowerParticleOption.create(typed(type), f);
+                };
             case Integer delay -> new ShriekParticleOption(delay);
             case org.bukkit.Color c -> ColorParticleOption.create(typed(type), c.asARGB());
             case Particle.Spell s ->

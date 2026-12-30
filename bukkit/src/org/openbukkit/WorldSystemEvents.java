@@ -197,7 +197,8 @@ final class WorldSystemEvents {
     /** Who ran a command: the player, the program (null when it is closed already) or the console. */
     static CommandSender by(java.util.UUID player, long program) {
         if (program != 0) {
-            return VProgram.of(program);
+            VSenders.Feedback feedback = FeedbackLines.of(program);
+            return feedback != null ? feedback : VProgram.of(program);
         }
         Player p = Layer.server.players.get(player);
         return p != null ? p : Layer.server.getConsoleSender();

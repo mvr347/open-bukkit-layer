@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.commands 1.19: its constants, records and functions. */
+/** Interface soulshale.commands 1.21: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulCommands {
     private SoulCommands() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 19;
+    public static final int VERSION_MINOR = 21;
 
     // Constants node.
     public static final int NODE_LITERAL = 0;
@@ -110,6 +110,9 @@ public final class SoulCommands {
     public static final int PROGRAM_FLAG_LATE = 2;
     public static final int PROGRAM_FLAG_UNFINISHED = 4;
     public static final int PROGRAM_FLAG_NOT_RUN = 8;
+
+    // Constants program_sender_flag.
+    public static final int PROGRAM_SENDER_FLAG_QUIET = 1;
 
     // Constants permission_default.
     public static final int PERMISSION_DEFAULT_FALSE = 0;
@@ -322,20 +325,23 @@ public final class SoulCommands {
     /** Record ProgramSender: layout, size and field offsets. */
     public static final class ProgramSender {
         private ProgramSender() {}
-        public static final long SIZE = 48;
+        public static final long SIZE = 56;
         public static final long size = 0;
         public static final long level = 4;
         public static final long name = 8;
         public static final long permission = 24;
         public static final long output = 32;
         public static final long user = 40;
+        public static final long flags = 48;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("level"),
             SoulCore.Str.LAYOUT.withName("name"),
             ADDRESS.withName("permission"),
             ADDRESS.withName("output"),
-            ADDRESS.withName("user")).withName("ProgramSender");
+            ADDRESS.withName("user"),
+            JAVA_INT.withName("flags"),
+            MemoryLayout.paddingLayout(4)).withName("ProgramSender");
     }
 
     /** Record ProgramOutput: layout, size and field offsets. */
@@ -372,7 +378,7 @@ public final class SoulCommands {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.commands";
     public static final int MAJOR = 1;
-    public static final int MINOR = 19;
+    public static final int MINOR = 21;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

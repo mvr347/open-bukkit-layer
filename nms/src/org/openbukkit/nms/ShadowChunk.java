@@ -150,6 +150,16 @@ final class ShadowChunk extends LevelChunk {
         return getLevel().getBlockState(pos);
     }
 
+    @Override
+    public FluidState getFluidState(BlockPos pos) {
+        return getBlockState(pos).getFluidState();
+    }
+
+    @Override
+    public FluidState getFluidState(int x, int y, int z) {
+        return getFluidState(new BlockPos(x, y, z));
+    }
+
     /** The block goes to Soulshale as {@code LevelChunk} sets it: no neighbour hears of it. */
     @Override
     public BlockState setBlockState(BlockPos pos, BlockState state, int flags) {

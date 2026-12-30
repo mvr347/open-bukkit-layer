@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.hosting 1.8: its constants, records and functions. */
+/** Interface soulshale.hosting 1.9: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulHosting {
     private SoulHosting() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 8;
+    public static final int VERSION_MINOR = 9;
 
     // Constants hosting_limits.
     public static final int HOSTING_LIMITS_MAX_HOSTED_PLUGINS = 4096;
@@ -165,7 +165,7 @@ public final class SoulHosting {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.hosting";
     public static final int MAJOR = 1;
-    public static final int MINOR = 8;
+    public static final int MINOR = 9;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -387,6 +387,21 @@ public final class SoulHosting {
         Native.bump();
         try {
             return (int) H_set_join_gate.H.invokeExact(plugin, child, gate);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_speak_for {
+        static final MethodHandle H = Native.link(T.TABLE, "hosting.speak_for", 120, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false);
+    }
+    /** hosting.speak_for [host] (normal). */
+    public static int speak_for(MemorySegment ctx, int child) {
+        Native.bump();
+        try {
+            return (int) H_speak_for.H.invokeExact(ctx, child);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

@@ -222,6 +222,12 @@
     "version": "1.2.5",
     "sha256": "f7597f5a923e31998a1504bbd90dad7188b6879189fdb26e3c906a8a644faf83"
   },
+  "PerWorlds": {
+    "source": "hangar:PerWorlds",
+    "url": "https://hangarcdn.papermc.io/plugins/TheNextLvl/PerWorlds/versions/1.7.1/PAPER/per-worlds-1.7.1-all.jar",
+    "version": "1.7.1",
+    "sha256": "46a69664faeb15c18aa69093f60c194fb271bad240e2c3979b233634fe47b116"
+  },
   "PlaceholderAPI": {
     "source": "hangar:PlaceholderAPI",
     "url": "https://hangarcdn.papermc.io/plugins/HelpChat/PlaceholderAPI/versions/2.12.3/PAPER/PlaceholderAPI-2.12.3.jar",
@@ -315,6 +321,12 @@
     "url": "https://cdn.modrinth.com/data/OhduvhIc/versions/SFHXVWPw/veinminer-paper-2.14.1.jar",
     "version": "2.14.1",
     "sha256": "303b1b3af3e4d19d13c0155f59ed07e8606eee0fada371e880c35eb5dcf57cb2"
+  },
+  "VexBot": {
+    "source": "modrinth:EPgNYyCG",
+    "url": "https://cdn.modrinth.com/data/EPgNYyCG/versions/f1ItvFg3/vexbot-paper-3.4.0%2Bpaper-mc26.4.jar",
+    "version": "3.4.0+paper-mc26.4",
+    "sha256": "038a637f0c0a442607237b3100eee142dfb8fd306a813e075e5f4b5bf5981288"
   },
   "VillagerInABukkit": {
     "source": "modrinth:IAvnm8Mq",

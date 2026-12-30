@@ -91,7 +91,15 @@ final class VParticles {
                 m.put("color", s.getColor().asRGB());
                 m.put("power", s.getPower());
             }
-            case Float f -> m.put(particle == Particle.SCULK_CHARGE ? "roll" : "power", f);
+            case Float f ->
+                m.put(
+                        switch (particle) {
+                            case SCULK_CHARGE -> "roll";
+                            case CURRENT_DOWN -> "radius";
+                            case BUBBLE_COLUMN_UP -> "pop_chance";
+                            default -> "power";
+                        },
+                        f);
             case Integer i -> m.put("delay", i);
             case Particle.Trail t -> {
                 m.put(

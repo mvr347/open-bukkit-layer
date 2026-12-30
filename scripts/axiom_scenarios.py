@@ -27,8 +27,9 @@ block-buffer-rate-limit: 2
 blacklist-entities: ['minecraft:interaction']
 disallowed-blocks: ['tnt']
 """
+# No random ticks: water a scenario places in a cold biome would freeze now and then.
 START = [
-    "con gamerule spawn_mobs false", "con gamerule send_command_feedback false", "con gamerule show_advancement_messages false",
+    "con gamerule random_tick_speed 0", "con gamerule spawn_mobs false", "con gamerule send_command_feedback false", "con gamerule show_advancement_messages false",
     "a !axiom log", "until a axiom:.enabled 30", "a !fly", "axiom a received _start", "chat _start"]
 
 

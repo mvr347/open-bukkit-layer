@@ -342,6 +342,8 @@ final class Recorder implements Listener {
                 l = v.getVehicle().getLocation();
             } else if (e instanceof HangingEvent h) {
                 l = h.getEntity().getLocation();
+            } else if (e instanceof org.bukkit.event.world.GenericGameEvent g) {
+                l = g.getLocation();
             }
         } catch (RuntimeException ex) {
             return false;

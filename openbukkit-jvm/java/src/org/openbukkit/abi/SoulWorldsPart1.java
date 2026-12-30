@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulWorlds} 1.34, reached through {@code SoulWorlds}. */
+/** Part 1 of the constants and records of {@link SoulWorlds} 1.38, reached through {@code SoulWorlds}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulWorldsPart1 {
     SoulWorldsPart1() {}
@@ -126,6 +126,7 @@ public abstract class SoulWorldsPart1 {
     // Constants query_limits.
     public static final int QUERY_LIMITS_MAX_EXTENT = 64;
     public static final int QUERY_LIMITS_MAX_POI_RADIUS = 256;
+    public static final int QUERY_LIMITS_MAX_STATES_AT = 65536;
 
     /** Record WorldCreate: layout, size and field offsets. */
     public static final class WorldCreate {
@@ -175,6 +176,20 @@ public abstract class SoulWorldsPart1 {
             MemoryLayout.paddingLayout(4),
             SoulCore.Str.LAYOUT.withName("plugin"),
             SoulCore.Str.LAYOUT.withName("name")).withName("GeneratorEntry");
+    }
+
+    /** Record SnapshotProgress: layout, size and field offsets. */
+    public static final class SnapshotProgress {
+        private SnapshotProgress() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long done = 8;
+        public static final long total = 16;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            JAVA_LONG.withName("done"),
+            JAVA_LONG.withName("total")).withName("SnapshotProgress");
     }
 
     /** Record WorldInfo: layout, size and field offsets. */

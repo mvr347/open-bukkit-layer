@@ -169,8 +169,10 @@ player and connection; an older host leaves it out.
 ## Files
 
 The layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and `config/` in the
-working directory, and keeps its own files in `plugins/openbukkit/`. Run the server with its
-server folder as the working directory.
+working directory, and keeps its own files in `plugins/openbukkit/`. Java
+plugins use paths relative to the working directory, too, so it must be the server folder. Soulshale
+enters its server folder itself, also when it is started with `--dir` from another folder. A
+relative path in `java-home` or `options` of `config.toml` starts at the working directory.
 
 `Server.getAllowNether()` and `getAllowEnd()` answer from Paper's settings: false with
 `misc.enable-nether` or `misc.enable-end` off in `config/paper-global.yml`, `allow-nether=false` in

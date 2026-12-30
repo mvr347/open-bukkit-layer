@@ -9,8 +9,10 @@ import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 import java.io.File;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -20,6 +22,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
@@ -31,8 +36,11 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.openbukkit.abi.SoulCommands;
+import org.openbukkit.abi.SoulCommands.ProgramOutput;
+import org.openbukkit.abi.SoulCommands.ProgramSender;
 import org.openbukkit.abi.SoulCommands.Sender;
 import org.openbukkit.abi.SoulCore;
+import org.openbukkit.abi.SoulScheduler;
 import org.openbukkit.jvm.Native;
 
 /**
@@ -47,6 +55,7 @@ public final class SelfTestPrograms {
     private static final Arena ARENA = Arena.global();
 
     private static MemorySegment commands;
+    private static MemorySegment scheduler;
     /** What the program's plugin allows and denies; the rest is left to the defaults. */
     private static final Set<String> ALLOWED = Collections.synchronizedSet(new HashSet<>());
 
@@ -72,6 +81,10 @@ public final class SelfTestPrograms {
 
     @SuppressWarnings("unused")
     private static MemorySegment find(int plugin, MemorySegment name, short major, short minor, MemorySegment found) {
+        if (Native.string(name).equals(SoulScheduler.NAME)) {
+            found.reinterpret(2).set(JAVA_SHORT, 0, (short) SoulScheduler.MINOR);
+            return scheduler;
+        }
         if (!Native.string(name).equals(SoulCommands.NAME)) {
             return MemorySegment.NULL;
         }
@@ -99,11 +112,214 @@ public final class SelfTestPrograms {
         MemorySegment s = from.reinterpret(Sender.SIZE);
         RUN.add(s.get(JAVA_INT, Sender.kind) + " " + s.get(JAVA_LONG, Sender.answer) + " " + Native.string(line));
         out.reinterpret(SoulCommands.CommandResult.SIZE).fill((byte) 0);
+        long id = s.get(JAVA_LONG, Sender.answer);
+        if (SPECS.containsKey(id)) {
+            String text = Native.string(line);
+            say(id, "{\"text\":\"now\",\"color\":\"red\"}", SoulCore.TEXT_FORMAT_JSON);
+            lineEnded = !text.equals("soulshale memory");
+            if (lineEnded) {
+                put(id, SoulCommands.PROGRAM_OUTPUT_DONE, "", 0);
+            }
+            out.reinterpret(SoulCommands.CommandResult.SIZE).set(JAVA_INT, SoulCommands.CommandResult.known, 1);
+        }
+        return SoulCore.STATUS_OK;
+    }
+
+    // ----- The programs the layer opens itself, for the senders of createCommandSender
+
+    /** Their output functions by id. */
+    private static final Map<Long, MethodHandle> SPECS = new ConcurrentHashMap<>();
+
+    private static final List<Integer> SPEC_FLAGS = Collections.synchronizedList(new ArrayList<>());
+    /** As the server's: outputs come on a thread of their own, a little later. */
+    private static final ExecutorService OUTPUTS = Executors.newSingleThreadExecutor();
+
+    private static volatile int outputDelay = 20;
+    private static volatile boolean lineEnded;
+    /** Tasks for the main thread: their function and its data. */
+    private static final List<Runnable> TASKS = Collections.synchronizedList(new ArrayList<>());
+
+    private static void say(long id, String text, int format) {
+        put(id, SoulCommands.PROGRAM_OUTPUT_MESSAGE, text, format);
+    }
+
+    private static void put(long id, int kind, String text, int format) {
+        put(id, kind, text, format, 0);
+    }
+
+    private static void put(long id, int kind, String text, int format, int flags) {
+        OUTPUTS.execute(() -> {
+            try (Arena arena = Arena.ofConfined()) {
+                Thread.sleep(outputDelay);
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                MemorySegment rec = arena.allocate(ProgramOutput.LAYOUT);
+                rec.set(JAVA_INT, ProgramOutput.size, (int) ProgramOutput.SIZE);
+                rec.set(JAVA_INT, ProgramOutput.kind, kind);
+                rec.set(JAVA_LONG, ProgramOutput.sender, id);
+                rec.set(JAVA_INT, ProgramOutput.flags, flags);
+                long str = ProgramOutput.message + SoulCore.Text.text;
+                rec.set(ADDRESS, str + SoulCore.Str.ptr, arena.allocateFrom(ValueLayout.JAVA_BYTE, bytes));
+                rec.set(JAVA_LONG, str + SoulCore.Str.len, bytes.length);
+                rec.set(JAVA_INT, ProgramOutput.message + SoulCore.Text.format, format);
+                SPECS.get(id).invoke(MemorySegment.NULL, rec);
+            } catch (Throwable t) {
+                t.printStackTrace();
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    private static int open(int plugin, MemorySegment spec, MemorySegment out) {
+        MemorySegment s = spec.reinterpret(ProgramSender.SIZE);
+        long id = ID + 100 + SPECS.size();
+        SPECS.put(
+                id,
+                Linker.nativeLinker()
+                        .downcallHandle(s.get(ADDRESS, ProgramSender.output), SoulCommands.Fn.ProgramOutputFn));
+        SPEC_FLAGS.add(s.get(JAVA_INT, ProgramSender.flags));
+        out.reinterpret(8).set(JAVA_LONG, 0, id);
         return SoulCore.STATUS_OK;
     }
 
     @SuppressWarnings("unused")
+    private static int close(int plugin, long id) {
+        put(id, SoulCommands.PROGRAM_OUTPUT_CLOSED, "", 0);
+        return SoulCore.STATUS_OK;
+    }
+
+    /** The server's commands: {@code soulshale}. */
+    @SuppressWarnings("unused")
+    private static int list(int plugin, MemorySegment sink) throws Throwable {
+        byte[] name = "soulshale".getBytes(StandardCharsets.UTF_8);
+        MemorySegment rec = ARENA.allocate(SoulCommands.ServerCommand.LAYOUT);
+        rec.set(JAVA_INT, SoulCommands.ServerCommand.size, (int) SoulCommands.ServerCommand.SIZE);
+        long str = SoulCommands.ServerCommand.name;
+        rec.set(ADDRESS, str + SoulCore.Str.ptr, ARENA.allocateFrom(ValueLayout.JAVA_BYTE, name));
+        rec.set(JAVA_LONG, str + SoulCore.Str.len, name.length);
+        MemorySegment to = sink.reinterpret(SoulCore.ListSink.SIZE);
+        Object unused = Linker.nativeLinker()
+                .downcallHandle(to.get(ADDRESS, SoulCore.ListSink.push), SoulCore.ListSink.PUSH)
+                .invokeWithArguments(to.get(ADDRESS, SoulCore.ListSink.state), rec);
+        return SoulCore.STATUS_OK;
+    }
+
+    @SuppressWarnings("unused")
+    private static int schedule(int plugin, MemorySegment spec, MemorySegment out) {
+        MemorySegment s = spec.reinterpret(SoulScheduler.TaskSpec.SIZE);
+        var run = Linker.nativeLinker()
+                .downcallHandle(s.get(ADDRESS, SoulScheduler.TaskSpec.run), SoulScheduler.Fn.TaskFn);
+        MemorySegment user = s.get(ADDRESS, SoulScheduler.TaskSpec.user);
+        TASKS.add(() -> {
+            try {
+                Object unused = run.invokeWithArguments(user, ARENA.allocate(64, 8));
+            } catch (Throwable t) {
+                throw new AssertionError(t);
+            }
+        });
+        out.reinterpret(8).set(JAVA_LONG, 0, 1);
+        return SoulCore.STATUS_OK;
+    }
+
+    /** Paper: a sender of createCommandSender runs the server's commands too, and gets their answers. */
+    private static void feedback() throws InterruptedException {
+        var got = Collections.synchronizedList(new ArrayList<Component>());
+        CommandSender sender = Layer.server.createCommandSender(got::add);
+        Component now = Component.text("now", NamedTextColor.RED);
+        RUN.clear();
+        MemorySegment previous = Ctx.callback();
+        Ctx.set(ARENA.allocate(64, 8));
+        try {
+            check(
+                    Layer.server.dispatchCommand(sender, "soulshale status") && got.equals(List.of(now)),
+                    "a sender of createCommandSender has a server command's answer when the call returns: " + got);
+            got.clear();
+            check(
+                    Layer.server.dispatchCommand(sender, "soulshale memory") && got.equals(List.of(now)),
+                    "also of a command that goes on, without its end: " + got);
+        } finally {
+            Ctx.set(previous);
+        }
+        check(
+                RUN.stream().allMatch(r -> r.startsWith(SoulCommands.SENDER_PROGRAM + " "))
+                        && RUN.size() == 2
+                        && SPEC_FLAGS.stream().allMatch(f -> f == SoulCommands.PROGRAM_SENDER_FLAG_QUIET),
+                "it runs once, never as the console, and is not logged: " + RUN);
+        long id = Long.parseLong(RUN.getLast().split(" ")[1]);
+        check(sender(id) == sender, "a plugin's command the line runs gets the same sender");
+        got.clear();
+        say(id, "{\"text\":\"later\"}", SoulCore.TEXT_FORMAT_JSON);
+        put(id, SoulCommands.PROGRAM_OUTPUT_DONE, "", 0);
+        long until = System.nanoTime() + 10_000_000_000L;
+        while ((TASKS.isEmpty() || FeedbackLines.of(id) != null) && System.nanoTime() < until) {
+            Thread.sleep(5);
+        }
+        check(got.isEmpty() && TASKS.size() == 1, "a later answer waits for the main thread");
+        TASKS.getFirst().run();
+        check(got.equals(List.of(Component.text("later"))), "and comes there: " + got);
+        check(FeedbackLines.of(id) == null, "an ended line leaves nothing behind");
+        lateFeedback(sender, got);
+    }
+
+    /** Runs a command that goes on; its program's id. */
+    private static long goesOn(CommandSender sender) {
+        MemorySegment previous = Ctx.callback();
+        Ctx.set(ARENA.allocate(64, 8));
+        try {
+            Layer.server.dispatchCommand(sender, "soulshale memory");
+        } finally {
+            Ctx.set(previous);
+        }
+        long id = Long.parseLong(RUN.getLast().split(" ")[1]);
+        put(id, SoulCommands.PROGRAM_OUTPUT_DONE, "", 0, SoulCommands.PROGRAM_FLAG_UNFINISHED);
+        return id;
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier what) throws InterruptedException {
+        long until = System.nanoTime() + 20_000_000_000L;
+        while (!what.getAsBoolean() && System.nanoTime() < until) {
+            Thread.sleep(5);
+        }
+    }
+
+    /** Paper: an answer comes whenever the command gives it, also after the server's 5 seconds. */
+    private static void lateFeedback(CommandSender sender, List<Component> got) throws InterruptedException {
+        FeedbackLines.lateCheckMillis = 50;
+        long id = goesOn(sender);
+        got.clear();
+        TASKS.clear();
+        // Longer than some checks, which must neither end the line nor reach the sender.
+        Thread.sleep(300);
+        say(id, "{\"text\":\"much later\"}", SoulCore.TEXT_FORMAT_JSON);
+        waitFor(() -> !TASKS.isEmpty());
+        check(FeedbackLines.of(id) == sender && TASKS.size() == 1, "a line that goes on after 5 seconds stays open");
+        TASKS.getFirst().run();
+        check(got.equals(List.of(Component.text("much later"))), "and its answer comes: " + got);
+        lineEnded = true;
+        waitFor(() -> FeedbackLines.of(id) == null);
+        check(FeedbackLines.of(id) == null, "its end leaves nothing behind");
+
+        FeedbackLines.lateCheckMillis = 600_000;
+        outputDelay = 1;
+        var ids = new ArrayList<Long>();
+        for (int i = 0; i <= FeedbackLines.MAX_LATE; i++) {
+            ids.add(goesOn(sender));
+        }
+        waitFor(() -> FeedbackLines.of(ids.getFirst()) == null);
+        check(
+                FeedbackLines.of(ids.getFirst()) == null
+                        && ids.stream().skip(1).allMatch(i -> FeedbackLines.of(i) == sender),
+                "lines that never end do not pile up: the oldest goes");
+    }
+
+    @SuppressWarnings("unused")
     private static int answer(int plugin, long id, MemorySegment text) {
+        if (SPECS.containsKey(id)) {
+            if (lineEnded) {
+                return SoulCore.STATUS_NOT_FOUND;
+            }
+            say(id, Native.string(text), SoulCore.TEXT_FORMAT_PLAIN);
+            return SoulCore.STATUS_OK;
+        }
         if (closed || id != ID) {
             return SoulCore.STATUS_NOT_FOUND;
         }
@@ -187,6 +403,11 @@ public final class SelfTestPrograms {
         put(commands, 128, "release", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG));
         put(commands, 192, "name", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS));
         put(commands, 200, "has", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, str, ADDRESS));
+        put(commands, 56, "list", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS));
+        put(commands, 176, "open", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
+        put(commands, 184, "close", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG));
+        scheduler = table(16);
+        put(scheduler, 8, "schedule", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
         MemorySegment root = table(SoulCore.HostRoot.SIZE);
         put(
                 root,
@@ -234,6 +455,7 @@ public final class SelfTestPrograms {
         rights(agent);
         output(agent);
         commands(agent);
+        feedback();
         closed = true;
         ALLOWED.add("own.node");
         OUTPUT.clear();

@@ -91,7 +91,8 @@ final class DyingEvents {
         DamageSource source = source(
                 victim,
                 WorldEvents.key(e, SoulEvents.EntityDyingEvent.damage_type),
-                WorldEvents.entity(w, uuid(e, SoulEvents.EntityDyingEvent.killer), null));
+                WorldEvents.entity(w, uuid(e, SoulEvents.EntityDyingEvent.killer), null),
+                WorldEvents.knownCause(e, SoulEvents.EntityDyingEvent.origin));
         return new State<>(
                 e,
                 MOB,
@@ -109,7 +110,8 @@ final class DyingEvents {
         DamageSource source = source(
                 player,
                 WorldEvents.key(e, SoulEvents.PlayerDeathEvent.damage_type),
-                WorldEvents.entity(w, uuid(e, SoulEvents.PlayerDeathEvent.killer), null));
+                WorldEvents.entity(w, uuid(e, SoulEvents.PlayerDeathEvent.killer), null),
+                WorldEvents.knownCause(e, SoulEvents.PlayerDeathEvent.origin));
         return player(e, player, source, WorldEvents.stacks(e, PLAYER.drops));
     }
 
@@ -178,8 +180,9 @@ final class DyingEvents {
      * The source of the death: that of the victim's last damage where it was this hit, which also
      * names the direct entity, else one of the type and the killer.
      */
-    private static DamageSource source(LivingEntity victim, String type, Entity killer) {
-        WorldEvents.lastDamage(victim, type, killer);
+    private static DamageSource source(
+            LivingEntity victim, String type, Entity killer, EntityDamageEvent.DamageCause known) {
+        WorldEvents.lastDamage(victim, type, killer, known);
         EntityDamageEvent last = victim.getLastDamageCause();
         DamageSource source = WorldEvents.source(type, killer);
         return last != null

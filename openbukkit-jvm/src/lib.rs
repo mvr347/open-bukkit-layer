@@ -15,6 +15,7 @@ mod attach;
 mod class_cache;
 mod hardware;
 mod older_host;
+mod resident;
 #[cfg(unix)]
 mod signals;
 mod thread_exit;
@@ -75,8 +76,9 @@ pub extern "C" fn soulshale_plugin_abi() -> *const abi::PluginInfo {
 
 /// Calls shared with Java: `enable` and `disable` of the Java side (upcall stubs Java writes
 /// in `Boot.load`), then [`noop`] and [`upcall_loop`] for measurements, then
-/// [`thread_exit::mark_native_thread`].
-static CALLS: [AtomicUsize; 5] = [
+/// [`thread_exit::mark_native_thread`], then [`resident::resident`].
+static CALLS: [AtomicUsize; 6] = [
+    AtomicUsize::new(0),
     AtomicUsize::new(0),
     AtomicUsize::new(0),
     AtomicUsize::new(0),
@@ -751,6 +753,7 @@ fn start(host: *const abi::HostRoot, plugin: abi::PluginId) -> Result<(), String
         thread_exit::mark_native_thread as *const () as usize,
         Ordering::Release,
     );
+    CALLS[5].store(resident::resident as *const () as usize, Ordering::Release);
     let result = call_boot(&attached, host, plugin);
     log(
         plugin,

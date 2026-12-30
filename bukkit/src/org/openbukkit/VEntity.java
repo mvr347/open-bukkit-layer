@@ -28,6 +28,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
      * getBukkitEntity()}): its data is read and written there ({@link NmsEntities#view}).
      */
     volatile Object shadow;
+    /** The persistent data a plugin gave it while {@link #shadow} answers for it, null for none. */
+    volatile VPersistentData shadowValues;
 
     /** Its Vanilla goals as plugins got them, by the server's number or key ({@link VMobGoals}); null for none. */
     java.util.Map<Integer, List<com.destroystokyo.paper.entity.ai.Goal<?>>> vanillaGoals;
@@ -44,7 +46,8 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
     @Override
     public org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() {
         var state = VWorldGaps.Unspawned.state(this);
-        return state == null ? VEntityData.of(this) : state.data;
+        if (state != null) return state.data;
+        return shadow != null ? PacketEntities.values(this) : VEntityData.of(this);
     }
 
     @Override

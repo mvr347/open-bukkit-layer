@@ -1,9 +1,11 @@
-abi 1.3
+abi 1.4
 type TransformBlockFn = unsafeextern"C"fn(user:*mutc_void,pos:BlockPos,current:BlockState,world:BlockState,out:*mutBlockState,)->Status
 type TransformEntityFn = unsafeextern"C"fn(user:*mutc_void,data:Str,data_out:*constTextOut,keep:*mutBool,)->Status
 const area_flag::SEED: u32 = 1
 const area_flag::NO_STRUCTURES: u32 = 2
 const area_flag::BLOCK_ENTITIES: u32 = 4
+const area_flag::NO_POPULATORS: u32 = 8
+const area_flag::NO_OWN_POPULATORS: u32 = 16
 const area_feature_flag::PLACED: u32 = 1
 const area_feature_flag::ANY_BIOME: u32 = 2
 const area_feature_flag::DISCARD: u32 = 4

@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEntities} 1.38, reached through {@code SoulEntities}. */
+/** Part 1 of the constants and records of {@link SoulEntities} 1.39, reached through {@code SoulEntities}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEntitiesPart1 {
     SoulEntitiesPart1() {}
@@ -257,6 +257,10 @@ public abstract class SoulEntitiesPart1 {
     public static final int PROP_BULLET_TARGET = 297;
     public static final int PROP_OWNER = 298;
     public static final int PROP_LEASH_HOLDER = 299;
+    public static final int PROP_PUSHED_ON_CLIENT = 300;
+    public static final int PROP_PUSHED_ON_SERVER = 301;
+    public static final int PROP_PUSHED_ON_CLIENT_NOW = 302;
+    public static final int PROP_PUSHED_ON_SERVER_NOW = 303;
 
     // Constants xp_orb_reason.
     public static final int XP_ORB_REASON_UNKNOWN = 0;

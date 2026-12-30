@@ -126,7 +126,7 @@ final class NmsBridge extends NmsWorldHost {
             return ((net.minecraft.server.level.ServerPlayer) handle(p)).createCommandSourceStack();
         }
         var console = Nms.server().createCommandSourceStack();
-        return sender instanceof VProgram p ? PaperSource.of(p, console) : console;
+        return PaperSource.of(sender, console);
     }
 
     static io.papermc.paper.command.brigadier.CommandSourceStack paperSource(
@@ -1146,6 +1146,11 @@ final class NmsBridge extends NmsWorldHost {
         }
         Ctx.check(status, "save_data");
         return true;
+    }
+
+    @Override
+    public net.minecraft.nbt.CompoundTag playerKeys(Object bukkit) {
+        return bukkit instanceof DetachedPlayer d ? d.savedKeys() : new net.minecraft.nbt.CompoundTag();
     }
 
     // ----- Inventories and menus of plugins (#369)

@@ -259,6 +259,59 @@ public interface NmsHost {
     /** A player's operator level (0 for none, 4 for an operator). */
     int opLevel(UUID player);
 
+    /** A player's health, absorption, food and saturation, the ticks no weaker hit hurts it, and whether it is dead. */
+    record Vitals(float health, float absorption, int food, float saturation, int hurtTicks, boolean dead) {}
+
+    /** What a player {@link #placeFake} placed has now; null when it is offline. */
+    default Vitals vitals(UUID player) {
+        return null;
+    }
+
+    /** Gives a player what a plugin changed from {@code before} to {@code now}; a dead one with health respawns. */
+    default void vitals(UUID player, Vitals before, Vitals now) {}
+
+    /** The selected hotbar slot, sprinting and sneaking of a player. */
+    default void stance(UUID player, int slot, boolean sprinting, boolean sneaking) {}
+
+    default boolean sprinting(UUID player) {
+        return false;
+    }
+
+    default void swing(UUID player, boolean offHand) {}
+
+    /** A player's melee attack; false when it has none on {@code target}. */
+    default boolean attack(UUID player, net.minecraft.world.entity.Entity target) {
+        return false;
+    }
+
+    /** Damages a player; whether it was hurt. */
+    default boolean hurt(UUID player, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        return false;
+    }
+
+    /** The effects a player has, without those hidden behind them; null when it is offline. */
+    default List<net.minecraft.world.effect.MobEffectInstance> effects(UUID player) {
+        return null;
+    }
+
+    /** Gives a player an effect; whether it changed what it has. */
+    default boolean addEffect(UUID player, net.minecraft.world.effect.MobEffectInstance effect) {
+        return false;
+    }
+
+    /** Takes an effect, or all with null, from a player; whether it had it. */
+    default boolean removeEffect(UUID player, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        return false;
+    }
+
+    /** What hurt a player last. */
+    default net.minecraft.world.damagesource.DamageSource lastDamage(UUID player) {
+        return null;
+    }
+
+    /** The {@code tick()} of a plugin's player threw: logged, with Paper's {@code ServerExceptionEvent}. */
+    default void tickFailed(UUID player, Throwable error) {}
+
     /** The server's tick count. */
     int tickCount();
 
@@ -413,6 +466,14 @@ public interface NmsHost {
      */
     default boolean savePlayerData(UUID player, byte[] nbt) {
         return false;
+    }
+
+    /**
+     * What Bukkit's part of a player saves with it, for a plugin's own Bukkit object of the player: its
+     * persistent data and Paper's keys. Empty for every other object.
+     */
+    default net.minecraft.nbt.CompoundTag playerKeys(Object bukkit) {
+        return new net.minecraft.nbt.CompoundTag();
     }
 
     /** The block entity at a position as SNBT with its id and position ({@code /data get block}); null without one. */
@@ -726,4 +787,14 @@ public interface NmsHost {
      * tree ({@code Commands.upstreamDispatcher}, Paper).
      */
     default void registerCommand(Object node) {}
+
+    /**
+     * The proxy in front of the server: which forwarding is on, whether the proxy checks the players'
+     * accounts, and whether anybody does ({@code onlineMode}).
+     */
+    record ProxySetup(boolean bungeeCord, boolean velocity, boolean proxyChecksAccounts, boolean onlineMode) {}
+
+    default ProxySetup proxySetup() {
+        return new ProxySetup(false, false, true, true);
+    }
 }

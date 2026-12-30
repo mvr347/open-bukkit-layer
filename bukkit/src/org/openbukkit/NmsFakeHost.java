@@ -121,4 +121,178 @@ abstract class NmsFakeHost implements NmsHost {
         return SoulNetwork.receive(Native.plugin, s.uuid(player), ServerPackets.bytes(s, body), 0)
                 == SoulCore.STATUS_OK;
     }
+
+    // ----- A bot plugin's player that ticks itself (nms.FakeActions)
+
+    @Override
+    public Vitals vitals(UUID id) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p)) {
+            return null;
+        }
+        return new Vitals(
+                (float) p.getHealth(),
+                (float) p.getAbsorptionAmount(),
+                p.getFoodLevel(),
+                p.getSaturation(),
+                p.getNoDamageTicks(),
+                p.isDead());
+    }
+
+    @Override
+    public void vitals(UUID id, Vitals before, Vitals now) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p)) {
+            return;
+        }
+        if (now.health() != before.health()) {
+            if (p.isDead() && now.health() > 0) {
+                p.spigot().respawn();
+            }
+            p.setHealth(now.health());
+        }
+        if (now.absorption() != before.absorption()) {
+            p.setAbsorptionAmount(now.absorption());
+        }
+        if (now.food() != before.food()) {
+            p.setFoodLevel(now.food());
+        }
+        if (now.saturation() != before.saturation()) {
+            p.setSaturation(now.saturation());
+        }
+    }
+
+    @Override
+    public void stance(UUID id, int slot, boolean sprinting, boolean sneaking) {
+        if (Layer.server.getPlayer(id) instanceof VPlayer p) {
+            if (p.getInventory().getHeldItemSlot() != slot) {
+                p.getInventory().setHeldItemSlot(slot);
+            }
+            p.setSprinting(sprinting);
+            p.setSneaking(sneaking);
+        }
+    }
+
+    @Override
+    public boolean sprinting(UUID id) {
+        return Layer.server.getPlayer(id) instanceof VPlayer p && p.isSprinting();
+    }
+
+    @Override
+    public void swing(UUID id, boolean offHand) {
+        if (Layer.server.getPlayer(id) instanceof VPlayer p) {
+            if (offHand) {
+                p.swingOffHand();
+            } else {
+                p.swingMainHand();
+            }
+        }
+    }
+
+    @Override
+    public boolean attack(UUID id, net.minecraft.world.entity.Entity target) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p)
+                || !(bukkitEntity(target) instanceof org.bukkit.entity.Entity victim)
+                || !victim.getWorld().equals(p.getWorld())) {
+            return false;
+        }
+        p.attack(victim);
+        return true;
+    }
+
+    @Override
+    public boolean hurt(UUID id, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p) || p.isDead()) {
+            return false;
+        }
+        var type = org.bukkit.Registry.DAMAGE_TYPE.get(org.bukkit.NamespacedKey.fromString(
+                source.typeHolder().unwrapKey().orElseThrow().identifier().toString()));
+        var built = org.bukkit.damage.DamageSource.builder(type);
+        if (source.getEntity() != null && bukkitEntity(source.getEntity()) instanceof org.bukkit.entity.Entity e) {
+            built.withCausingEntity(e);
+        }
+        if (source.getDirectEntity() != null
+                && bukkitEntity(source.getDirectEntity()) instanceof org.bukkit.entity.Entity e) {
+            built.withDirectEntity(e);
+        }
+        double before = p.getHealth() + p.getAbsorptionAmount();
+        p.damage(amount, built.build());
+        return p.isDead() || p.getHealth() + p.getAbsorptionAmount() < before;
+    }
+
+    @Override
+    public java.util.List<net.minecraft.world.effect.MobEffectInstance> effects(UUID id) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p)) {
+            return null;
+        }
+        java.util.List<net.minecraft.world.effect.MobEffectInstance> out = new java.util.ArrayList<>();
+        for (org.bukkit.potion.PotionEffect e : p.getActivePotionEffects()) {
+            var type = effectType(e.getType());
+            if (type != null) {
+                out.add(new net.minecraft.world.effect.MobEffectInstance(
+                        type, e.getDuration(), e.getAmplifier(), e.isAmbient(), e.hasParticles(), e.hasIcon()));
+            }
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effectType(
+            org.bukkit.potion.PotionEffectType type) {
+        return (net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>)
+                NmsRegistries.registryHolder("mob_effect", type.getKey());
+    }
+
+    private static org.bukkit.potion.PotionEffectType effectType(
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> type) {
+        return org.bukkit.Registry.EFFECT.get(org.bukkit.NamespacedKey.fromString(
+                type.unwrapKey().orElseThrow().identifier().toString()));
+    }
+
+    @Override
+    public boolean addEffect(UUID id, net.minecraft.world.effect.MobEffectInstance e) {
+        var type = effectType(e.getEffect());
+        return type != null
+                && Layer.server.getPlayer(id) instanceof VPlayer p
+                && PotionEffects.byItself(() -> p.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                        type, e.getDuration(), e.getAmplifier(), e.isAmbient(), e.isVisible(), e.showIcon())));
+    }
+
+    @Override
+    public boolean removeEffect(UUID id, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        if (!(Layer.server.getPlayer(id) instanceof VPlayer p)) {
+            return false;
+        }
+        if (effect == null) {
+            return PotionEffects.byItself(p::clearActivePotionEffects);
+        }
+        var type = effectType(effect);
+        return type != null
+                && p.hasPotionEffect(type)
+                && PotionEffects.byItself(() -> {
+                    p.removePotionEffect(type);
+                    return !p.hasPotionEffect(type);
+                });
+    }
+
+    @Override
+    public net.minecraft.world.damagesource.DamageSource lastDamage(UUID id) {
+        var last = Layer.server.getPlayer(id) instanceof VPlayer p ? p.getLastDamageCause() : null;
+        var source = last != null
+                ? last.getDamageSource()
+                : org.bukkit.damage.DamageSource.builder(org.bukkit.damage.DamageType.GENERIC)
+                        .build();
+        return (net.minecraft.world.damagesource.DamageSource) NmsBridge.damageSource(source);
+    }
+
+    @Override
+    public void tickFailed(UUID id, Throwable error) {
+        org.bukkit.entity.Player p = Layer.server.getPlayer(id);
+        var at = p == null ? null : p.getLocation();
+        String message = "Entity threw exception at "
+                + (at == null ? id : at.getWorld().getName() + ":" + at.getX() + "," + at.getY() + "," + at.getZ());
+        Layer.server.getLogger().log(java.util.logging.Level.SEVERE, message, error);
+        Layer.server
+                .getPluginManager()
+                .callEvent(new com.destroystokyo.paper.event.server.ServerExceptionEvent(
+                        new com.destroystokyo.paper.exception.ServerInternalException(message, error)));
+    }
 }

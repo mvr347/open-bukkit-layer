@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.openbukkit.abi.SoulCore;
@@ -20,6 +22,25 @@ import org.openbukkit.jvm.Native;
 /** The effects of an entity as Bukkit's, with those hidden behind them: read from the server or from saved data. */
 final class PotionEffects {
     private PotionEffects() {}
+
+    /** A bot plugin changes the effects of its player object itself, which Paper gives no cause. */
+    private static boolean itself;
+
+    /** The cause of an effect a plugin changes now. */
+    static EntityPotionEffectEvent.Cause cause() {
+        return itself ? EntityPotionEffectEvent.Cause.UNKNOWN : EntityPotionEffectEvent.Cause.PLUGIN;
+    }
+
+    /** Runs {@code change} of a player object's own effects. */
+    static boolean byItself(BooleanSupplier change) {
+        boolean outer = itself;
+        itself = true;
+        try {
+            return change.getAsBoolean();
+        } finally {
+            itself = outer;
+        }
+    }
 
     /** Whether both are the same but for what is hidden behind them: Vanilla does not count a new hidden one as added. */
     static boolean sameShown(PotionEffect a, PotionEffect b) {

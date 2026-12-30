@@ -21,7 +21,7 @@ path = "src/bin/bindgen.rs"
 
 [dependencies]
 # Pinned by commit; a newer ABI: set rev to that commit of dev.
-soulshale-abi = { git = "https://github.com/hthoene/soulshale", rev = "776c5dbd11422d850350a3874487536181aba28d" }
+soulshale-abi = { git = "https://github.com/hthoene/soulshale", rev = "bc5943d2cc08b7011ff06ca4d426d3c296a09617" }
 libloading = "0.8"
 jni-sys = "0.4"
 
@@ -31,6 +31,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_System_JobObjects",
+    "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }

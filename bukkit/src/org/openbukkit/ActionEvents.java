@@ -233,7 +233,7 @@ final class ActionEvents {
             case SoulEvents.EFFECT_CAUSE_WITHER_ROSE -> EntityPotionEffectEvent.Cause.WITHER_ROSE;
             case SoulEvents.EFFECT_CAUSE_NAUTILUS -> EntityPotionEffectEvent.Cause.NAUTILUS;
             case SoulEvents.EFFECT_CAUSE_PATROL_CAPTAIN -> EntityPotionEffectEvent.Cause.PATROL_CAPTAIN;
-            case SoulEvents.EFFECT_CAUSE_PLUGIN -> EntityPotionEffectEvent.Cause.PLUGIN;
+            case SoulEvents.EFFECT_CAUSE_PLUGIN -> PotionEffects.cause();
             default -> EntityPotionEffectEvent.Cause.UNKNOWN;
         };
     }

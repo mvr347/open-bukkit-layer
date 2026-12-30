@@ -68,6 +68,7 @@ final class ScenarioProbe implements CommandExecutor {
     private VoiceProbe voice;
     private volatile String asyncItem;
     private DeathAttributes deathAttributes;
+    private BotProbe bot;
     private InteractionProbe interaction;
     private PlayerInventory previousInventory;
     private ItemStack previousStack;
@@ -429,6 +430,16 @@ final class ScenarioProbe implements CommandExecutor {
             case "gone_equipment_result" -> goneEquipment.result();
             case "mob_inventories" -> listen(mobInventories = new MobInventoryProbe(plugin));
             case "mob_inventories_result" -> mobInventories.result();
+            case "bot" -> {
+                bot = new BotProbe(plugin, a[0]);
+                yield "started";
+            }
+            case "dragon_bar" -> dragonBar();
+            case "bot_result" -> bot.result();
+            case "bot_effects" -> bot.effects();
+            case "bot_hits" -> bot.hits();
+            case "bot_walk" -> bot.walk();
+            case "bot_effect" -> bot.effect(a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]));
             default -> Map.of("error", "unknown query " + kind);
         };
     }
@@ -579,6 +590,16 @@ final class ScenarioProbe implements CommandExecutor {
         return out;
     }
 
+    /** Who sees the bar of the End's dragon. */
+    private static List<String> dragonBar() {
+        return Bukkit.getWorlds().stream()
+                .filter(w -> w.getEnderDragonBattle() != null)
+                .flatMap(w -> w.getEnderDragonBattle().getBossBar().getPlayers().stream())
+                .map(Player::getName)
+                .sorted()
+                .toList();
+    }
+
     private static Object player(String name) {
         Player p = Bukkit.getPlayerExact(name);
         if (p == null) {
@@ -727,7 +748,7 @@ final class ScenarioProbe implements CommandExecutor {
                 rejected(inventory::getHeldItemSlot));
     }
 
-    private static Map<String, String> items(Inventory inv) {
+    static Map<String, String> items(Inventory inv) {
         Map<String, String> out = new TreeMap<>((x, y) -> Integer.compare(Integer.parseInt(x), Integer.parseInt(y)));
         if (inv.getType().name().equals("CRAFTING")) {
             return out;

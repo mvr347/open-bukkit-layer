@@ -1,4 +1,4 @@
-abi 1.4
+abi 1.5
 type PlaceholderFn = unsafeextern"C"fn(user:*mutc_void,player:*constUuid,params:Str,out:*constByteSink,)->Status
 type EconomyHasFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid,out:*mutBool)->Status
 type EconomyCreateFn = unsafeextern"C"fn(user:*mutc_void,account:Uuid)->Status
@@ -142,7 +142,7 @@ struct ServiceProvider size=48 align=8
   priority: u32 @8
   plugin: Str @16
   name: Str @32
-struct Services size=224 align=8
+struct Services size=232 align=8
   placeholder_register(plugin:PluginId,spec:In<PlaceholderSpec>) [host] @8
   placeholder_unregister(plugin:PluginId,namespace:Str) [host] @16
   placeholder_resolve(plugin:PluginId,player:Opt<Uuid>,text:Str,flags:u32)->Str [host] @24
@@ -170,3 +170,4 @@ struct Services size=224 align=8
   economy_payments_register(plugin:PluginId,spec:In<EconomyPaymentsSpec>) [host] @200
   economy_change_once(plugin:PluginId,economy:Str,payment:In<EconomyPayment>)->EconomyResult [host] @208
   economy_payment(plugin:PluginId,economy:Str,id:Uuid)->u32 [host] @216
+  economy_payments_saved(plugin:PluginId,payments:Items<Uuid>) [host] @224
