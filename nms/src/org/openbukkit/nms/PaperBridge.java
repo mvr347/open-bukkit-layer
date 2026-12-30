@@ -24,6 +24,16 @@ public final class PaperBridge {
     }
 
     /**
+     * {@code ServerPlayer.addAdditionalSaveData(output)}: on Paper, plugins' persistent data and what
+     * Paper keeps of an entity go with it. OpenInv leaves them out of what it saves otherwise.
+     */
+    public static void playerSaved(Object player, Object output) {
+        var kept = Nms.host().playerKeys(Own.FIELD.get((net.minecraft.world.entity.Entity) player));
+        kept.forEach((key, value) -> ((net.minecraft.world.level.storage.ValueOutput) output)
+                .store(key, net.minecraft.util.ExtraCodecs.NBT, value));
+    }
+
+    /**
      * Paper's {@code Entity.bukkitEntity} field: a plugin that puts its own {@code CraftPlayer}
      * there (OpenInv, for the players it loads) gets it back from {@code getBukkitEntity()}.
      */

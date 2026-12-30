@@ -479,7 +479,25 @@ final class PaperMemberTable {
 
     /** Classes Paper adds to Mojang's packages, built whole: name and class file. */
     static Map<String, java.util.function.Supplier<byte[]>> classes() {
-        return Map.of(ADVENTURE_VIEW, PaperMemberTable::adventureViewClass);
+        return Map.of(
+                ADVENTURE_VIEW, PaperMemberTable::adventureViewClass, TRACKED, PaperMemberTable::trackedInterface);
+    }
+
+    /** What Paper's {@code Entity} implements beside Mojang's interfaces ({@link EntityHooks} adds it). */
+    static final String TRACKED = "ca/spottedleaf/moonrise/patches/entity_tracker/EntityTrackerEntity";
+
+    /** {@link #TRACKED}, built here: its method returns a class that is private in Mojang's jar. */
+    private static byte[] trackedInterface() {
+        return ClassFile.of()
+                .build(
+                        ClassDesc.ofInternalName(TRACKED),
+                        cb -> cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT)
+                                .withMethod(
+                                        "moonrise$getTrackedEntity",
+                                        MethodTypeDesc.of(
+                                                ClassDesc.of("net.minecraft.server.level.ChunkMap$TrackedEntity")),
+                                        ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT,
+                                        m -> {}));
     }
 
     private static final String KNOCKBACK = "(DDDLnet/minecraft/world/damagesource/DamageSource;FZ";
@@ -709,7 +727,11 @@ final class PaperMemberTable {
                                 javaValue("equipmentSlotsByIndex", "()[Lnet/minecraft/world/entity/EquipmentSlot;")))),
                 add(
                         "net/minecraft/world/inventory/AbstractContainerMenu",
-                        List.of(),
+                        List.of(java(
+                                "net/minecraft/world/inventory/AbstractContainerMenu",
+                                "broadcastCarriedItem",
+                                "()V",
+                                "broadcastCarriedItem")),
                         List.of(new Field("checkReachable", "Z")),
                         List.of(init("checkReachable", "Z", CodeBuilder::iconst_1))),
                 add(

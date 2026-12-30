@@ -91,6 +91,11 @@ public final class Native {
     /** Address of {@code u64 upcall_loop(fn(int) -> int, u64 n)} (measurements). */
     public static long upcallLoop;
     /**
+     * Address of {@code i64 resident(usize start, usize len)} (resident.rs): how many bytes of a
+     * page-aligned address range are in memory, -1 when the system does not tell.
+     */
+    public static long resident;
+    /**
      * {@code mark_native_thread()} of the native library (thread_exit.rs), called once per thread
      * on its first upcall: on Windows the thread then leaves the JVM before it ends, outside the
      * system's loader lock. Null before {@link Boot#load} linked it.

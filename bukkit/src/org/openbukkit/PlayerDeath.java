@@ -95,7 +95,7 @@ final class PlayerDeath extends Events.State {
             exp = DyingEvents.reward(player);
         }
         String damageType = WorldEvents.key(e, SoulEvents.PlayerDeathEvent.damage_type);
-        WorldEvents.lastDamage(player, damageType, killer);
+        WorldEvents.lastDamage(player, damageType, killer, null);
         var event = new PlayerDeathEvent(
                 player, WorldEvents.source(damageType, killer), drops, exp, 0, 0, 0, message, message != null, keep);
         event.setKeepInventory(keep);

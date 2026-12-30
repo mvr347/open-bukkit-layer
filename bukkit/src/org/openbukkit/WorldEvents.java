@@ -503,10 +503,12 @@ final class WorldEvents {
 
     // ----- Entities
 
-    private static EntityDamageEvent.DamageCause cause(String damageType) {
+    /** The cause of a damage type where nothing tells who or what dealt it. */
+    static EntityDamageEvent.DamageCause cause(String damageType) {
         String t = damageType.substring(damageType.indexOf(':') + 1);
         String name = switch (t) {
-            case "player_attack", "mob_attack", "mob_attack_no_aggro", "sting", "spear" -> "ENTITY_ATTACK";
+            case "player_attack", "mob_attack", "mob_attack_no_aggro", "sting", "spear", "mace_smash" ->
+                "ENTITY_ATTACK";
             case "player_explosion", "explosion" -> "ENTITY_EXPLOSION";
             case "bad_respawn_point" -> "BLOCK_EXPLOSION";
             case "arrow",
@@ -518,16 +520,16 @@ final class WorldEvents {
                     "fireball",
                     "unattributed_fireball",
                     "wither_skull",
-                    "fireworks" -> "PROJECTILE";
-            case "fall", "ender_pearl" -> "FALL";
+                    "fireworks",
+                    "ender_pearl" -> "PROJECTILE";
+            case "fall" -> "FALL";
             case "in_fire" -> "FIRE";
             case "on_fire" -> "FIRE_TICK";
             case "lava" -> "LAVA";
-            case "hot_floor" -> "HOT_FLOOR";
-            case "campfire" -> "CAMPFIRE";
             case "drown" -> "DROWNING";
             case "starve" -> "STARVATION";
-            case "cactus", "sweet_berry_bush", "stalagmite", "sulfur_cube_hot" -> "CONTACT";
+            // Paper has no HOT_FLOOR and CAMPFIRE: a magma block and a campfire that hurt are a contact.
+            case "cactus", "sweet_berry_bush", "stalagmite", "hot_floor", "campfire", "sulfur_cube_hot" -> "CONTACT";
             case "in_wall" -> "SUFFOCATION";
             case "cramming" -> "CRAMMING";
             case "out_of_world" -> "VOID";
@@ -578,6 +580,73 @@ final class WorldEvents {
     }
 
     /**
+     * The cause of a hit by {@code damager} as on Paper: primed TNT is a block's explosion, a
+     * projectile is one whatever its damage, and a type that is not an entity's own way to hurt is
+     * an attack, such as the {@code indirect_magic} of a guardian's beam or of owned evoker fangs.
+     */
+    static EntityDamageEvent.DamageCause causeOfHit(String typeKey, Entity damager) {
+        if (DamageKind.explosion(typeKey)) {
+            return damager instanceof org.bukkit.entity.TNTPrimed
+                    ? EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                    : EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
+        }
+        if (damager instanceof org.bukkit.entity.Projectile) {
+            return damager instanceof org.bukkit.entity.ThrownPotion
+                    ? EntityDamageEvent.DamageCause.MAGIC
+                    : EntityDamageEvent.DamageCause.PROJECTILE;
+        }
+        return switch (typeKey) {
+            case "minecraft:thorns",
+                    "minecraft:sonic_boom",
+                    "minecraft:falling_stalactite",
+                    "minecraft:falling_block",
+                    "minecraft:falling_anvil",
+                    "minecraft:lightning_bolt",
+                    "minecraft:dragon_breath",
+                    "minecraft:magic",
+                    // its touch, which only servers since events 1.107 tell
+                    "minecraft:sulfur_cube_hot" -> cause(typeKey);
+            default -> EntityDamageEvent.DamageCause.ENTITY_ATTACK;
+        };
+    }
+
+    /**
+     * The cause of damage {@code causer} is behind when nothing tells what hit: the type names a
+     * projectile, and {@code indirect_magic} is a potion's unless the causer has magic of its own.
+     */
+    static EntityDamageEvent.DamageCause causeOfCauser(String typeKey, Entity causer) {
+        if (typeKey.equals("minecraft:indirect_magic")) {
+            return causer instanceof org.bukkit.entity.Guardian || causer instanceof org.bukkit.entity.Evoker
+                    ? EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                    : EntityDamageEvent.DamageCause.MAGIC;
+        }
+        EntityDamageEvent.DamageCause cause = cause(typeKey);
+        return DamageKind.explosion(typeKey) || cause == EntityDamageEvent.DamageCause.CUSTOM
+                ? causeOfHit(typeKey, causer)
+                : cause;
+    }
+
+    /**
+     * The cause Paper names at the damage itself, whatever its type and who did it
+     * ({@code knownCause}); null for damage whose type tells the cause.
+     */
+    static EntityDamageEvent.DamageCause knownCause(int origin) {
+        return switch (origin) {
+            case SoulEvents.DAMAGE_ORIGIN_POISON -> EntityDamageEvent.DamageCause.POISON;
+            case SoulEvents.DAMAGE_ORIGIN_MELTING -> EntityDamageEvent.DamageCause.MELTING;
+            case SoulEvents.DAMAGE_ORIGIN_SWEEP_ATTACK -> EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK;
+            case SoulEvents.DAMAGE_ORIGIN_DRY_OUT -> EntityDamageEvent.DamageCause.DRYOUT;
+            case SoulEvents.DAMAGE_ORIGIN_TOUCH -> EntityDamageEvent.DamageCause.CONTACT;
+            default -> null;
+        };
+    }
+
+    /** {@link #knownCause(int)} of the event {@code e}, whose record has its origin at {@code offset}. */
+    static EntityDamageEvent.DamageCause knownCause(MemorySegment e, long offset) {
+        return NativeProps.hasEvents107() ? knownCause(e.get(JAVA_INT, offset)) : null;
+    }
+
+    /**
      * What a damage type key of an event means to the API, parsed once per key: its type (null
      * for one the registry lacks) and that type's {@link DamageModifiers#tags}.
      */
@@ -607,26 +676,6 @@ final class WorldEvents {
             };
         }
 
-        /**
-         * The cause of a hit by {@code damager} as on Paper: primed TNT is a block's explosion, a
-         * projectile is one whatever its damage, and damage without a cause of its own an attack.
-         */
-        EntityDamageEvent.DamageCause causeOf(Entity damager) {
-            if (!explosion) {
-                if (damager instanceof org.bukkit.entity.Projectile) {
-                    return damager instanceof org.bukkit.entity.ThrownPotion
-                            ? EntityDamageEvent.DamageCause.MAGIC
-                            : EntityDamageEvent.DamageCause.PROJECTILE;
-                }
-                return cause == EntityDamageEvent.DamageCause.CUSTOM
-                        ? EntityDamageEvent.DamageCause.ENTITY_ATTACK
-                        : cause;
-            }
-            return damager instanceof org.bukkit.entity.TNTPrimed
-                    ? EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
-                    : EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
-        }
-
         private static synchronized void remember(int key, DamageKind kind) {
             // keys from 65536 on are parsed each time
             if (key <= 0 || key >= 1 << 16) {
@@ -638,6 +687,20 @@ final class WorldEvents {
             }
             cache[key] = kind;
             known = cache;
+        }
+    }
+
+    /** A hit the victim's own {@code hurtServer} refuses: Paper fires no event for it. */
+    private static final class RefusedDamage extends Events.State {
+        private RefusedDamage(MemorySegment e) {
+            super(e);
+        }
+
+        @Override
+        void stage(EventPriority p) {
+            if (p != EventPriority.MONITOR) {
+                cancel(true);
+            }
         }
     }
 
@@ -664,7 +727,7 @@ final class WorldEvents {
         }
 
         @SuppressWarnings("removal")
-        static Damage of(MemorySegment e) {
+        static Events.State of(MemorySegment e) {
             if (!RestingEvents.heard(SoulEvents.EVENT_ENTITY_DAMAGE)) {
                 return null;
             }
@@ -697,10 +760,27 @@ final class WorldEvents {
             // source's causing entity and the projectile's shooter. Without one in the world any more, who caused it.
             Entity damager = direct != null ? direct : attacker;
             // An explosion nobody made has no cause of its own, as on Paper.
-            EntityDamageEvent.DamageCause cause = damager != null
-                    ? kind.causeOf(damager)
-                    : kind.explosion ? EntityDamageEvent.DamageCause.CUSTOM : kind.cause;
+            EntityDamageEvent.DamageCause known = knownCause(e, SoulEvents.EntityDamageEvent.origin);
+            EntityDamageEvent.DamageCause cause = known != null
+                    ? known
+                    : damager != null
+                            ? direct != null ? causeOfHit(typeKey, direct) : causeOfCauser(typeKey, attacker)
+                            : kind.explosion ? EntityDamageEvent.DamageCause.CUSTOM : kind.cause;
             DamageSource built = source.build();
+            if (victim instanceof VPlayer
+                    && NmsMode.running()
+                    && org.openbukkit.nms.Nms.hurtsItself(victim.getUniqueId())) {
+                // A bot plugin's player decides about the hit before the event, as on Paper.
+                float own = org.openbukkit.nms.Nms.ownHurt(
+                        victim.getUniqueId(), NmsBridge.damageSource(built), (float) amount);
+                if (Float.isNaN(own)) {
+                    return new RefusedDamage(e);
+                }
+                if (own != (float) amount) {
+                    amount = own;
+                    e.set(JAVA_FLOAT, SoulEvents.EntityDamageEvent.amount, own);
+                }
+            }
             // with the server's own reductions as modifiers: getFinalDamage is what it takes
             DamageModifiers.Modifiers m = victim instanceof LivingEntity living
                     ? DamageModifiers.reported(e, living, kind.type, kind.tags, amount)
@@ -716,7 +796,7 @@ final class WorldEvents {
                 event = ProtectionEvents.byBlock(e, w, victim, typeKey, cause, built, amount, m);
                 if (event == null) {
                     // An attacker that is gone by now still counts.
-                    if (attackerId.equals(NIL) && directId.equals(NIL)) {
+                    if (known == null && attackerId.equals(NIL) && directId.equals(NIL)) {
                         cause = causeOfNobody(typeKey);
                     }
                     event = m != null
@@ -762,12 +842,15 @@ final class WorldEvents {
      * from the death's damage type, so {@code getLastDamageCause} answers in death handlers.
      */
     @SuppressWarnings("removal")
-    static void lastDamage(Entity victim, String typeKey, Entity killer) {
+    static void lastDamage(Entity victim, String typeKey, Entity killer, EntityDamageEvent.DamageCause known) {
         if (VEntity.hasLastDamage(victim.getUniqueId())) {
             return;
         }
-        EntityDamageEvent.DamageCause cause =
-                killer == null && DamageKind.explosion(typeKey) ? EntityDamageEvent.DamageCause.CUSTOM : cause(typeKey);
+        EntityDamageEvent.DamageCause cause = known != null
+                ? known
+                : killer != null
+                        ? causeOfCauser(typeKey, killer)
+                        : DamageKind.explosion(typeKey) ? EntityDamageEvent.DamageCause.CUSTOM : cause(typeKey);
         DamageSource source = source(typeKey, killer);
         VEntity.rememberDamage(
                 victim.getUniqueId(),
@@ -884,7 +967,7 @@ final class WorldEvents {
             Entity killer = entity(w, uuid(e, SoulEvents.EntityDropsEvent.killer), null);
             int exp = Math.max(0, e.get(JAVA_INT, SoulEvents.EntityDropsEvent.experience));
             String damageType = key(e, SoulEvents.EntityDropsEvent.damage_type);
-            lastDamage(victim, damageType, killer);
+            lastDamage(victim, damageType, killer, null);
             EntityDeathEvent event = new EntityDeathEvent(
                     victim, source(damageType, killer), stacks(e, SoulEvents.EntityDropsEvent.drops), exp);
             mobDeathDefaults(event, victim);

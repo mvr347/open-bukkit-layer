@@ -7,6 +7,7 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.openbukkit.abi.SoulData;
 import org.openbukkit.jvm.Native;
+import org.openbukkit.nms.NmsHost;
 
 /**
  * The proxy settings of soulshale.toml as plugins see them. They are in memory only: no file of the
@@ -42,6 +43,12 @@ public final class ProxySettings {
             out.set("settings", null);
         }
         return out;
+    }
+
+    /** What Paper's {@code proxies} section says: with a proxy, the forwarding is BungeeCord's or Velocity's. */
+    static NmsHost.ProxySetup setup(boolean proxied, boolean onlineMode) {
+        boolean bungee = proxied && rule("proxy.bungeecord", false);
+        return new NmsHost.ProxySetup(bungee, proxied && !bungee, rule("proxy.online-mode", true), onlineMode);
     }
 
     /** As Paper: the server checks the accounts, or the proxy in front of it does. */

@@ -55,6 +55,7 @@ final class NmsEntities {
         try {
             if (Own.FIELD.get(e) instanceof VEntity view && view.shadow == e) {
                 view.shadow = null;
+                PacketEntities.adopted(view);
             }
         } catch (IllegalAccessException x) {
             throw new IllegalStateException(x);

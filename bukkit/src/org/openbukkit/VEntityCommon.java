@@ -25,31 +25,6 @@ public abstract class VEntityCommon extends VEntityBase {
     }
 
     @Override
-    public double getX() {
-        return getLocation().getX();
-    }
-
-    @Override
-    public double getY() {
-        return getLocation().getY();
-    }
-
-    @Override
-    public double getZ() {
-        return getLocation().getZ();
-    }
-
-    @Override
-    public float getYaw() {
-        return getLocation().getYaw();
-    }
-
-    @Override
-    public float getPitch() {
-        return getLocation().getPitch();
-    }
-
-    @Override
     public org.bukkit.block.BlockFace getFacing() {
         // Vanilla's getMotionDirection: Direction.fromYRot, a minecart's turned clockwise (its opposite's when flipped)
         int turn =
@@ -274,7 +249,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason getEntitySpawnReason() {
-        return VWorldGaps.Unspawned.isUnspawned(this) ? null : VEntityTraits.spawnReason(this);
+        return packetOnly() || VWorldGaps.Unspawned.isUnspawned(this) ? null : VEntityTraits.spawnReason(this);
     }
 
     /** Paper's: spawned by a monster spawner (trial spawners are not). */
@@ -286,7 +261,7 @@ public abstract class VEntityCommon extends VEntityBase {
     /** Where the entity entered the world first (Paper's origin, saved with it); null for one the server did not see spawn. */
     @Override
     public Location getOrigin() {
-        return VWorldGaps.Unspawned.isUnspawned(this) ? null : VEntityTraits.origin(this);
+        return packetOnly() || VWorldGaps.Unspawned.isUnspawned(this) ? null : VEntityTraits.origin(this);
     }
 
     @Override
@@ -342,7 +317,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     /** Whether a world has the entity on Paper too: not before the end of its spawn event, nor once it left. */
     final boolean inWorld() {
-        return !VWorldGaps.Unspawned.isUnspawned(this) && !hidden(uuid) && !removed();
+        return !packetOnly() && !VWorldGaps.Unspawned.isUnspawned(this) && !hidden(uuid) && !removed();
     }
 
     /** As Paper's {@code spawnAt} of an entity a world has: it is there now, without a teleport event. */
@@ -381,7 +356,7 @@ public abstract class VEntityCommon extends VEntityBase {
     @Override
     public boolean isTicking() {
         // As Paper: whether entities tick where it is or last was, in the world or not
-        Location at = there() ? getLocation() : lastSeen();
+        Location at = packetOnly() || there() ? getLocation() : lastSeen();
         if (at == null || !(at.getWorld() instanceof VWorld world)) return false;
         var s = Native.scratch();
         MemorySegment out = s.alloc(4);
@@ -405,6 +380,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public org.bukkit.util.Vector getVelocity() {
+        if (packetOnly()) return PacketEntities.velocity((VEntity) this);
         boolean kept = this instanceof VPlayerProps p && p.answersKept();
         if (!kept) checkReadable();
         if (freshUntilSpawn()) return new org.bukkit.util.Vector();
@@ -435,6 +411,10 @@ public abstract class VEntityCommon extends VEntityBase {
         double x = velocity.getX();
         double y = velocity.getY();
         double z = velocity.getZ();
+        if (packetOnly()) {
+            PacketEntities.setVelocity((VEntity) this, velocity);
+            return;
+        }
         // A bolt not in the world yet keeps a fresh entity's motion: setting that changes nothing.
         if (velocity.isZero() && freshUntilSpawn()) return;
         if (LoginPlayer.of(this) instanceof LoginPlayer login) {
@@ -552,6 +532,10 @@ public abstract class VEntityCommon extends VEntityBase {
         if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
             throw new IllegalArgumentException(Float.isFinite(yaw) ? "pitch not finite" : "yaw not finite");
         }
+        if (packetOnly()) {
+            PacketEntities.turn((VEntity) this, Location.normalizeYaw(yaw), Location.normalizePitch(pitch));
+            return;
+        }
         if (VWorldGaps.Unspawned.isUnspawned(this)) {
             lastYaw = Location.normalizeYaw(yaw);
             lastPitch = Location.normalizePitch(pitch);
@@ -602,6 +586,10 @@ public abstract class VEntityCommon extends VEntityBase {
         var state = VWorldGaps.Unspawned.state(this);
         if (state != null) {
             state.discard();
+            return;
+        }
+        if (packetOnly()) {
+            PacketEntities.remove((VEntity) this);
             return;
         }
         if (VEntityBody.standKilledQuietly(this) && !there()) {
@@ -755,7 +743,7 @@ public abstract class VEntityCommon extends VEntityBase {
      * object); {@code health}: its health too (not of one that died, which has none).
      */
     final void keepRemoved(boolean unloaded, boolean health) {
-        if (removedData != null || VWorldGaps.Unspawned.isUnspawned(this)) return;
+        if (removedData != null || packetOnly() || VWorldGaps.Unspawned.isUnspawned(this)) return;
         try {
             getLocation();
             Object[] now = dataNow();
@@ -963,6 +951,7 @@ public abstract class VEntityCommon extends VEntityBase {
     public Entity getVehicle() {
         if (removedData != null) return UnloadedEntities.vehicle(this);
         if (LoginPlayer.of(this) != null || VWorldGaps.Unspawned.isUnspawned(this)) return null;
+        if (packetOnly()) return PacketEntities.vehicle((VEntity) this);
         checkReadable();
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Uuid.SIZE);
@@ -983,6 +972,7 @@ public abstract class VEntityCommon extends VEntityBase {
     @Override
     public boolean leaveVehicle() {
         if (!isInsideVehicle()) return false;
+        if (packetOnly()) return PacketEntities.dismount((VEntity) this);
         if (UnloadedEntities.left(this)) return UnloadedEntities.act(this, VEntity::leaveVehicle);
         PaperRefusals.syncEvent(
                 getVehicle() instanceof org.bukkit.entity.Vehicle ? "VehicleExitEvent" : "EntityDismountEvent");
@@ -1016,6 +1006,9 @@ public abstract class VEntityCommon extends VEntityBase {
             // Paper's detached vehicle: the mount events still fire (the server's do in the world)
             return riders.contains(passenger) || ApiEvents.mount(passenger, this) && riders.add(passenger);
         }
+        if (packetOnly() || passenger instanceof VEntity v && v.packetOnly()) {
+            return passenger instanceof VEntity rider && PacketEntities.mount(rider, (VEntity) this);
+        }
         var s = Native.scratch();
         if (VWorldGaps.Unspawned.isUnspawned(this)
                 || VWorldGaps.Unspawned.isUnspawned(passenger)
@@ -1036,7 +1029,7 @@ public abstract class VEntityCommon extends VEntityBase {
             return true;
         }
         checkSession();
-        if ((left || there()) && equals(passenger.getVehicle())) {
+        if ((left || packetOnly() || there()) && equals(passenger.getVehicle())) {
             passenger.leaveVehicle();
         }
         // as Paper: true also when it did not ride this entity
@@ -1150,7 +1143,7 @@ public abstract class VEntityCommon extends VEntityBase {
     @Override
     public net.kyori.adventure.text.Component customName() {
         var s = Native.scratch();
-        if (removedData != null || VEntityKinds.detached(this) != null)
+        if (removedData != null || packetOnly() || VEntityKinds.detached(this) != null)
             return VTileState.textOf(nbt().get("CustomName"));
         checkReadable();
         int[] status = new int[1];
@@ -1173,7 +1166,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public void customName(net.kyori.adventure.text.Component name) {
-        if (removedData != null || VEntityKinds.detached(this) != null) {
+        if (removedData != null || packetOnly() || VEntityKinds.detached(this) != null) {
             if (name == null) VEntityKinds.removeField(this, "CustomName");
             else VEntityKinds.merge(this, "CustomName", VEntityKinds.textNbt(name));
             return;
@@ -1477,6 +1470,7 @@ public abstract class VEntityCommon extends VEntityBase {
     /** Paper's: removed, or a living entity without health (its death animation plays). */
     public boolean isDead() {
         if (dying || outside) return true;
+        if (packetOnly()) return !PacketEntities.alive((VEntity) this);
         if (staying && !Ctx.mine()) return false;
         if (removed()) {
             // Paper's is not dead while its chunk is only hidden

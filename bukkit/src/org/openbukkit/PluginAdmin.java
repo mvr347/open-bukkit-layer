@@ -492,7 +492,7 @@ final class PluginAdmin {
                     error(" is no file name of a plugin."),
                     text(" Give the name of a .jar in the plugins folder."));
         }
-        File jar = pluginsDir().resolve(file).toFile();
+        File jar = Layer.pluginsDir().resolve(file).toFile();
         if (!jar.isFile()) {
             return refuse(who, error("There is no file "), faulty("plugins/" + file), error("."));
         }
@@ -644,12 +644,6 @@ final class PluginAdmin {
 
     // ----- Plugin files
 
-    private static Path pluginsDir() {
-        return Path.of(System.getProperty("openbukkit.jvm.dir"))
-                .toAbsolutePath()
-                .getParent();
-    }
-
     private static Layer.Candidate describe(File jar) {
         try {
             return layer().describe(jar);
@@ -661,7 +655,7 @@ final class PluginAdmin {
 
     /** The jar in the plugins folder of the plugin {@code name} (any case), or null. */
     private static Layer.Candidate onDisk(String name) {
-        File[] jars = pluginsDir().toFile().listFiles((d, n) -> n.endsWith(".jar"));
+        File[] jars = Layer.pluginsDir().toFile().listFiles((d, n) -> n.endsWith(".jar"));
         if (jars == null) {
             return null;
         }

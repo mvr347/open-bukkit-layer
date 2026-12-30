@@ -46,6 +46,10 @@ typedef struct SoulItemTypeInfo SoulItemTypeInfo;
 typedef struct SoulGameInfo SoulGameInfo;
 typedef struct SoulBlockStateInfo SoulBlockStateInfo;
 typedef struct SoulBlockStateFacts SoulBlockStateFacts;
+typedef struct SoulPackChange SoulPackChange;
+typedef struct SoulPackProblem SoulPackProblem;
+typedef struct SoulPackCheckDone SoulPackCheckDone;
+typedef struct SoulPackCheckSpec SoulPackCheckSpec;
 typedef struct SoulSubscribeSpec SoulSubscribeSpec;
 typedef struct SoulCustomEvent SoulCustomEvent;
 typedef struct SoulPlayerJoinEvent SoulPlayerJoinEvent;
@@ -53,6 +57,7 @@ typedef struct SoulLoginEvent SoulLoginEvent;
 typedef struct SoulPlayerConfigureEvent SoulPlayerConfigureEvent;
 typedef struct SoulResourcePacksOut SoulResourcePacksOut;
 typedef struct SoulPlayerTextEvent SoulPlayerTextEvent;
+typedef struct SoulChatPiecesOut SoulChatPiecesOut;
 typedef struct SoulChatRendererOut SoulChatRendererOut;
 typedef struct SoulChatRenderRequest SoulChatRenderRequest;
 typedef struct SoulPlayerMove SoulPlayerMove;
@@ -266,6 +271,8 @@ typedef struct SoulPlayersSavedEvent SoulPlayersSavedEvent;
 typedef struct SoulBanChangeEvent SoulBanChangeEvent;
 typedef struct SoulReportEvent SoulReportEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
+typedef struct SoulReloadFinishEvent SoulReloadFinishEvent;
+typedef struct SoulPaymentsSavedEvent SoulPaymentsSavedEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
 typedef struct SoulSender SoulSender;
@@ -295,6 +302,8 @@ typedef struct SoulPlayerPosition SoulPlayerPosition;
 typedef struct SoulClickCallbackSpec SoulClickCallbackSpec;
 typedef struct SoulKnownPlayer SoulKnownPlayer;
 typedef struct SoulRespawnPoint SoulRespawnPoint;
+typedef struct SoulProfileLookupDone SoulProfileLookupDone;
+typedef struct SoulProfileLookupSpec SoulProfileLookupSpec;
 typedef struct SoulTeamInfo SoulTeamInfo;
 typedef struct SoulObjectiveInfo SoulObjectiveInfo;
 typedef struct SoulScoreInfo SoulScoreInfo;
@@ -326,6 +335,7 @@ typedef struct SoulGoalInfo SoulGoalInfo;
 typedef struct SoulPathPoint SoulPathPoint;
 typedef struct SoulWorldCreate SoulWorldCreate;
 typedef struct SoulGeneratorEntry SoulGeneratorEntry;
+typedef struct SoulSnapshotProgress SoulSnapshotProgress;
 typedef struct SoulWorldInfo SoulWorldInfo;
 typedef struct SoulWeatherInfo SoulWeatherInfo;
 typedef struct SoulBorderInfo SoulBorderInfo;
@@ -427,6 +437,8 @@ typedef struct SoulMapUpdate SoulMapUpdate;
 typedef struct SoulServerLink SoulServerLink;
 typedef struct SoulPlaceSpec SoulPlaceSpec;
 typedef struct SoulTemplateInfo SoulTemplateInfo;
+typedef struct SoulTrimDone SoulTrimDone;
+typedef struct SoulTrimJobSpec SoulTrimJobSpec;
 typedef struct SoulTrimWorld SoulTrimWorld;
 typedef struct SoulTrimRegion SoulTrimRegion;
 typedef struct SoulTrimChunk SoulTrimChunk;
@@ -603,6 +615,9 @@ typedef struct SoulItems_MerchantOffer { const SoulMerchantOffer *ptr; size_t le
 
 /** An array the caller passes. */
 typedef struct SoulItems_ModProperty { const SoulModProperty *ptr; size_t len; } SoulItems_ModProperty;
+
+/** An array the caller passes. */
+typedef struct SoulItems_PackProblem { const SoulPackProblem *ptr; size_t len; } SoulItems_PackProblem;
 
 /** An array the caller passes. */
 typedef struct SoulItems_PatternKey { const SoulPatternKey *ptr; size_t len; } SoulItems_PatternKey;
@@ -785,6 +800,9 @@ typedef struct SoulListSink_MerchantOffer { uint32_t size; void *state; void (*p
 typedef struct SoulListSink_ObjectiveInfo { uint32_t size; void *state; void (*push)(void *state, const SoulObjectiveInfo *item); } SoulListSink_ObjectiveInfo;
 
 /** Receives a list one element after another. */
+typedef struct SoulListSink_PackProblem { uint32_t size; void *state; void (*push)(void *state, const SoulPackProblem *item); } SoulListSink_PackProblem;
+
+/** Receives a list one element after another. */
 typedef struct SoulListSink_PathPoint { uint32_t size; void *state; void (*push)(void *state, const SoulPathPoint *item); } SoulListSink_PathPoint;
 
 /** Receives a list one element after another. */
@@ -924,6 +942,11 @@ typedef SoulStatus (*SoulChangeFn)(void *user, SoulContext *ctx, const SoulPlugi
 typedef SoulStatus (*SoulRegistryEntryFn)(void *user, SoulStr registry, SoulStr entry, SoulStr json, const SoulTextOut *out);
 
 /**
+ * Since 1.15. Takes how a check ended (`PackCheckSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulPackCheckDoneFn)(void *user, SoulContext *ctx, const SoulPackCheckDone *done);
+
+/**
  * An event handler; `event` points to the record of the event's kind.
  */
 typedef SoulStatus (*SoulEventFn)(void *user, SoulContext *ctx, SoulEventHeader *event);
@@ -942,6 +965,15 @@ typedef SoulStatus (*SoulChatRenderFn)(void *user, SoulContext *ctx, const SoulC
 typedef void (*SoulChatRendererSetFn)(void *state, SoulContext *ctx, SoulChatRenderFn render, void *user);
 
 /**
+ * Since 1.105. Adds `text` to a chat line (`ChatPiecesOut`); `ctx` is the handler's
+ * context, `side` one of `chat_side`, `format` one of `text_format`. The host copies
+ * the text. `crate::status::INVALID_ARGUMENT` for an unknown side or format or a
+ * context that is not the handler's, `crate::status::LIMIT` for more than 16 additions
+ * of one plugin to one message or a text above 8 KiB.
+ */
+typedef SoulStatus (*SoulChatPieceAddFn)(void *state, SoulContext *ctx, uint32_t side, int32_t order, SoulStr text, uint32_t format);
+
+/**
  * Since 1.44. Offers a resource pack (`ResourcePacksOut`), with the fields of
  * `ResourcePackSpec` (`push_resource_pack`); the host copies them.
  * `crate::status::INVALID_ARGUMENT` for a missing or too long URL or a hash that is
@@ -950,7 +982,10 @@ typedef void (*SoulChatRendererSetFn)(void *state, SoulContext *ctx, SoulChatRen
 typedef SoulStatus (*SoulResourcePackAddFn)(void *state, SoulUuid id, SoulStr url, SoulStr hash, SoulText prompt, SoulBool required);
 
 /**
- * Runs a command; `result` receives the command's result value.
+ * Runs a command; `result` receives the command's result value. Since 1.20 a plugin that
+ * another one hosts (WebAssembly) may answer
+ * `interop_status::BUSY` when it did nothing: the
+ * server tells the sender to try again, in place of Vanilla's general error.
  */
 typedef SoulStatus (*SoulCommandFn)(void *user, SoulContext *ctx, const SoulCommandInvocation *invocation, int32_t *result);
 
@@ -977,6 +1012,11 @@ typedef void (*SoulProgramOutputFn)(void *user, const SoulProgramOutput *output)
  * without one.
  */
 typedef SoulStatus (*SoulClickCallbackFn)(void *user, SoulContext *ctx, SoulUuid player, SoulStr payload);
+
+/**
+ * Since 1.38. Takes how a lookup ended (`ProfileLookupSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulProfileLookupDoneFn)(void *user, SoulContext *ctx, const SoulProfileLookupDone *done);
 
 /**
  * Asks a plugin goal whether it should run (non-zero: yes).
@@ -1251,6 +1291,11 @@ typedef SoulStatus (*SoulTransformBlockFn)(void *user, SoulBlockPos pos, SoulBlo
  * and may replace its SNBT through `data_out` (an unreadable one keeps the old).
  */
 typedef SoulStatus (*SoulTransformEntityFn)(void *user, SoulStr data, const SoulTextOut *data_out, SoulBool *keep);
+
+/**
+ * Since 1.3. Takes how a job ended (`TrimJobSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulTrimDoneFn)(void *user, SoulContext *ctx, const SoulTrimDone *done);
 
 /**
  * Writes the value of a placeholder of the provider's namespace to `out`: `params` is
@@ -2254,6 +2299,113 @@ struct SoulBlockStateFacts {
 };
 
 /**
+ * Since 1.14. A change of the selected data packs (`check_packs`, `reload_packs`).
+ */
+struct SoulPackChange {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * One of `pack_action`.
+     */
+    uint32_t action;
+    /**
+     * Bits of `pack_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The id of the pack as `data_packs` names it (`file/my-pack`); empty for `RELOAD`.
+     */
+    SoulStr pack;
+    /**
+     * The id of the pack `pack_flag::BEFORE` and `pack_flag::AFTER` mean; empty
+     * without them. It must be selected, or new in the folder.
+     */
+    SoulStr beside;
+};
+
+/**
+ * Since 1.14. Something wrong in the data packs. Without paths of the machine.
+ */
+struct SoulPackProblem {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Bits of `pack_effect`.
+     */
+    uint32_t effect;
+    /**
+     * The pack with the file (`file/my-pack`); empty when no single file is to blame.
+     */
+    SoulStr pack;
+    /**
+     * The file, relative to the pack (`data/shop/recipe/coin.json`, `pack.mcmeta`);
+     * empty when it is not known.
+     */
+    SoulStr file;
+    /**
+     * The registry (`minecraft:recipe`, `minecraft:function`, `minecraft:dimension`);
+     * empty when it is not known.
+     */
+    SoulStr registry;
+    /**
+     * The entry (`shop:coin`), `#shop:coins` for a tag; empty when it is not known.
+     */
+    SoulStr id;
+    /**
+     * Why, in English; at most 1 KiB.
+     */
+    SoulStr message;
+};
+
+/**
+ * Since 1.15. What a check of `Data::begin_check_packs` found.
+ */
+struct SoulPackCheckDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, or why the check found nothing out (`status::ERROR`).
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * What `check_packs` lists. The records are `size` bytes apart.
+     */
+    SoulItems_PackProblem problems;
+};
+
+/**
+ * Since 1.15. Who gets the end of a check (`Data::begin_check_packs`).
+ */
+struct SoulPackCheckSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulPackCheckDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * A handler to add (`subscribe`).
  */
 struct SoulSubscribeSpec {
@@ -2338,6 +2490,10 @@ struct SoulPlayerJoinEvent {
      * Replaces the message; an empty text shows none.
      */
     const SoulTextOut *message_out;
+    /**
+     * Since 1.108. For `PLAYER_LEAVE` one of `leave_reason`; 0 for `PLAYER_JOIN`.
+     */
+    uint32_t reason;
 };
 
 /**
@@ -2544,6 +2700,35 @@ struct SoulPlayerTextEvent {
      * has no effect on what players see.
      */
     SoulBool unlogged;
+    /**
+     * Since 1.105. `PLAYER_CHAT` (null for commands): adds texts in front of and behind
+     * the line, which several plugins can do for one message.
+     */
+    const SoulChatPiecesOut *pieces_out;
+};
+
+/**
+ * Since 1.105. Where a `PLAYER_CHAT` handler adds to the chat line. The additions stand
+ * around the finished line, whoever wrote it (the server, `text_out`, a renderer), and
+ * every viewer and the log get the same ones. On each side they stand from left to right
+ * by `order`, then by the id of their plugin, then in the order the plugin added them;
+ * the order of the handlers plays no part. The message stays signed, its text and
+ * signature do not change. With `profile = "vanilla"` such a line goes out as a system
+ * message. Handlers do not see each other's additions.
+ */
+struct SoulChatPiecesOut {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Passed to `add`.
+     */
+    void *state;
+    /**
+     * Adds one text.
+     */
+    SoulChatPieceAddFn add;
 };
 
 /**
@@ -3259,6 +3444,11 @@ struct SoulPlayerDeathEvent {
      * component; empty when none did: the screen shows `full_message` then.
      */
     SoulStr screen_message;
+    /**
+     * Since 1.107. One of `damage_origin`, as for
+     * `EntityDamageEvent::origin`.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -3976,6 +4166,11 @@ struct SoulEntityDamageEvent {
      * `key::NONE` for none.
      */
     SoulKey direct_kind;
+    /**
+     * Since 1.107. One of `damage_origin`: what dealt the damage where `damage_type`
+     * names something wider, as `magic` for poison.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -4078,6 +4273,10 @@ struct SoulEntityDyingEvent {
      * changeable.
      */
     double revive_health;
+    /**
+     * Since 1.107. One of `damage_origin`, as for `EntityDamageEvent::origin`.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -9342,6 +9541,55 @@ struct SoulReloadEvent {
 };
 
 /**
+ * `RESOURCES_RELOAD_FINISH`. Since 1.104.
+ */
+struct SoulReloadFinishEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * One of `reload_cause`.
+     */
+    uint32_t cause;
+    /**
+     * 1 when the reload failed: the data and the selection of the last reload that
+     * worked stay. 0 when the new data is in use.
+     */
+    uint32_t failed;
+    /**
+     * The number of the reload: what `data.reload_packs` wrote.
+     */
+    uint64_t number;
+    /**
+     * What was left out and, when the reload `failed`, what it failed for
+     * (`pack_effect::FAILS_RELOAD` of `soulshale.data`). At most 1,000, those it failed
+     * for first; the last one then says how many more there are. The records are `size`
+     * bytes apart.
+     */
+    SoulItems_PackProblem problems;
+};
+
+/**
+ * `ECONOMY_PAYMENTS_SAVED`. Since 1.106.
+ */
+struct SoulPaymentsSavedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The id of the plugin whose economy keeps the payments. Compare it too: another
+     * economy may have a payment with the same number.
+     */
+    SoulStr economy;
+    /**
+     * The numbers of the payments, each once.
+     */
+    SoulItems_Uuid payments;
+};
+
+/**
  * One node of a command tree.
  */
 struct SoulCommandNode {
@@ -9711,6 +9959,11 @@ struct SoulProgramSender {
      * Passed to `permission` and `output`; in use until `CLOSED` was delivered.
      */
     void *user;
+    /**
+     * Since 1.21 (a smaller record has none). Bits of `program_sender_flag`; unknown
+     * ones are refused with `status::INVALID_ARGUMENT`.
+     */
+    uint32_t flags;
 };
 
 /**
@@ -10296,6 +10549,51 @@ struct SoulRespawnPoint {
      * sets it.
      */
     SoulBool forced;
+};
+
+/**
+ * Since 1.38. How a lookup of `Players::begin_lookup_profile` ended.
+ */
+struct SoulProfileLookupDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, else why there is no profile, as `lookup_profile` answers it:
+     * `status::NOT_FOUND`, `status::LIMIT` or `status::ERROR`.
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * The JSON object `lookup_profile` answers; empty unless `status` is OK.
+     */
+    SoulStr profile;
+};
+
+/**
+ * Since 1.38. Who gets the end of a lookup (`Players::begin_lookup_profile`).
+ */
+struct SoulProfileLookupSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulProfileLookupDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
 };
 
 /**
@@ -11281,9 +11579,10 @@ struct SoulWorldCreate {
     uint32_t environment;
     /**
      * `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
-     * `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
-     * dimension whose generator it takes, or a named plugin generator
-     * (`plugin:<name>[:<id>]`); empty for `normal`.
+     * `single_biome_surface` (Vanilla's preset: plains in the overworld), since 1.37
+     * `pattern` (columns of blocks that repeat endlessly, described by
+     * `generator_settings`), the key of a dimension whose generator it takes, or a named
+     * plugin generator (`plugin:<name>[:<id>]`); empty for `normal`.
      */
     SoulStr generator;
     /**
@@ -11322,10 +11621,32 @@ struct SoulWorldCreate {
      * `environment` with this biome everywhere. As on Paper, a plugin generator leaves
      * `structure_overrides` out.
      *
+     * With `pattern` (since 1.37) they are needed and describe a cell that repeats along X
+     * and Z:
+     *
+     * - `size`: its blocks along X and Z, `[39, 39]`, each 1 to 1024.
+     * - `offset`: the block, X and Z, where a cell begins; `[0, 0]` without it.
+     * - `columns`: the different columns, 65,536 at most, each with its `biome` (else
+     *   plains) and its `layers` from the bottom of the world up, 4064 blocks at most:
+     *   `{"block": "minecraft:oak_stairs[facing=east]", "height": 1}`. What is above the
+     *   top of the world is left out. A block with a block entity (a chest, a sign) is a
+     *   mistake. Instead of `block` a layer may have
+     *   `"mix": [["minecraft:stone", 50], ["minecraft:andesite", 30]], "seed": 7`: a fixed
+     *   hash of the seed (else 0) and the position chooses the block by the weights, which
+     *   make 1,000,000 together at most (`docs/plugins-worlds.md` has the hash).
+     * - `rows`: along Z, `{"repeat": 7, "columns": [[7, 1], [32, 0]]}`: `repeat` (else 1)
+     *   times the same row, which along X has 7 blocks of the column 1 (the second), then
+     *   32 of the column 0. Rows and runs have to fill `size` exactly.
+     *
+     * The server keeps the description in the world's folder and makes the chunks alone:
+     * the plugin is not needed any more. A world whose description is missing or damaged
+     * does not open, and servers without 1.37 refuse the world.
+     *
      * Any mistake in them is `status::INVALID_ARGUMENT` with the reason before a file
      * is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
      * structure set, a wrong type or height, or a generator without settings. The world
-     * keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+     * keeps them in its `world_gen_settings.dat` as Vanilla does (a `pattern` in a file of
+     * its own). A world created before
      * keeps its own; they are not read then.
      */
     SoulStr generator_settings;
@@ -11360,8 +11681,29 @@ struct SoulGeneratorEntry {
      * `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
      * only with the name of a Bukkit plugin that has a generator:
      * `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+     *
+     * With `soulshale.slots` 1.20 also an id its plugin offers (`slots.generator_ids`), in an
+     * entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>` for a Bukkit plugin.
      */
     SoulStr name;
+};
+
+/**
+ * Since 1.35. How far a copy of `snapshot` or `snapshot_limited` is.
+ */
+struct SoulSnapshotProgress {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The bytes copied so far. Never falls.
+     */
+    uint64_t done;
+    /**
+     * The bytes to copy; 0 while the copy waits for its save. Stays the same afterwards.
+     */
+    uint64_t total;
 };
 
 /**
@@ -13399,6 +13741,10 @@ struct SoulGenDensity {
  * A chunk populator: runs on generated chunks after a stage of the built-in
  * generation, from many threads at once, also while the plugin is in another call (the
  * lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
+ *
+ * For chunks of an area (`worldgen.area_open`) it runs on the thread that calls
+ * `area_generate`, inside that call. For chunks of the world it runs on any generation
+ * thread, on many at once, also on one that waits for the chunk.
  */
 struct SoulPopulatorSpec {
     /**
@@ -13421,6 +13767,10 @@ struct SoulPopulatorSpec {
      * Since 1.19. Chooses the worlds it runs in; null for every world.
      */
     SoulPopulatorAppliesFn applies;
+    /**
+     * Since 1.21. Bits of `populator_flag`.
+     */
+    uint32_t flags;
 };
 
 /**
@@ -14561,6 +14911,76 @@ struct SoulTemplateInfo {
 };
 
 /**
+ * Since 1.3. What became of a job of `Trim::begin_remove_chosen` or
+ * `Trim::begin_restore`.
+ */
+struct SoulTrimDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, or why the job ended early, as the blocking function would answer.
+     * What was done before that stays done and is counted below.
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * The trim: the one given, or the one the job made. Empty when it came to none.
+     */
+    SoulStr run;
+    /**
+     * Of a removal, one `trim_keep` for each chunk, in the order given;
+     * `trim_keep::LOADED` for one the job did not come to. Empty for an undo.
+     */
+    SoulItems_u32 results;
+    /**
+     * Chunks removed or put back.
+     */
+    uint64_t changed;
+    /**
+     * Of an undo: chunks left as they are (`TrimRestored::present`).
+     */
+    uint64_t present;
+    /**
+     * Of an undo: undo files that are damaged and were skipped.
+     */
+    uint32_t damaged;
+    /**
+     * Non-zero when the world or the server went away: `results` has no meaning, a chunk
+     * may be in the world, in the undo store or in both, which the server settles when
+     * the world opens again.
+     */
+    SoulBool gone;
+};
+
+/**
+ * Since 1.3. Who gets the end of a job (`Trim::begin_remove_chosen`,
+ * `Trim::begin_restore`).
+ */
+struct SoulTrimJobSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulTrimDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * A world as a trim needs it (`Trim::world`).
  */
 struct SoulTrimWorld {
@@ -14579,7 +14999,8 @@ struct SoulTrimWorld {
     /**
      * Non-zero when a plugin generator makes its chunks (`Trim::generator`): it may not
      * make removed chunks the same way again, so the server removes none, except the ones
-     * the generator's own plugin chooses (`Trim::remove_chosen`).
+     * the generator's own plugin chooses (`Trim::remove_chosen`). Also in a world of the
+     * server's generator `pattern`, where any plugin may choose them.
      */
     SoulBool plugin_generator;
     /**
@@ -15724,7 +16145,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 13
+#define SOUL_DATA_MINOR 15
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -15968,6 +16389,72 @@ struct SoulData {
      * lowest value, which never changes. Any thread; also in `load`.
      */
     SoulStatus (*set_attribute_max)(SoulPluginId plugin, SoulKey attribute, double max);
+    /**
+     * Since 1.14. What a reload and the next start of the server would make of `change`;
+     * nothing for data packs without a mistake. Changes nothing: the packs in use and the
+     * selection stay, and nothing is written but a folder below `cache/`, which goes at the
+     * end. At most 1,000 problems, those that make something fail first; the last one then
+     * says how many more there are.
+     *
+     * A mistake can cause others: an entry that names a broken one is listed too. For each
+     * dimension only the first error of its generator is found. The problem is about the
+     * entry with the mistake, such as a biome or a density function, once for all dimensions
+     * that use it; one of the dimension itself has the dimension as `id`. Fix it, then
+     * check again.
+     *
+     * Not found: what plugins' generators and `modify_registry` make of the packs, which
+     * both run only at a start; mistakes, other than broken JSON, in what the start reads
+     * only where it is used (villager trades, a feature no biome has); and saved chunks
+     * with a biome that goes with a disabled pack.
+     *
+     * The caller waits until it is done, about as long as a `/reload`, and with packs that
+     * have biomes, dimensions or other data only a start reads, as long as the start needs
+     * for them. It needs the memory for a second set of game data meanwhile. So never from
+     * a callback: `status::WRONG_OWNER` where the caller must not wait, which is
+     * everywhere but in a background task or a thread of the plugin. One check at a time:
+     * `status::LIMIT` while another one runs.
+     *
+     * `status::NOT_FOUND`: no such pack; one whose `pack.mcmeta` is missing or broken is
+     * a problem of the list instead. `status::INVALID_ARGUMENT`: an unknown action or
+     * flag, a `pack` with `RELOAD`, a pack that needs features the world lacks, a feature
+     * pack to disable, or a pack `beside` that is not selected. `status::WRONG_PHASE`: the server is not running.
+     */
+    /* Tier: extension. */
+    SoulStatus (*check_packs)(SoulPluginId plugin, const SoulPackChange *change, const SoulListSink_PackProblem *out);
+    /**
+     * Since 1.14. Starts a reload of the data packs with `change` and writes its number. It
+     * loads beside the ticks. `RESOURCES_RELOAD_FINISH` with that number tells whether the
+     * new data is in use and what was left out, or why not; then the data and the selection
+     * of the last reload that worked stay. Every reload has a number, also those of commands
+     * and other plugins. The event does not come for a reload the server's stop cuts off.
+     *
+     * Any thread. The event can come before the call returns when the call comes from a
+     * thread outside the global owner: call it on the global owner, or hold a lock over the
+     * call that the handler takes too.
+     *
+     * A disabled pack with dimensions or biomes of its own has them until the server
+     * restarts. After that such a dimension is not loaded; its files stay.
+     *
+     * `status::NOT_FOUND`: no such pack, or one whose `pack.mcmeta` is missing or broken;
+     * the message says why. `status::INVALID_ARGUMENT`: as `check_packs`, and
+     * `pack_flag::PATH`. `status::DENIED`: `commands.blocked` has `reload`, or
+     * `datapack enable` or `datapack disable` for these. `status::LIMIT`: 4 reloads, of whoever
+     * started them, have not ended yet; nothing happens then, so try again after the next
+     * `RESOURCES_RELOAD_FINISH`.
+     * `status::WRONG_PHASE`: the server is not running.
+     */
+    /* Tier: extension. */
+    SoulStatus (*reload_packs)(SoulPluginId plugin, const SoulPackChange *change, uint64_t *out);
+    /**
+     * Since 1.15. `check_packs` that does not wait: the check runs on a thread of the server's
+     * own, and `done` of `spec` gets what it found, as a task on the global owner. Any thread,
+     * also in a callback.
+     *
+     * Refused at once, without a call of `done` or `drop`: as `check_packs`, but never
+     * `status::WRONG_OWNER`. `status::LIMIT` while a check runs, of whoever began it.
+     */
+    /* Tier: extension. */
+    SoulStatus (*begin_check_packs)(SoulPluginId plugin, const SoulPackChange *change, const SoulPackCheckSpec *spec);
 };
 
 /**
@@ -15976,7 +16463,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 103
+#define SOUL_EVENTS_MINOR 108
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16073,7 +16560,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 19
+#define SOUL_COMMANDS_MINOR 21
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -16083,7 +16570,9 @@ struct SoulCommands {
      * a tick at its next tick and sends every player its command tree again. A top-level
      * name of a server command replaces it, also `stop` and `op` (the server's stays as
      * `minecraft:<name>`); one of an earlier plugin stays with that plugin. Neither is an
-     * error: `Commands::taken_commands` lists the names the plugin did not get.
+     * error: `Commands::taken_commands` lists the names the plugin did not get. A plugin
+     * that runs in a sandbox (WebAssembly) replaces no command of the server: its command is
+     * then only there as `<plugin>:<name>`, and `taken_commands` lists the name.
      * `Commands::remove` removes a tree; adding one of the name again afterwards replaces
      * it.
      */
@@ -16334,7 +16823,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 36
+#define SOUL_PLAYERS_MINOR 38
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -16702,6 +17191,8 @@ struct SoulPlayers {
      * `properties` as `profile_properties` gives them, the format `set_profile` takes.
      * Waits for the services: call it from a background task or the plugin's own threads;
      * `status::WRONG_OWNER` from another callback unless `profile_flag::CACHED`.
+     * `begin_lookup_profile` does not wait: the better one in
+     * a sandbox, where a plugin that waits can hold the server.
      * `status::NOT_FOUND` for an unknown account (or, cached only, one the server does
      * not know), `status::LIMIT` when rate-limited, `status::ERROR` when the services
      * do not answer, `status::INVALID_ARGUMENT` without name and UUID, for an invalid
@@ -16887,6 +17378,31 @@ struct SoulPlayers {
      * at the next start.
      */
     SoulStatus (*save_soon)(SoulPluginId plugin, SoulUuid player, uint64_t *out);
+    /**
+     * Since 1.37. Replaces the player's whole advancement progress without its effects, for
+     * plugins that keep a player's progress more than once, e.g. for each group of worlds:
+     * no rewards (experience, items, recipes, functions), no chat message, no toast and no
+     * event. `progress` is the `advancements` object of `records`:
+     * `{"minecraft:story/root": {"crafting_table": 1766456000000}}`, with when each
+     * criterion was obtained (epoch milliseconds). What it does not name the player no
+     * longer has; `{}` takes everything. Advancements and criteria the server does not
+     * know are left out. The client gets the changes at once, and what the player lacks
+     * now it can earn from now on, with its rewards. Rewards it had already earned at the
+     * call and not yet got still come. `status::INVALID_ARGUMENT` for other JSON, and
+     * then nothing changes; `status::WRONG_PHASE` as in `records`.
+     */
+    SoulStatus (*set_advancements)(SoulContext *ctx, SoulUuid player, SoulStr progress);
+    /**
+     * Since 1.38. `lookup_profile` that does not wait: `done` of `spec` gets the profile, as a
+     * task on the global owner, also when the server knew the answer already. Any thread, also
+     * in a callback. A thread of the server's own asks the services.
+     *
+     * Refused at once, without a call of `done` or `drop`: `status::INVALID_ARGUMENT` as in
+     * `lookup_profile`, and `status::LIMIT` while 32 lookups of the plugin have not ended
+     * (one ends when its `done` returned). Everything else `done` hears, also the
+     * `status::LIMIT` of the requests of all plugins.
+     */
+    SoulStatus (*begin_lookup_profile)(SoulPluginId plugin, SoulStr name, SoulUuid id, uint32_t flags, const SoulProfileLookupSpec *spec);
 };
 
 /**
@@ -17370,7 +17886,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 38
+#define SOUL_ENTITIES_MINOR 39
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -17934,7 +18450,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 34
+#define SOUL_WORLDS_MINOR 38
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18006,7 +18522,9 @@ struct SoulWorlds {
      */
     SoulStatus (*spawn)(SoulContext *ctx, SoulWorldHandle world, SoulLocation *out);
     /**
-     * Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there.
+     * Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there. In the main
+     * world the compasses of the players online point to it at once, but for those with a
+     * target of `players.set_compass_target`; since 1.38 `set_spawn_silently` leaves all.
      */
     SoulStatus (*set_spawn)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *to);
     /**
@@ -18325,8 +18843,8 @@ struct SoulWorlds {
      *
      * The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
      * the copy is complete, or why there is none. An error, a stop or a crash leaves no part
-     * of it under `name`. Until the event no world unloads (`unload` answers as during a
-     * backup) and a save with `flush` waits for the copy.
+     * of it under `name`. Until the event `world` does not unload (`unload` answers as during
+     * a backup). Saves go on and wait at most for the files they change themselves.
      *
      * `status::INVALID_ARGUMENT` for an invalid name, `status::NOT_FOUND` for a world
      * that is not loaded. `status::DENIED`, with the reason in the error, for the name of
@@ -18395,6 +18913,40 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*last_save)(SoulPluginId plugin, SoulWorldHandle world, int64_t *out);
+    /**
+     * Since 1.35. `snapshot` that copies at most `bytes_per_second` on average; 0 for no limit,
+     * else at least 1 MiB (`status::INVALID_ARGUMENT`). Files that share their blocks with
+     * the original cost no time and are not slowed down. What a save is about to change is
+     * copied at once, also beyond the limit, so no save waits for the limit.
+     */
+    SoulStatus (*snapshot_limited)(SoulPluginId plugin, SoulWorldHandle world, SoulStr name, uint64_t bytes_per_second);
+    /**
+     * Since 1.35. How far the copy to `name` is, from any thread. `status::NOT_FOUND` when
+     * none runs: before the call, and from the moment `create` can open it. `done` equal to
+     * `total` can last a while: the files are then being written out.
+     */
+    SoulStatus (*snapshot_progress)(SoulPluginId plugin, SoulStr name, SoulSnapshotProgress *out);
+    /**
+     * Since 1.36. The block states at many scattered positions, in any order: `out` gets for
+     * each of `positions` what `blocks.get` answers there, much cheaper than one call each. A
+     * position above or below the world in a loaded chunk is `minecraft:void_air`. Where
+     * `blocks.get` fails with `status::NOT_LOADED` (the chunk is not loaded, or the position
+     * is outside the world's coordinate limits) it is
+     * `block_state::NONE`, and the others are read. Loads
+     * nothing. Whole boxes: `blocks.get_box`.
+     *
+     * `status::WRONG_OWNER` and `status::NOT_FOUND` for the whole call as in `blocks.get`,
+     * for a world the callback does not own and one that is not loaded. `status::LIMIT` for
+     * more than `query_limits::MAX_STATES_AT` positions, `status::INVALID_ARGUMENT` for
+     * `out` of another length; nothing is written then.
+     */
+    SoulStatus (*states_at)(SoulContext *ctx, SoulWorldHandle world, SoulItems_BlockPos positions, SoulItemsMut_BlockState out);
+    /**
+     * Since 1.38. `set_spawn` that tells no client (Bukkit's `World.setSpawnLocation`): the
+     * compasses of the players online keep their target until the client is told the spawn
+     * again, when the player respawns, changes its world or joins.
+     */
+    SoulStatus (*set_spawn_silently)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *to);
 };
 
 /**
@@ -18699,7 +19251,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 17
+#define SOUL_CHUNKS_MINOR 19
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -18918,7 +19470,7 @@ struct SoulChunks {
      * not loaded. Updates can run on further than that and load chunks as they do in
      * Vanilla: hold the 3x3 chunks around it. `status::LIMIT` for more than
      * `chunk_limits::MAX_UPDATE_BLOCKS` marked blocks. `status::INVALID_ARGUMENT` for an
-     * unknown flag, a mask without 64 words, a section named twice or outside the world's
+     * unknown flag or combination of flags, a mask without 64 words, a section named twice or outside the world's
      * height. Nothing runs when it fails. Events answer as for `write`.
      */
     SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
@@ -19093,6 +19645,24 @@ struct SoulChunks {
      * world's level.
      */
     SoulStatus (*holds)(SoulContext *ctx, SoulWorldHandle world, const SoulListSink_ChunkHold *out);
+    /**
+     * Since 1.19. Computes the light of loaded chunks (packed as `Chunks::force_loaded`
+     * packs them) anew from their blocks and those around them, whatever light they hold, to
+     * repair wrong light. It runs in the background like the light of changed blocks; the
+     * players who see the chunks get what changed, and the chunks are saved again. They stay
+     * loaded until it is done. Nothing tells the end; `light` shows it.
+     *
+     * The chunks around them keep their light: name them too when it is wrong as well.
+     * Blocks may change meanwhile. Works in every `CHUNK_LOAD`, for its chunk.
+     *
+     * `status::NOT_LOADED` when one of them is not loaded, `status::LIMIT` when more than
+     * `chunk_limits::MAX_RELIGHT` would wait (one that waits already counts
+     * once) or the list is longer,
+     * `status::INVALID_ARGUMENT` for one outside the world's coordinate limits,
+     * `status::UNSUPPORTED` when the server's light engine cannot do it. Nothing is
+     * computed then.
+     */
+    SoulStatus (*relight)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks);
 };
 
 /**
@@ -19926,7 +20496,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 19
+#define SOUL_SLOTS_MINOR 21
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -19938,6 +20508,8 @@ struct SoulSlots {
     SoulStatus (*generator)(SoulPluginId plugin, const SoulGeneratorSpec *spec);
     /**
      * Adds a chunk populator (`load` only; several per server, in load order).
+     * `status::INVALID_ARGUMENT` for an unknown stage or flag and for
+     * `populator_flag::BIOMES` with `gen_stage::AFTER_SURFACE`.
      */
     SoulStatus (*populator)(SoulPluginId plugin, const SoulPopulatorSpec *spec);
     /**
@@ -19973,6 +20545,18 @@ struct SoulSlots {
      * (`GeneratorSpec::densities`); `status::ERROR` when the name is taken.
      */
     SoulStatus (*density_function)(SoulPluginId plugin, const SoulDensityFunctionSpec *spec);
+    /**
+     * Since 1.20. The ids the plugin's own generator `name` offers, each for
+     * `plugin:<name>:<id>`: `worlds.generators` lists them behind the generator. They replace
+     * the earlier ones; an empty list takes them back. Only a hint: a world may choose any
+     * other id. From any thread, once the generator is registered.
+     *
+     * `status::NOT_FOUND` for a name this plugin did not register.
+     * `status::INVALID_ARGUMENT`, and nothing changes, for more than 1024 ids and for one
+     * that is empty, longer than 256 bytes or has control characters. An id given twice
+     * counts once.
+     */
+    SoulStatus (*generator_ids)(SoulPluginId plugin, SoulStr name, SoulItems_Str ids);
 };
 
 /**
@@ -19988,7 +20572,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 8
+#define SOUL_HOSTING_MINOR 9
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -20104,6 +20688,16 @@ struct SoulHosting {
      * thread, after the last `ready` returned.
      */
     SoulStatus (*set_join_gate)(SoulPluginId plugin, SoulPluginId child, const SoulJoinGate *gate);
+    /**
+     * Since 1.9. The calls through `ctx`, the context of a running callback of the hosting
+     * plugin, count for `child` from now on: for a callback in which it runs code of the
+     * child, such as its `enable` and `disable`. What the child then stores, registers or
+     * says for itself is its own, and it has a child's limits; the callback may reach what it
+     * could before. 0, the end of the callback and the child's removal end it.
+     * `status::NOT_FOUND` for no child of the called plugin, `status::WRONG_PHASE` for the
+     * context of a thread (the child asks for one of its own, `scheduler.thread_ctx`).
+     */
+    SoulStatus (*speak_for)(SoulContext *ctx, SoulPluginId child);
 };
 
 /**
@@ -20234,7 +20828,10 @@ struct SoulMaps {
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
  * planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
- * `area_structure`).
+ * `area_structure`). Since 1.4 an area can leave out chunk populators
+ * (`area_flag::NO_POPULATORS`, `area_flag::NO_OWN_POPULATORS`): it is the ground as it
+ * generates without them, not the world minus what they made, as features placed after a
+ * populator saw its blocks in the world.
  *
  * The answers of the functions for areas and structure starts mean the same in each of them, so that a plugin can
  * tell people what to do:
@@ -20255,7 +20852,7 @@ struct SoulMaps {
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 3
+#define SOUL_WORLDGEN_MINOR 4
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -20292,10 +20889,14 @@ struct SoulWorldgen {
      * many calls work as may (`area_limits`), it waits for a place within `max_ms`; its
      * progress is then unchanged if none got free.
      *
+     * The generator's steps and the chunk populators run on the calling thread, inside this
+     * call.
+     *
      * `area_status::BUSY` while another thread works on the area.
-     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when the
-     * world's generation calls plugins (a plugin's generator, chunk populators): use a
-     * thread of the plugin's own there. `status::ERROR` once a step failed: the area has
+     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when this
+     * area's generation calls plugins (a plugin's generator, chunk populators): the area is
+     * unchanged then, go on with it on a thread of the plugin's own. In a world with a
+     * built-in generator `area_flag::NO_POPULATORS` avoids it. `status::ERROR` once a step failed: the area has
      * lost its chunks and can only be released. `status::NOT_FOUND` also when the area
      * was released or its world unloaded meanwhile.
      */
@@ -20781,15 +21382,18 @@ struct SoulStructures {
  * removal by the world's owner after the undo store has the chunks, the undo store, and
  * the backup before a first trim.
  *
- * Every function is `[global]` and may block for a long time (it reads and writes files
- * and waits for the world's owner): call it from a thread of the plugin's own or a background
- * task that runs without the plugin's lock (any of a concurrent plugin,
- * `task_flag::CONCURRENT` in a serialized one),
- * never from another callback. `Trim::places`, `Trim::run_create`, `Trim::remove`,
- * `Trim::remove_chosen`, `Trim::restore` and `Trim::backup` answer
- * `status::WRONG_OWNER` at once anywhere else, and always to a plugin that another one hosts
- * (WebAssembly): the world's tick may wait for the plugin's lock while they wait for the
- * world. Servers up to 0.1.0-beta.40 could hang there.
+ * Every function is `[global]`. `Trim::places`, `Trim::remove`, `Trim::remove_chosen`,
+ * `Trim::restore` and `Trim::backup` wait for the world, maybe for long: call them from a
+ * thread of the plugin's own or a background task that runs without the plugin's lock (any of a
+ * concurrent plugin, `task_flag::CONCURRENT` in a
+ * serialized one). Anywhere else they answer `status::WRONG_OWNER` at once, and always to a
+ * plugin that another one hosts (WebAssembly): the world's tick may wait for the plugin's
+ * lock while they wait for the world. Servers up to 0.1.0-beta.40 could hang there.
+ * `Trim::begin_remove_chosen` and `Trim::begin_restore` do the same work without a wait,
+ * from everywhere.
+ *
+ * The others wait for no world since 1.3, but read and write files: a background task is the
+ * place for `Trim::regions`, `Trim::scan_region` and `Trim::poi_places`.
  *
  * The undo stores are `trim/` in the server folder, one folder per trim with
  * the plugin's `run.json` (written through `Trim::run_write`) and the records the
@@ -20797,12 +21401,14 @@ struct SoulStructures {
  * `status::UNSUPPORTED` for worlds whose chunks a plugin generator makes. Since 1.2 the
  * plugin that registered the generator, by name or in the `chunk-generator` slot, may use
  * the first and the last there, while the generator is neither missing nor failed;
- * `bukkit:` generators stay refused.
+ * `bukkit:` generators stay refused. In worlds of the server's generator `pattern`
+ * (`soulshale.worlds` 1.37) the first and the last work for every plugin, `Trim::remove`
+ * for none.
  */
 /* Tier: extension. */
 #define SOUL_TRIM_NAME "soulshale.trim"
 #define SOUL_TRIM_MAJOR 1
-#define SOUL_TRIM_MINOR 2
+#define SOUL_TRIM_MINOR 3
 struct SoulTrim {
     uint32_t size;
     uint16_t major;
@@ -20815,7 +21421,7 @@ struct SoulTrim {
      * The id of the plugin generator that makes the world's chunks; empty for the
      * server's own generation. `chunk-generator:<plugin id>` for the plugin that fills the
      * `chunk-generator` slot, in the worlds it generates; servers up to 0.1.0-beta.39 answer
-     * empty there.
+     * empty there. `pattern` in a world of the server's generator of that name.
      */
     SoulStatus (*generator)(SoulPluginId plugin, SoulWorldHandle world, SoulStrBuf *out);
     /**
@@ -20872,7 +21478,11 @@ struct SoulTrim {
      */
     SoulStatus (*run_write)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run, SoulBytes json);
     /**
-     * Deletes a trim's undo store: its chunks can no longer be put back.
+     * Deletes a trim's undo store: its chunks can no longer be put back. While a removal or
+     * undo runs in the world, or a job that names the trim waits, it answers
+     * `interop_status::BUSY` and deletes nothing: at
+     * once where `Trim::remove` would be refused, else after up to a minute. Before 1.3 it
+     * waited everywhere and answered `status::ERROR`.
      */
     SoulStatus (*run_remove)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run);
     /**
@@ -20933,6 +21543,36 @@ struct SoulTrim {
      * twice or `results` of another length.
      */
     SoulStatus (*remove_chosen)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run, SoulItems_i64 chunks, SoulItemsMut_u32 results, SoulTrimRemoved *out);
+    /**
+     * Since 1.3. `Trim::remove_chosen` that does not wait, from any thread and callback:
+     * the server removes the chunks on a thread of its own, one job after another and region
+     * by region, and `spec.done` gets the end. `chunks` may be of any regions, 1 to 16384.
+     * With an empty `run` the job makes a new trim with `json` (a JSON object, or empty for
+     * `{}`) as its `run.json`, which is on the disk before the first chunk goes: after a crash
+     * or an update the plugin finds it with `Trim::runs` although `done` never came. With a
+     * `run`, `json` is empty.
+     *
+     * The job runs even when the plugin is disabled meanwhile: its trim is in the undo store.
+     * It belongs to the world it was asked for: when that is not loaded any more as the job
+     * begins, `done` gets `status::NOT_FOUND` and nothing changes. When a region fails, the
+     * job ends there.
+     *
+     * Refused at once, without a call of `done` or `drop`: `status::INVALID_ARGUMENT` for a
+     * chunk named twice or outside the world's limits, no or too many chunks and `json` that is
+     * no object;
+     * `status::NOT_FOUND` for an unknown world or trim; `status::UNSUPPORTED` as for
+     * `Trim::remove_chosen`; `status::LIMIT` when 4 jobs of the plugin wait already;
+     * `status::WRONG_PHASE` while the server stops.
+     */
+    SoulStatus (*begin_remove_chosen)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run, SoulBytes json, SoulItems_i64 chunks, const SoulTrimJobSpec *spec);
+    /**
+     * Since 1.3. `Trim::restore` of all undo files of trim `run` that does not wait, else as
+     * `Trim::begin_remove_chosen`. A damaged undo file is skipped and counted.
+     *
+     * What the plugin still has of a removed chunk (a capture, an area, a backup) must not be
+     * written into the world after an undo: its containers would be there twice.
+     */
+    SoulStatus (*begin_restore)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run, const SoulTrimJobSpec *spec);
 };
 
 /**
@@ -21011,7 +21651,7 @@ struct SoulBackups {
 /* Tier: common. */
 #define SOUL_SERVICES_NAME "soulshale.services"
 #define SOUL_SERVICES_MAJOR 1
-#define SOUL_SERVICES_MINOR 4
+#define SOUL_SERVICES_MINOR 5
 struct SoulServices {
     uint32_t size;
     uint16_t major;
@@ -21195,6 +21835,18 @@ struct SoulServices {
      * days: do not ask for older ones.
      */
     SoulStatus (*economy_payment)(SoulPluginId plugin, SoulStr economy, SoulUuid id, uint32_t *out);
+    /**
+     * Since 1.5. The plugin's economy tells that the payments with these numbers are
+     * `payment_state::SAVED` now: only after the `fsync` or commit that wrote them, once for
+     * each payment, and those of one write in one call. Plugins hear of it with
+     * `ECONOMY_PAYMENTS_SAVED` (`soulshale.events`) in the next tick. From any thread, also
+     * under the lock of the books and inside `EconomyPaymentsSpec::pay`: it only notes them,
+     * and while nobody listens not even that.
+     *
+     * `status::DENIED` without an economy provider of the plugin, `status::LIMIT` when more
+     * than 65,536 numbers of the plugin would wait for the tick: none of these is told then.
+     */
+    SoulStatus (*economy_payments_saved)(SoulPluginId plugin, SoulItems_Uuid payments);
 };
 
 /**
@@ -21623,6 +22275,27 @@ struct SoulInterop {
 #define SOUL_CHANGE_RESULT_FAILED 3u
 
 /**
+ * Since 1.14. What a `PackChange` does to the selected data packs.
+ */
+#define SOUL_PACK_ACTION_RELOAD 0u
+#define SOUL_PACK_ACTION_ENABLE 1u
+#define SOUL_PACK_ACTION_DISABLE 2u
+
+/**
+ * Since 1.14. Flags of `PackChange`.
+ */
+#define SOUL_PACK_FLAG_PATH 1u
+#define SOUL_PACK_FLAG_BEFORE 2u
+#define SOUL_PACK_FLAG_AFTER 4u
+
+/**
+ * Since 1.14. Bits: what a `PackProblem` leads to.
+ */
+#define SOUL_PACK_EFFECT_FAILS_RELOAD 1u
+#define SOUL_PACK_EFFECT_FAILS_START 2u
+#define SOUL_PACK_EFFECT_LEFT_OUT 4u
+
+/**
  * Flags of `BlockTypeInfo`.
  */
 #define SOUL_BLOCK_TYPE_FLAG_AIR 1u
@@ -22003,6 +22676,8 @@ struct SoulInterop {
 #define SOUL_EVENT_PLAYERS_SAVED 2578u
 #define SOUL_EVENT_BAN_CHANGE 2579u
 #define SOUL_EVENT_REPORT_FINISH 2580u
+#define SOUL_EVENT_RESOURCES_RELOAD_FINISH 2581u
+#define SOUL_EVENT_ECONOMY_PAYMENTS_SAVED 2582u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -22155,6 +22830,21 @@ struct SoulInterop {
 #define SOUL_CHAT_FORMAT_CHAT_LINE 2u
 
 /**
+ * Since 1.105. Where an addition to a chat line stands (`ChatPiecesOut`).
+ */
+#define SOUL_CHAT_SIDE_BEFORE 0u
+#define SOUL_CHAT_SIDE_AFTER 1u
+
+/**
+ * Since 1.108. Why a player left (`PlayerJoinEvent::reason`). Later versions may add
+ * values: treat one you do not know like `DISCONNECTED`.
+ */
+#define SOUL_LEAVE_REASON_DISCONNECTED 0u
+#define SOUL_LEAVE_REASON_KICKED 1u
+#define SOUL_LEAVE_REASON_TIMED_OUT 2u
+#define SOUL_LEAVE_REASON_ERRONEOUS_STATE 3u
+
+/**
  * Since 1.50. What becomes of a dead player's level and experience
  * (`PlayerDeathEvent::level_fate`).
  */
@@ -22255,6 +22945,16 @@ struct SoulInterop {
 #define SOUL_REGAIN_REASON_WITHER_SPAWN 6u
 #define SOUL_REGAIN_REASON_WITHER 7u
 #define SOUL_REGAIN_REASON_CUSTOM 8u
+
+/**
+ * Since 1.107. What dealt damage where its type names something wider (`EntityDamageEvent::origin`).
+ */
+#define SOUL_DAMAGE_ORIGIN_TYPE 0u
+#define SOUL_DAMAGE_ORIGIN_POISON 1u
+#define SOUL_DAMAGE_ORIGIN_MELTING 2u
+#define SOUL_DAMAGE_ORIGIN_SWEEP_ATTACK 3u
+#define SOUL_DAMAGE_ORIGIN_DRY_OUT 4u
+#define SOUL_DAMAGE_ORIGIN_TOUCH 5u
 
 /**
  * What sets an entity on fire (`CombustEvent::cause`).
@@ -22679,7 +23379,7 @@ struct SoulInterop {
 #define SOUL_COMMAND_SENDER_RCON 1u
 
 /**
- * What reloaded the server's data packs (`ReloadEvent::cause`).
+ * What reloaded the server's data packs (`ReloadEvent::cause`, `ReloadFinishEvent::cause`).
  */
 #define SOUL_RELOAD_CAUSE_COMMAND 0u
 #define SOUL_RELOAD_CAUSE_PLUGIN 1u
@@ -22807,6 +23507,11 @@ struct SoulInterop {
 #define SOUL_PROGRAM_FLAG_NOT_RUN 8u
 
 /**
+ * Flags of `ProgramSender::flags`. Since 1.21.
+ */
+#define SOUL_PROGRAM_SENDER_FLAG_QUIET 1u
+
+/**
  * Who has a registered permission node when no provider decides.
  */
 #define SOUL_PERMISSION_DEFAULT_FALSE 0u
@@ -22902,7 +23607,8 @@ struct SoulInterop {
 #define SOUL_EQUIPMENT_SLOT_SADDLE 7u
 
 /**
- * Since 1.21. Bits of the `flags` of `Players::lookup_profile`.
+ * Since 1.21. Bits of the `flags` of `Players::lookup_profile` and
+ * `Players::begin_lookup_profile`.
  */
 #define SOUL_PROFILE_FLAG_TEXTURES 1u
 #define SOUL_PROFILE_FLAG_CACHED 2u
@@ -23258,6 +23964,10 @@ struct SoulInterop {
 #define SOUL_PROP_BULLET_TARGET 297u
 #define SOUL_PROP_OWNER 298u
 #define SOUL_PROP_LEASH_HOLDER 299u
+#define SOUL_PROP_PUSHED_ON_CLIENT 300u
+#define SOUL_PROP_PUSHED_ON_SERVER 301u
+#define SOUL_PROP_PUSHED_ON_CLIENT_NOW 302u
+#define SOUL_PROP_PUSHED_ON_SERVER_NOW 303u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's
@@ -23607,6 +24317,7 @@ struct SoulInterop {
  */
 #define SOUL_QUERY_LIMITS_MAX_EXTENT 64u
 #define SOUL_QUERY_LIMITS_MAX_POI_RADIUS 256u
+#define SOUL_QUERY_LIMITS_MAX_STATES_AT 65536u
 
 /**
  * How blocks are changed (`set`, `set_box`): `UPDATE` or `NO_PHYSICS`, since 1.8
@@ -23721,12 +24432,14 @@ struct SoulInterop {
 #define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
 #define SOUL_CHUNK_LIMITS_MAX_ON_DISK_BATCH 1024u
 #define SOUL_CHUNK_LIMITS_MAX_SHARED_CAPTURES 1024u
+#define SOUL_CHUNK_LIMITS_MAX_RELIGHT 1024u
 
 /**
  * Since 1.9. What `update_blocks` runs.
  */
 #define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
 #define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
+#define SOUL_BLOCK_UPDATE_FLAG_NO_DROPS 4u
 
 /**
  * Since 1.17. What keeps chunks of a world loaded (`ChunkHold::kind`).
@@ -23912,6 +24625,11 @@ struct SoulInterop {
 #define SOUL_GEN_STAGE_AFTER_FEATURES 2u
 
 /**
+ * Since 1.21. Bits of `PopulatorSpec::flags`.
+ */
+#define SOUL_POPULATOR_FLAG_BIOMES 1u
+
+/**
  * The generation steps of a plugin generator (`GenStepMask`): flags of the masks and
  * the ids `run_step` gets. In each step the built-in part runs first, then the
  * plugin's.
@@ -24021,6 +24739,8 @@ struct SoulInterop {
 #define SOUL_AREA_FLAG_SEED 1u
 #define SOUL_AREA_FLAG_NO_STRUCTURES 2u
 #define SOUL_AREA_FLAG_BLOCK_ENTITIES 4u
+#define SOUL_AREA_FLAG_NO_POPULATORS 8u
+#define SOUL_AREA_FLAG_NO_OWN_POPULATORS 16u
 
 /**
  * Since 1.2. Bits of `AreaFeature::flags`.

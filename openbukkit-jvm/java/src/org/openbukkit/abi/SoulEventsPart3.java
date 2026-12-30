@@ -5,10 +5,30 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 3 of the constants and records of {@link SoulEvents} 1.103, reached through {@code SoulEvents}. */
+/** Part 3 of the constants and records of {@link SoulEvents} 1.108, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart3 extends SoulEventsPart4 {
     SoulEventsPart3() {}
+
+    /** Record PreSpawnEvent: layout, size and field offsets. */
+    public static final class PreSpawnEvent {
+        private PreSpawnEvent() {}
+        public static final long SIZE = 80;
+        public static final long header = 0;
+        public static final long kind = 12;
+        public static final long at = 16;
+        public static final long reason = 56;
+        public static final long spawner = 60;
+        public static final long abort = 72;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            JAVA_INT.withName("kind"),
+            SoulCore.Location.LAYOUT.withName("at"),
+            JAVA_INT.withName("reason"),
+            SoulCore.BlockPos.LAYOUT.withName("spawner"),
+            JAVA_INT.withName("abort"),
+            MemoryLayout.paddingLayout(4)).withName("PreSpawnEvent");
+    }
 
     /** Record PotionEffectEvent: layout, size and field offsets. */
     public static final class PotionEffectEvent {
@@ -1359,42 +1379,6 @@ public abstract class SoulEventsPart3 extends SoulEventsPart4 {
             SoulCore.BlockPos.LAYOUT.withName("pos"),
             SoulCore.BlockPos.LAYOUT.withName("search"),
             JAVA_INT.withName("flags")).withName("HopperSearchEvent");
-    }
-
-    /** Record CrafterCraftEvent: layout, size and field offsets. */
-    public static final class CrafterCraftEvent {
-        private CrafterCraftEvent() {}
-        public static final long SIZE = 64;
-        public static final long header = 0;
-        public static final long world = 12;
-        public static final long pos = 20;
-        public static final long recipe = 32;
-        public static final long result = 48;
-        public static final long result_out = 56;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            SoulCore.WorldHandle.LAYOUT.withName("world"),
-            SoulCore.BlockPos.LAYOUT.withName("pos"),
-            SoulCore.Str.LAYOUT.withName("recipe"),
-            JAVA_LONG.withName("result"),
-            ADDRESS.withName("result_out")).withName("CrafterCraftEvent");
-    }
-
-    /** Record CreativeSlotEvent: layout, size and field offsets. */
-    public static final class CreativeSlotEvent {
-        private CreativeSlotEvent() {}
-        public static final long SIZE = 48;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long slot = 32;
-        public static final long item = 40;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            JAVA_INT.withName("slot"),
-            MemoryLayout.paddingLayout(4),
-            JAVA_LONG.withName("item")).withName("CreativeSlotEvent");
     }
 
 }

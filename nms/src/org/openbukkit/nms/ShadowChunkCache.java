@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -56,6 +57,10 @@ final class ShadowChunkCache extends ServerChunkCache {
         }
         return opened;
     }
+
+    /** Soulshale follows the players itself and sends them their chunks (bot plugins call this for their players). */
+    @Override
+    public void move(ServerPlayer player) {}
 
     /** Soulshale's chunk when it is loaded, else (and on a Netty event loop) null. */
     @Override

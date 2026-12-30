@@ -191,7 +191,8 @@ final class Commands {
         int kind = rec.get(JAVA_INT, SoulCommands.Sender.kind);
         long answer = size < SoulCommands.Sender.SIZE ? 0 : rec.get(JAVA_LONG, SoulCommands.Sender.answer);
         if (kind == SoulCommands.SENDER_PROGRAM) {
-            return VProgram.of(answer);
+            VSenders.Feedback feedback = FeedbackLines.of(answer);
+            return feedback != null ? feedback : VProgram.of(answer);
         }
         CommandSender console = answer == 0 ? Layer.server.console : VRemoteConsole.of(null, answer);
         if (kind == SoulCommands.SENDER_CONSOLE) {

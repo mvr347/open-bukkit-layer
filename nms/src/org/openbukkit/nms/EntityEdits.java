@@ -321,6 +321,59 @@ public final class EntityEdits {
         return changed;
     }
 
+    // ----- What a bot plugin's own player does (FakeActions)
+
+    public static boolean attack(Object player, Object target) {
+        return FakeActions.attack(player, target);
+    }
+
+    public static Object hurt(Object player, Object level, Object source, float amount) {
+        return FakeActions.hurt(player, source, amount);
+    }
+
+    public static boolean die(Object player, Object source) {
+        return FakeActions.die(player, source);
+    }
+
+    public static boolean swung(boolean swings, Object entity, Object hand, Object animation) {
+        if (swings) {
+            FakeActions.swung(entity, hand);
+        }
+        return swings;
+    }
+
+    public static void usingItem(Object entity, Object hand) {
+        FakeActions.usingItem(entity, hand);
+    }
+
+    public static boolean releasingItem(Object entity) {
+        return FakeActions.releasingItem(entity);
+    }
+
+    public static boolean usedItem(Object entity) {
+        return FakeActions.usedItem(entity);
+    }
+
+    public static Object addEffect(Object entity, Object effect, Object source) {
+        return FakeActions.addEffect(entity, effect);
+    }
+
+    public static boolean forceEffect(Object entity, Object effect, Object source) {
+        return FakeActions.addEffect(entity, effect) != null;
+    }
+
+    public static Object removeEffect(Object entity, Object type) {
+        return FakeActions.removeEffect(entity, type);
+    }
+
+    public static Object removeEffects(Object entity) {
+        return FakeActions.removeEffect(entity, null);
+    }
+
+    public static boolean tickEffects(Object entity) {
+        return FakeActions.tickingEffects(entity);
+    }
+
     // ----- Riding
 
     /** Mojang's code reads what a mirror rides and carries: both as the server has them now. */

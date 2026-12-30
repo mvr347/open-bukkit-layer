@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.chunks 1.17: its constants, records and functions. */
+/** Interface soulshale.chunks 1.19: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulChunks {
     private SoulChunks() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 17;
+    public static final int VERSION_MINOR = 19;
 
     // Constants chunk_state.
     public static final int CHUNK_STATE_UNLOADED = 0;
@@ -34,10 +34,12 @@ public final class SoulChunks {
     public static final int CHUNK_LIMITS_MAX_UPDATE_BLOCKS = 65536;
     public static final int CHUNK_LIMITS_MAX_ON_DISK_BATCH = 1024;
     public static final int CHUNK_LIMITS_MAX_SHARED_CAPTURES = 1024;
+    public static final int CHUNK_LIMITS_MAX_RELIGHT = 1024;
 
     // Constants block_update_flag.
     public static final int BLOCK_UPDATE_FLAG_SHAPES = 1;
     public static final int BLOCK_UPDATE_FLAG_NEIGHBORS = 2;
+    public static final int BLOCK_UPDATE_FLAG_NO_DROPS = 4;
 
     // Constants chunk_hold.
     public static final int CHUNK_HOLD_FORCED = 1;
@@ -155,7 +157,7 @@ public final class SoulChunks {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.chunks";
     public static final int MAJOR = 1;
-    public static final int MINOR = 17;
+    public static final int MINOR = 19;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -760,6 +762,23 @@ public final class SoulChunks {
         Native.bump();
         try {
             return (int) H_holds.H.invokeExact(ctx, world, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_relight {
+        static final MethodHandle H = Native.link(T.TABLE, "chunks.relight", 296, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** chunks.relight [write(world)] (normal). */
+    public static int relight(MemorySegment ctx, MemorySegment world, MemorySegment chunks) {
+        if (Native.CHECKS) WaitGuard.enter("chunks.relight");
+        Native.bump();
+        try {
+            return (int) H_relight.H.invokeExact(ctx, world, chunks);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

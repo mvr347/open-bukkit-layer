@@ -128,6 +128,12 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         return at == null ? null : at.clone();
     }
 
+    /** Whether the server can set a spawn without telling the clients (worlds 1.38). */
+    private static final class SilentSpawn {
+        static final boolean KNOWN = SoulWorlds.hostMinor() >= 38;
+    }
+
+    /** As on Paper the compasses of the players online stay until they respawn, change their world or join. */
     @Override
     public boolean setSpawnLocation(Location location) {
         if (location == null || (location.getWorld() != null && location.getWorld() != this)) {
@@ -136,7 +142,10 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
         Native.scratch();
         MemorySegment at = WorldApi.location(id, location);
         try {
-            if (SoulWorlds.set_spawn(Ctx.current(), nativeWorld(), at) != SoulCore.STATUS_OK) {
+            int status = SilentSpawn.KNOWN
+                    ? SoulWorlds.set_spawn_silently(Ctx.current(), nativeWorld(), at)
+                    : SoulWorlds.set_spawn(Ctx.current(), nativeWorld(), at);
+            if (status != SoulCore.STATUS_OK) {
                 return false;
             }
         } catch (UnsupportedOperationException e) {
@@ -864,13 +873,16 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
 
     /**
      * As on Paper 26: the folder of the world's chunks (region/, entities/, poi/, data/), e.g.
-     * {@code world/dimensions/minecraft/overworld}, relative to the server directory; from older
+     * {@code ./world/dimensions/minecraft/overworld}, relative to the server directory; from older
      * servers the world folder they report.
      */
     @Override
     public java.nio.file.Path getWorldPath() {
         WorldApi.Info info = WorldApi.info(id);
-        return java.nio.file.Path.of(info.dimensionDir().isEmpty() ? info.folder() : info.dimensionDir());
+        return Layer.server
+                .getWorldContainer()
+                .toPath()
+                .resolve(info.dimensionDir().isEmpty() ? info.folder() : info.dimensionDir());
     }
 
     @Override

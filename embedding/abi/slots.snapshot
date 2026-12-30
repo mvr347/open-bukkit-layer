@@ -1,4 +1,4 @@
-abi 1.19
+abi 1.21
 type GeneratorCreateFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,instance:*mut*mutc_void,)->Status
 type GeneratorDestroyFn = unsafeextern"C"fn(instance:*mutc_void)
 type GeneratorStepsFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutGenStepMask)->Status
@@ -26,6 +26,7 @@ type GeneratorPopulatesFn = unsafeextern"C"fn(instance:*mutc_void,chunk_x:i32,ch
 type PopulatorAppliesFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,out:*mutu32,)->Status
 const gen_stage::AFTER_SURFACE: u32 = 1
 const gen_stage::AFTER_FEATURES: u32 = 2
+const populator_flag::BIOMES: u32 = 1
 const gen_step::NOISE: u32 = 1
 const gen_step::SURFACE: u32 = 2
 const gen_step::CAVES: u32 = 4
@@ -134,12 +135,13 @@ struct GenDensity size=40 align=8
   size: u32 @0
   target: Str @8
   function: Str @24
-struct PopulatorSpec size=32 align=8
+struct PopulatorSpec size=40 align=8
   size: u32 @0
   stage: u32 @4
   user: *mutc_void @8
   populate: PopulateFn @16
   applies: Option<PopulatorAppliesFn> @24
+  flags: u32 @32
 struct PlayerDataWorld size=40 align=8
   size: u32 @0
   name: Str @8
@@ -152,7 +154,7 @@ struct PlayerDataSpec size=56 align=8
   write: PlayerDataWriteFn @32
   known: PlayerDataKnownFn @40
   close: Option<PlayerDataCloseFn> @48
-struct Slots size=64 align=8
+struct Slots size=72 align=8
   generator(plugin:PluginId,spec:In<GeneratorSpec>) [host] @8
   populator(plugin:PluginId,spec:In<PopulatorSpec>) [host] @16
   permissions(plugin:PluginId,provider:PermissionFn,user:Ptr) [host] @24
@@ -160,3 +162,4 @@ struct Slots size=64 align=8
   permissions_with_location(plugin:PluginId,provider:PermissionWithLocationFn,user:Ptr) [host] @40
   mark_post_processing(plugin:PluginId,chunk:In<GenChunk>,positions:Items<BlockPos>) [host] @48
   density_function(plugin:PluginId,spec:In<DensityFunctionSpec>) [host] @56
+  generator_ids(plugin:PluginId,name:Str,ids:Items<Str>) [host] @64

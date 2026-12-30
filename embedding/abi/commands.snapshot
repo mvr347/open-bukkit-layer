@@ -1,4 +1,4 @@
-abi 1.19
+abi 1.21
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
@@ -77,6 +77,7 @@ const program_flag::TRUNCATED: u32 = 1
 const program_flag::LATE: u32 = 2
 const program_flag::UNFINISHED: u32 = 4
 const program_flag::NOT_RUN: u32 = 8
+const program_sender_flag::QUIET: u32 = 1
 const permission_default::FALSE: u32 = 0
 const permission_default::TRUE: u32 = 1
 const permission_default::OP: u32 = 2
@@ -154,13 +155,14 @@ struct SuggestRequest size=80 align=8
   pitch: f32 @56
   start: *mutu32 @64
   show_all: *mutu32 @72
-struct ProgramSender size=48 align=8
+struct ProgramSender size=56 align=8
   size: u32 @0
   level: u32 @4
   name: Str @8
   permission: Option<ProgramPermissionFn> @24
   output: Option<ProgramOutputFn> @32
   user: *mutc_void @40
+  flags: u32 @48
 struct ProgramOutput size=72 align=8
   size: u32 @0
   kind: u32 @4

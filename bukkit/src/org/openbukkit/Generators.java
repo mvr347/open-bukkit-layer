@@ -21,6 +21,7 @@ import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginLoadOrder;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
@@ -48,6 +49,23 @@ final class Generators {
     private static final Map<Long, Instance> INSTANCES = new ConcurrentHashMap<>();
     private static final Map<String, Instance> BY_WORLD = new ConcurrentHashMap<>();
     private static final AtomicLong NEXT = new AtomicLong(1);
+    /** The plugins named to the server as those with a generator. */
+    private static List<String> offered = List.of();
+
+    /** Whether a plugin class has a {@code getDefaultWorldGenerator} of its own. */
+    private static final ClassValue<Boolean> OFFERS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> plugin) {
+            try {
+                return plugin.getMethod("getDefaultWorldGenerator", String.class, String.class)
+                                .getDeclaringClass()
+                        != JavaPlugin.class;
+            } catch (NoSuchMethodException | LinkageError e) {
+                return false; // a method names a class of a plugin that is not there
+            }
+        }
+    };
+
     /** Whether the generator is registered. */
     private static volatile boolean registered;
     /** {@code System.nanoTime()} when a generator step last ran, 0 before the first. */
@@ -116,6 +134,43 @@ final class Generators {
             return;
         }
         registered = true;
+    }
+
+    /**
+     * Tells the server which enabled plugins have a generator, so that lists of generators name each
+     * as {@code bukkit:<Plugin>}. No plugin is asked: which ids it takes stays its own.
+     */
+    static synchronized void offer(Plugin[] plugins) {
+        if (!registered || SoulSlots.hostMinor() < 20) {
+            return;
+        }
+        List<String> names = java.util.Arrays.stream(plugins)
+                .filter(p -> p.isEnabled() && offers(p.getClass()))
+                .map(Plugin::getName)
+                .distinct()
+                .limit(1024)
+                .toList();
+        if (names.equals(offered)) {
+            return;
+        }
+        Native.Scratch s = Native.scratch();
+        MemorySegment ids = s.alloc(Math.max(1, names.size()) * SoulCore.Str.SIZE);
+        for (int i = 0; i < names.size(); i++) {
+            MemorySegment.copy(s.str(names.get(i)), 0, ids, i * SoulCore.Str.SIZE, SoulCore.Str.SIZE);
+        }
+        int status = SoulSlots.generator_ids(Native.plugin, s.str(NAME), s.items(ids, names.size()));
+        if (status == SoulCore.STATUS_OK) {
+            offered = names;
+        } else {
+            Native.log(
+                    SoulCore.LOG_LEVEL_WARN,
+                    "The server refused the list of plugins with a world generator (status " + status + ")");
+        }
+    }
+
+    /** Whether {@code bukkit:<Plugin>} can name a generator of plugins of this class. */
+    static boolean offers(Class<?> plugin) {
+        return OFFERS.get(plugin);
     }
 
     /**

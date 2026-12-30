@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.trim 1.2: its constants, records and functions. */
+/** Interface soulshale.trim 1.3: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulTrim {
     private SoulTrim() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 2;
+    public static final int VERSION_MINOR = 3;
 
     // Constants trim_keep.
     public static final int TRIM_KEEP_NONE = 0;
@@ -38,6 +38,47 @@ public final class SoulTrim {
     // Constants trim_format.
     public static final int TRIM_FORMAT_ANVIL = 0;
     public static final int TRIM_FORMAT_SOULSHALE = 1;
+
+    /** Record TrimDone: layout, size and field offsets. */
+    public static final class TrimDone {
+        private TrimDone() {}
+        public static final long SIZE = 80;
+        public static final long size = 0;
+        public static final long status = 4;
+        public static final long message = 8;
+        public static final long run = 24;
+        public static final long results = 40;
+        public static final long changed = 56;
+        public static final long present = 64;
+        public static final long damaged = 72;
+        public static final long gone = 76;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("status"),
+            SoulCore.Str.LAYOUT.withName("message"),
+            SoulCore.Str.LAYOUT.withName("run"),
+            SoulCore.Items.LAYOUT.withName("results"),
+            JAVA_LONG.withName("changed"),
+            JAVA_LONG.withName("present"),
+            JAVA_INT.withName("damaged"),
+            JAVA_INT.withName("gone")).withName("TrimDone");
+    }
+
+    /** Record TrimJobSpec: layout, size and field offsets. */
+    public static final class TrimJobSpec {
+        private TrimJobSpec() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long done = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("done"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user")).withName("TrimJobSpec");
+    }
 
     /** Record TrimWorld: layout, size and field offsets. */
     public static final class TrimWorld {
@@ -159,10 +200,16 @@ public final class SoulTrim {
             JAVA_LONG.withName("bytes")).withName("TrimRun");
     }
 
+    /** Descriptors of the callback types (for upcall stubs). */
+    public static final class Fn {
+        private Fn() {}
+        public static final FunctionDescriptor TrimDoneFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    }
+
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.trim";
     public static final int MAJOR = 1;
-    public static final int MINOR = 2;
+    public static final int MINOR = 3;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -457,6 +504,36 @@ public final class SoulTrim {
         Native.bump();
         try {
             return (int) H_remove_chosen.H.invokeExact(plugin, world, run, chunks, results, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_begin_remove_chosen {
+        static final MethodHandle H = Native.link(T.TABLE, "trim.begin_remove_chosen", 160, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, SoulCore.Str.LAYOUT, SoulCore.Bytes.LAYOUT, SoulCore.Items.LAYOUT, ADDRESS), false);
+    }
+    /** trim.begin_remove_chosen [global] (normal). */
+    public static int begin_remove_chosen(int plugin, MemorySegment world, MemorySegment run, MemorySegment json, MemorySegment chunks, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_begin_remove_chosen.H.invokeExact(plugin, world, run, json, chunks, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_begin_restore {
+        static final MethodHandle H = Native.link(T.TABLE, "trim.begin_restore", 168, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** trim.begin_restore [global] (normal). */
+    public static int begin_restore(int plugin, MemorySegment world, MemorySegment run, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_begin_restore.H.invokeExact(plugin, world, run, spec);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

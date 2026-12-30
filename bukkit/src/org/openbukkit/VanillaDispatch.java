@@ -141,6 +141,11 @@ final class VanillaDispatch {
             // The server takes one slash off (WorldEdit's commands begin with one).
             String own = command.startsWith("/") ? "/" + command : command;
             return dispatch(0, SoulCommands.SENDER_PROGRAM, null, 0, 0, 0, p.id(), own, requireSuccess);
+        } else if (sender instanceof VSenders.Feedback f) {
+            String own = command.startsWith("/") ? "/" + command : command;
+            return Ctx.mine()
+                    && FeedbackLines.run(
+                            f, id -> dispatch(0, SoulCommands.SENDER_PROGRAM, null, 0, 0, 0, id, own, requireSuccess));
         } else if (!(sender instanceof org.bukkit.command.ConsoleCommandSender || sender instanceof VRemoteConsole)) {
             return false;
         }

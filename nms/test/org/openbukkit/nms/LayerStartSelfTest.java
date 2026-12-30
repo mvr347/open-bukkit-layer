@@ -46,6 +46,8 @@ final class LayerStartSelfTest {
             wrapperHandles();
             attributeMaximaInTime(host);
             running.set(null, true);
+            feedbackSource();
+            packetOnlyEntity();
             Class<?> type = Class.forName("io.papermc.paper.command.brigadier.PaperCommands");
             Object commands = type.getField("INSTANCE").get(null);
             type.getMethod("setValid").invoke(commands);
@@ -58,6 +60,119 @@ final class LayerStartSelfTest {
             running.set(null, false);
             attached.set(null, false);
         }
+    }
+
+    /** Paper: the source of a sender of createCommandSender is that sender's own, with the console's rights. */
+    private static void feedbackSource() throws Exception {
+        var got = new java.util.ArrayList<Object>();
+        java.util.function.Consumer<Object> feedback = got::add;
+        var create = Class.forName("org.openbukkit.VSenders")
+                .getDeclaredMethod("feedback", java.util.function.Consumer.class);
+        create.setAccessible(true);
+        Object sender = create.invoke(null, feedback);
+        var source = (CommandSourceStack) Class.forName("org.bukkit.craftbukkit.command.VanillaCommandWrapper")
+                .getMethod("getListener", org.bukkit.command.CommandSender.class)
+                .invoke(null, sender);
+        source.sendSuccess(() -> net.minecraft.network.chat.Component.literal("done"), true);
+        var bridge = Class.forName("org.openbukkit.NmsBridge").getDeclaredConstructor();
+        bridge.setAccessible(true);
+        var bukkitSender = NmsHost.class.getMethod("bukkitSender", Object.class);
+        SelfTest.check(
+                got.equals(List.of(net.kyori.adventure.text.Component.text("done")))
+                        && source.getTextName().equals("FeedbackForwardingSender")
+                        && source.permissions() == net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER
+                        && bukkitSender.invoke(bridge.newInstance(), source) == sender,
+                "VanillaCommandWrapper.getListener of a sender of createCommandSender answers its feedback: " + got);
+    }
+
+    /**
+     * CMI's chat bubble (#2876): a text display that is in no world and only sent as packets. Its
+     * Bukkit object answers from it as on Paper; the server, which does not know it, is not asked
+     * (there is none here).
+     */
+    private static void packetOnlyEntity() throws Exception {
+        var level = Nms.server().overworld();
+        var bubble = packetOnly(level);
+        var seat = packetOnly(level);
+        boolean alone = bubble.getVehicle() == null
+                && !bubble.isInsideVehicle()
+                && !bubble.leaveVehicle()
+                && bubble.getPassengers().isEmpty()
+                && !bubble.eject();
+        SelfTest.check(alone, "a packet-only entity rides nothing and carries nothing");
+        boolean seated = seat.addPassenger(bubble)
+                && bubble.getVehicle() == seat
+                && seat.getPassengers().equals(List.of(bubble))
+                && bubble.leaveVehicle()
+                && !bubble.isInsideVehicle()
+                && seat.addPassenger(bubble)
+                && seat.removePassenger(bubble)
+                && seat.isEmpty()
+                && seat.addPassenger(bubble)
+                && seat.eject()
+                && bubble.getVehicle() == null;
+        SelfTest.check(seated, "packet-only entities mount, leave and eject each other");
+        var at = bubble.getLocation();
+        bubble.setRotation(90, 10);
+        bubble.setVelocity(new org.bukkit.util.Vector(0, 1, 0));
+        bubble.setTicksLived(7);
+        bubble.setGlowing(true);
+        bubble.customName(net.kyori.adventure.text.Component.text("bubble"));
+        bubble.addScoreboardTag("chat");
+        var key = new org.bukkit.NamespacedKey("test", "bubble");
+        var type = org.bukkit.persistence.PersistentDataType.INTEGER;
+        bubble.getPersistentDataContainer().set(key, type, 3);
+        boolean own = at.getX() == 1
+                && at.getY() == 70
+                && bubble.getLocation().getYaw() == 90
+                && bubble.getVelocity().getY() == 1
+                && bubble.getTicksLived() == 7
+                && bubble.isGlowing()
+                && net.kyori.adventure.text.Component.text("bubble").equals(bubble.customName())
+                && bubble.getScoreboardTags().equals(java.util.Set.of("chat"))
+                && Integer.valueOf(3).equals(bubble.getPersistentDataContainer().get(key, type))
+                && bubble.getEntityId() >= 1_000_000
+                && bubble.getOrigin() == null
+                && bubble.getTrackedBy().isEmpty();
+        SelfTest.check(own, "a packet-only entity's place and values are Mojang's entity's");
+        boolean before = !bubble.isValid() && !bubble.isDead() && !bubble.isInWorld() && !bubble.teleport(at);
+        try {
+            bubble.remove();
+            before = false;
+        } catch (IllegalStateException asPaper) {
+            // This thread is not the main thread: Paper refuses the removal event there.
+        }
+        ((net.minecraft.world.entity.Entity) shadow().get(bubble)).discard();
+        SelfTest.check(
+                before && bubble.isDead() && !bubble.isValid(),
+                "a packet-only entity is not valid, does not teleport, and is dead once removed");
+    }
+
+    /** A new text display in no world, by its Bukkit object ({@code NmsEntities.view}, without the server's lists). */
+    private static org.bukkit.entity.TextDisplay packetOnly(net.minecraft.server.level.ServerLevel level)
+            throws Exception {
+        var text = new net.minecraft.world.entity.Display.TextDisplay(
+                net.minecraft.world.entity.EntityTypes.TEXT_DISPLAY, level);
+        text.absSnapTo(1, 70, 1, 0, 0);
+        var typed = Class.forName("org.openbukkit.VEntityBase")
+                .getDeclaredMethod("typed", org.bukkit.entity.EntityType.class);
+        typed.setAccessible(true);
+        var make = (java.lang.invoke.MethodHandle) typed.invoke(null, org.bukkit.entity.EntityType.TEXT_DISPLAY);
+        Object view;
+        try {
+            view = make.invokeWithArguments(null, text.getUUID());
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
+        shadow().set(view, text);
+        net.minecraft.world.entity.Entity.class.getField("bukkitEntity").set(text, view);
+        return (org.bukkit.entity.TextDisplay) view;
+    }
+
+    private static java.lang.reflect.Field shadow() throws Exception {
+        var shadow = Class.forName("org.openbukkit.VEntity").getDeclaredField("shadow");
+        shadow.setAccessible(true);
+        return shadow;
     }
 
     /** Raises the highest health while it loads and again while it enables, as EliteMobs does. */

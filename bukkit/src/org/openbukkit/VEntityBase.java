@@ -361,6 +361,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
 
     @Override
     public int getEntityId() {
+        if (packetOnly()) return (int) prop(SoulEntities.PROP_NETWORK_ID, 0); // the world gives it another
         if (networkId == 0) {
             // The id stays the entity's for its life.
             double id = prop(SoulEntities.PROP_NETWORK_ID, 0);
@@ -465,6 +466,11 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (this instanceof VPlayer p && FakeSpawn.of(p) instanceof FakeSpawn s) {
             return copy(s.location(), into);
         }
+        if (packetOnly()) {
+            into.setWorld(world);
+            PacketEntities.location((VEntity) this, into);
+            return into;
+        }
         if (this instanceof VPlayerProps p && p.keptLocation() instanceof Location at) {
             // another thread reads while the quit listeners run: where the quit found the player
             return copy(at, into);
@@ -525,6 +531,31 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             remember(into.getWorld(), into.getX(), into.getY(), into.getZ(), into.getYaw(), into.getPitch());
         }
         return into;
+    }
+
+    @Override
+    public double getX() {
+        return getLocation().getX();
+    }
+
+    @Override
+    public double getY() {
+        return getLocation().getY();
+    }
+
+    @Override
+    public double getZ() {
+        return getLocation().getZ();
+    }
+
+    @Override
+    public float getYaw() {
+        return getLocation().getYaw();
+    }
+
+    @Override
+    public float getPitch() {
+        return getLocation().getPitch();
     }
 
     private static Location copy(Location from, Location into) {
@@ -589,6 +620,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     @Override
     public List<Entity> getPassengers() {
         if (LoginPlayer.of(this) != null) return List.of();
+        if (packetOnly()) return PacketEntities.passengers((VEntity) this);
         checkReadable();
         if (VWorldGaps.Unspawned.isUnspawned(this)) return List.of();
         if (this instanceof VEntity v && v.removedData != null) UnloadedEntities.vehicle(v); // settles who rides it
@@ -615,7 +647,11 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
     public java.util.Set<org.bukkit.entity.Player> getTrackedBy() {
         if (LoginPlayer.of(this) != null) return java.util.Set.of();
         checkSession();
-        if (unadded || VWorldGaps.Unspawned.isUnspawned(this) || removedRiders != null || awaitsSpawn()) {
+        if (unadded
+                || packetOnly()
+                || VWorldGaps.Unspawned.isUnspawned(this)
+                || removedRiders != null
+                || awaitsSpawn()) {
             return java.util.Set.of();
         }
         var s = Native.scratch();
@@ -697,9 +733,15 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         return e instanceof VEntityBase b ? b.there() : e.isValid();
     }
 
+    /** Whether it is the view of a plugin's Mojang entity that is in no world, which answers for it ({@link PacketEntities}). */
+    final boolean packetOnly() {
+        return this instanceof VEntity v && v.shadow != null;
+    }
+
     /** Whether the entity is known to be in no world without asking the server. */
     private boolean inNoWorld() {
         return unadded
+                || packetOnly()
                 || awaitsSpawn()
                 || VWorldGaps.Unspawned.isUnspawned(this)
                 || this instanceof VEntity v && v.removedData != null && !UnloadedEntities.sameAgain(v);
@@ -749,6 +791,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
                     || v.kept(VEntity.KEPT_CONVERTED, 0) != 0) return true;
             var state = VWorldGaps.Unspawned.state(v);
             if (state != null) return state.removed;
+            if (v.shadow != null) return PacketEntities.removed(v);
             if (VEntityKinds.detached(v) != null) return false;
         }
         return !unadded && !awaitsSpawn() && !there();
@@ -834,6 +877,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         }
         var state = VWorldGaps.Unspawned.state(this);
         if (state != null) return state.property(this, prop, fallback);
+        if (packetOnly()) return PacketEntities.property((VEntity) this, prop, fallback);
         if (freshUntilSpawn()) return fallback;
         checkReadable();
         Native.scratch();
@@ -1083,6 +1127,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         if (VWorldGaps.Unspawned.isUnspawned(this)) {
             return true;
         }
+        if (packetOnly()) return false; // its Mojang entity answers
         var s = Native.scratch();
         return SoulEntities.location(Ctx.current(), s.uuid(uuid), s.alloc(SoulCore.Location.SIZE))
                 == SoulCore.STATUS_NOT_FOUND;
@@ -1225,6 +1270,10 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         var state = VWorldGaps.Unspawned.state(this);
         if (state != null) {
             state.setProperty(prop, value);
+            return;
+        }
+        if (packetOnly()) {
+            PacketEntities.setProperty((VEntity) this, prop, value);
             return;
         }
         checkSession();

@@ -99,4 +99,10 @@ abstract class NmsWorldHost extends NmsFakeHost {
         else Layer.server.scheduler.onWorld(w.id, capture);
         return result;
     }
+
+    @Override
+    public ProxySetup proxySetup() {
+        var config = Layer.server.getServerConfig();
+        return ProxySettings.setup(config.isProxyEnabled(), config.isProxyOnlineMode());
+    }
 }

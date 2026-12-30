@@ -259,6 +259,8 @@ final class VSenders {
 
     /** Paper's {@code FeedbackForwardingSender}. */
     abstract static class Feedback extends Trusted {
+        static final String NAME = "FeedbackForwardingSender";
+
         Consumer<? super Component> feedback;
 
         /** The console's permissions, attachments included, as Paper's. */
@@ -269,7 +271,7 @@ final class VSenders {
 
         @Override
         public String getName() {
-            return "FeedbackForwardingSender";
+            return NAME;
         }
 
         @Override

@@ -572,6 +572,16 @@ public final class NativeAccess {
         return new Spawned(status, status == SoulCore.STATUS_OK ? Native.uuid(out) : null);
     }
 
+    /**
+     * Replaces a player's whole advancement progress (the obtained criteria of each advancement by key,
+     * with when) as a plugin on Paper does in Mojang's player: without rewards, messages, toasts and
+     * events. False from a server that cannot: nothing changed.
+     */
+    public static boolean replaceAdvancements(
+            org.bukkit.entity.Player player, Map<String, Map<String, java.time.Instant>> progress) {
+        return VAdvancements.replaceProgress((VPlayer) player, progress);
+    }
+
     /** {@code Bukkit.getEntity}, also of an entity whose spawn event runs. */
     public static Entity entity(UUID id) {
         return Layer.server.known(id);

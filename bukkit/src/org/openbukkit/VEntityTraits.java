@@ -159,6 +159,7 @@ final class VEntityTraits {
             return kept;
         }
         if (v.draft != null) return Api.number(VEntityGameActs.value(e, prop, what));
+        if (v.shadow != null) return v.prop(prop, 0);
         var s = Native.scratch();
         MemorySegment out = s.alloc(SoulCore.Value.SIZE);
         VEntityBase.checkLiveHandle(v);

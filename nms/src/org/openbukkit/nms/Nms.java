@@ -720,6 +720,34 @@ public final class Nms {
         return p != null && FakePlayers.placed(p) ? p : null;
     }
 
+    /** Whether a kick of the player goes to the connection its plugin placed it with ({@link #kicked}). */
+    public static boolean kickedByConnection(UUID uuid) {
+        ServerPlayer p = placedMirror(uuid);
+        return p != null && FakePlayers.connection(p) != null;
+    }
+
+    /** The kick of such a player went through. */
+    public static void kicked(UUID uuid, String reasonJson) {
+        ServerPlayer p = placedMirror(uuid);
+        if (p != null) {
+            FakePlayers.kicked(p, Values.text(reasonJson));
+        }
+    }
+
+    /** Whether the player's class has a {@code hurtServer} of its own, which {@link #ownHurt} asks. */
+    public static boolean hurtsItself(UUID uuid) {
+        ServerPlayer p = placedMirror(uuid);
+        return p != null && FakeActions.hurtsItself(p);
+    }
+
+    /**
+     * What the player's own {@code hurtServer} makes of a hit the server deals: the damage it
+     * passes on to Mojang's, NaN when it refuses the hit.
+     */
+    public static float ownHurt(UUID uuid, Object source, float amount) {
+        return FakeActions.ownHurt(placedMirror(uuid), (net.minecraft.world.damagesource.DamageSource) source, amount);
+    }
+
     /**
      * A listener set a placed player's motion on its mirror during its hurt, and the server's player
      * took it: the hurt's knockback goes on from it, and the mirror takes the result between ticks.

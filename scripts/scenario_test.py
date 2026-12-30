@@ -37,6 +37,9 @@ Step syntax (strings):
   until <a|b> <regex> [s]  waits until the bot got a matching chat line (at most s seconds, 20)
   await <s> <query> ~ <regex>
                            waits until the probe answer (JSON) matches (at most s seconds)
+  timed <s> <a|b> <text> ~ <regex>
+                           the bot says <text>, then waits until the log has a new matching line (at
+                           most s seconds); the report names how long both servers took
   chat <label>             records the chat the bots got since the last chat step (and the
                            titles of the menus they opened: "screen: <title>")
   view <label>             like chat, after the bots printed what they see of the per-player
@@ -300,6 +303,8 @@ class Side:
         # Paper refuses directories with ! or + in their path (InvSee++, ClearLag++).
         self.work = os.path.join(args.out, "run", re.sub(r"[^\w.-]", "_", scenario["name"]), kind)
         self.results = {}
+        # Seconds of the `timed` steps by step, in their order (reported, not compared).
+        self.times = {}
         self.error = None
         self.plugin_problem = None
         self.seq = 0
@@ -550,6 +555,16 @@ def step(side, s, masks, drop=()):
             if side.server.proc.poll() is not None:
                 break
             time.sleep(0.5)
+    elif word == "timed":
+        limit, who, more = rest.split(" ", 2)
+        text, _, rx = more.partition(" ~ ")
+        at, begun, seconds = len(side.server.text()), time.time(), None
+        side.bots.send(f"say @{BOTS[who]} {text}")
+        while seconds is None and time.time() < begun + float(limit) and side.server.proc.poll() is None:
+            time.sleep(0.05)
+            if re.search(rx, side.server.text()[at:]):
+                seconds = round(time.time() - begun, 1)
+        side.times[f"{text} ({len(side.times) + 1})"] = seconds
     elif word == "until":
         who, _, more = rest.partition(" ")
         m = re.match(r"(.*?)(?: (\d+))?$", more)
@@ -803,7 +818,8 @@ def run_scenario(args, scenario, jars, port):
            "paper_error": paper.error,
            "soulshale_error": soul.error, "paper_errors": paper.errors, "soulshale_errors": soul.errors,
            "paper_plugins": paper.plugin_problem, "soulshale_plugins": soul.plugin_problem,
-           "paper": paper.results, "soulshale": soul.results}
+           "paper": paper.results, "soulshale": soul.results,
+           "times": {k: (paper.times.get(k), v) for k, v in soul.times.items()}}
     # A side that did not run, or a reference that does not run the scenario's plugins, leaves
     # nothing to compare: never a pass.
     if args.flows:
@@ -1203,6 +1219,10 @@ def report(args, results, stale=()):
             if r.get("retest"):
                 detail += f" ({r['retest']})"
         lines.append(f"| {r['name']} | {', '.join(r['plugins'])} | {r['status']} | {short(detail)} |")
+    timed = [(r["name"], k, *v) for r in results for k, v in r.get("times", {}).items()]
+    if timed:
+        lines += ["", "## Seconds a step took (not compared)", "", "| Scenario | Step | Paper | Soulshale |", "|---|---|---|---|"]
+        lines += [f"| {name} | `{k}` | {paper} | {soul} |" for name, k, paper, soul in timed]
     errors = [r for r in results if r.get("new_errors")]
     if errors:
         lines += ["", "## Errors only Soulshale logged", ""]

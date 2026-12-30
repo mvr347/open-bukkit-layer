@@ -5,6 +5,7 @@ import com.mojang.authlib.properties.Property;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -16,7 +17,7 @@ import net.minecraft.server.network.ServerCommonPacketListenerImpl;
  * connection (bot plugins such as FakePlayerPlugin), as on Paper: Soulshale places them as players
  * without a client ({@code soulshale.fakeplayers}), online and in their world when the call
  * returns, and the plugin's {@code ServerPlayer} is their mirror. The plugin moves the mirror
- * itself ({@code doTick}, {@code setPos}): its position goes to Soulshale as the client's moves at
+ * itself ({@code doTick}, {@code setPos}, or its own {@code tick()}, {@link FakeActions}): its position goes to Soulshale as the client's moves at
  * the start of each tick, checked like any client's. A position Soulshale sets itself (a teleport,
  * a correction of a refused move) goes back to the mirror. The motion Soulshale gives the player
  * (a hit's knockback, {@code setVelocity}, an explosion's push) goes to the mirror and the plugin's
@@ -44,6 +45,7 @@ final class FakePlayers {
      */
     private static final class Fake {
         final ServerPlayer player;
+        final FakeActions actions;
         final double[] sent = new double[5];
         final double[] before = new double[5];
         int sentTick;
@@ -60,6 +62,7 @@ final class FakePlayers {
 
         Fake(ServerPlayer player) {
             this.player = player;
+            this.actions = new FakeActions(player);
         }
     }
 
@@ -90,6 +93,12 @@ final class FakePlayers {
         return true;
     }
 
+    /** What a placed player does; null for any other player and one Soulshale has not placed yet. */
+    static FakeActions actions(ServerPlayer player) {
+        Fake fake = FAKES.get(player.getUUID());
+        return fake != null && fake.player == player && !fake.pending ? fake.actions : null;
+    }
+
     /** Whether {@code entity} is a placed player's mirror. */
     static boolean placed(net.minecraft.world.entity.Entity entity) {
         return entity instanceof ServerPlayer p && FAKES.get(p.getUUID()) instanceof Fake fake && fake.player == p;
@@ -102,7 +111,7 @@ final class FakePlayers {
      *
      * @throws IllegalStateException when Soulshale cannot place it (as {@code placeNewPlayer} fails)
      */
-    static void place(ServerPlayer player, net.minecraft.network.Connection connection) {
+    static void place(ServerPlayer player, Connection connection) {
         UUID uuid = player.getUUID();
         if (Mirrors.byUuid(uuid) != null) {
             throw new IllegalStateException("A player with the UUID " + uuid + " is online");
@@ -192,6 +201,31 @@ final class FakePlayers {
         return true;
     }
 
+    /**
+     * A placed player is kicked: as on Paper its connection gets the disconnect packet, and closes
+     * once that is sent. Whether the player leaves is the plugin's: a connection that sends
+     * nothing keeps it.
+     */
+    static void kicked(ServerPlayer player, net.minecraft.network.chat.Component reason) {
+        Connection connection = connection(player);
+        if (connection == null) {
+            return;
+        }
+        var details = new net.minecraft.network.DisconnectionDetails(reason);
+        connection.send(
+                new net.minecraft.network.protocol.common.ClientboundDisconnectPacket(reason),
+                net.minecraft.network.PacketSendListener.thenRun(() -> connection.disconnect(details)));
+        connection.setReadOnly();
+    }
+
+    /** The connection its plugin gave a placed player; null for any other player and without one. */
+    static Connection connection(ServerPlayer player) {
+        Connection connection = !placed(player) || player.connection == null
+                ? null
+                : (Connection) Fields.get(player.connection, ServerCommonPacketListenerImpl.class, "connection");
+        return connection instanceof ShadowConnection ? null : connection;
+    }
+
     /** A player left. */
     static void quit(UUID uuid) {
         FAKES.remove(uuid);
@@ -222,7 +256,7 @@ final class FakePlayers {
         return true;
     }
 
-    /** The start of a tick: each placed player's mirror that moved sends its move. */
+    /** The start of a tick: each placed player ticks, and its mirror sends its move. */
     static void tick() {
         for (Map.Entry<UUID, Fake> e : FAKES.entrySet()) {
             Fake fake = e.getValue();
@@ -236,6 +270,10 @@ final class FakePlayers {
             }
             // A teleport of Soulshale's first: a move from before it would take the player back.
             refresh(p, info);
+            fake.actions.tick();
+            if (FAKES.get(e.getKey()) != fake) {
+                continue; // it left in its own tick
+            }
             double[] now = {p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot()};
             synchronized (fake) {
                 if (same(fake.sent, now)) {
@@ -280,6 +318,7 @@ final class FakePlayers {
                 continue;
             }
             boolean moved = motion(fake, e.getKey(), tick);
+            fake.actions.betweenTicks();
             if (fake.hurt) {
                 fake.hurt = false;
                 net.minecraft.world.phys.Vec3 v = Nms.host().velocity(e.getKey());

@@ -296,7 +296,7 @@ final class ProtectionEvents {
                 return blockDamage(null, gone, victim, cause, source, amount, m);
             }
             Block block = WorldEvents.block(w, p);
-            return blockDamage(block, null, victim, touch(typeKey, cause), source, amount, m);
+            return blockDamage(block, null, victim, cause, source, amount, m);
         }
         java.util.Set<Material> blocks = switch (typeKey) {
             case "minecraft:cactus" -> java.util.Set.of(Material.CACTUS);
@@ -312,14 +312,7 @@ final class ProtectionEvents {
             return null;
         }
         Block block = touched(victim, blocks);
-        return block == null ? null : blockDamage(block, null, victim, touch(typeKey, cause), source, amount, m);
-    }
-
-    /** The cause of a hurting block's damage: on Paper a campfire and a magma block that hurt are a contact. */
-    private static EntityDamageEvent.DamageCause touch(String typeKey, EntityDamageEvent.DamageCause cause) {
-        return typeKey.equals("minecraft:campfire") || typeKey.equals("minecraft:hot_floor")
-                ? EntityDamageEvent.DamageCause.CONTACT
-                : cause;
+        return block == null ? null : blockDamage(block, null, victim, cause, source, amount, m);
     }
 
     @SuppressWarnings("removal")

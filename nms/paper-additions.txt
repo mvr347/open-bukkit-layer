@@ -364,7 +364,6 @@ field net/minecraft/world/level/block/entity/SculkSensorBlockEntity rangeOverrid
 field net/minecraft/world/level/block/entity/ShelfBlockEntity transaction:Ljava/util/List;
 field net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity opened:Z
 field net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity transaction:Ljava/util/List;
-field net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase shapeExceedsCube:Z
 field net/minecraft/world/level/block/state/BlockState cachedMaterial:Lorg/bukkit/Material;
 field net/minecraft/world/level/block/state/StateHolder optimisedTable:Lca/spottedleaf/moonrise/patches/blockstate_propertyaccess/util/ZeroCollidingReferenceStateTable;
 field net/minecraft/world/level/block/state/StateHolder tableIndex:J
@@ -1337,7 +1336,6 @@ method net/minecraft/world/entity/vehicle/minecart/MinecartCommandBlock$Minecart
 method net/minecraft/world/entity/vehicle/minecart/MinecartHopper immunize()V
 method net/minecraft/world/entity/vehicle/minecart/MinecartTNT primeFuse(Lnet/minecraft/world/damagesource/DamageSource;I)V
 method net/minecraft/world/food/FoodData eat(Lnet/minecraft/world/food/FoodProperties;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/server/level/ServerPlayer;)V
-method net/minecraft/world/inventory/AbstractContainerMenu broadcastCarriedItem()V
 method net/minecraft/world/inventory/AbstractContainerMenu createBlockHolder(Lnet/minecraft/world/inventory/ContainerLevelAccess;)Ljava/util/function/Supplier;
 method net/minecraft/world/inventory/AbstractContainerMenu forceHeldSlot(Lnet/minecraft/world/InteractionHand;)V
 method net/minecraft/world/inventory/AbstractContainerMenu forceHeldSlotAndArmor(Lnet/minecraft/world/InteractionHand;)V

@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulPlayers} 1.36, reached through {@code SoulPlayers}. */
+/** Part 1 of the constants and records of {@link SoulPlayers} 1.38, reached through {@code SoulPlayers}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulPlayersPart1 {
     SoulPlayersPart1() {}
@@ -433,10 +433,42 @@ public abstract class SoulPlayersPart1 {
             JAVA_INT.withName("forced")).withName("RespawnPoint");
     }
 
+    /** Record ProfileLookupDone: layout, size and field offsets. */
+    public static final class ProfileLookupDone {
+        private ProfileLookupDone() {}
+        public static final long SIZE = 40;
+        public static final long size = 0;
+        public static final long status = 4;
+        public static final long message = 8;
+        public static final long profile = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("status"),
+            SoulCore.Str.LAYOUT.withName("message"),
+            SoulCore.Str.LAYOUT.withName("profile")).withName("ProfileLookupDone");
+    }
+
+    /** Record ProfileLookupSpec: layout, size and field offsets. */
+    public static final class ProfileLookupSpec {
+        private ProfileLookupSpec() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long done = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("done"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user")).withName("ProfileLookupSpec");
+    }
+
     /** Descriptors of the callback types (for upcall stubs). */
     public static final class Fn {
         private Fn() {}
         public static final FunctionDescriptor ClickCallbackFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT);
+        public static final FunctionDescriptor ProfileLookupDoneFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     }
 
 }

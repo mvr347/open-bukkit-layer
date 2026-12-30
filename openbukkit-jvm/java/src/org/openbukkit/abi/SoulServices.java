@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.services 1.4: its constants, records and functions. */
+/** Interface soulshale.services 1.5: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulServices {
     private SoulServices() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 4;
+    public static final int VERSION_MINOR = 5;
 
     // Constants service_priority.
     public static final int SERVICE_PRIORITY_LOWEST = 0;
@@ -346,7 +346,7 @@ public final class SoulServices {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.services";
     public static final int MAJOR = 1;
-    public static final int MINOR = 4;
+    public static final int MINOR = 5;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -761,6 +761,21 @@ public final class SoulServices {
         Native.bump();
         try {
             return (int) H_economy_payment.H.invokeExact(plugin, economy, id, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_economy_payments_saved {
+        static final MethodHandle H = Native.link(T.TABLE, "services.economy_payments_saved", 224, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Items.LAYOUT), false);
+    }
+    /** services.economy_payments_saved [host] (normal). */
+    public static int economy_payments_saved(int plugin, MemorySegment payments) {
+        Native.bump();
+        try {
+            return (int) H_economy_payments_saved.H.invokeExact(plugin, payments);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

@@ -8,18 +8,21 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.slots 1.19: its constants, records and functions. */
+/** Interface soulshale.slots 1.21: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulSlots {
     private SoulSlots() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 19;
+    public static final int VERSION_MINOR = 21;
 
     // Constants gen_stage.
     public static final int GEN_STAGE_AFTER_SURFACE = 1;
     public static final int GEN_STAGE_AFTER_FEATURES = 2;
+
+    // Constants populator_flag.
+    public static final int POPULATOR_FLAG_BIOMES = 1;
 
     // Constants gen_step.
     public static final int GEN_STEP_NOISE = 1;
@@ -294,18 +297,21 @@ public final class SoulSlots {
     /** Record PopulatorSpec: layout, size and field offsets. */
     public static final class PopulatorSpec {
         private PopulatorSpec() {}
-        public static final long SIZE = 32;
+        public static final long SIZE = 40;
         public static final long size = 0;
         public static final long stage = 4;
         public static final long user = 8;
         public static final long populate = 16;
         public static final long applies = 24;
+        public static final long flags = 32;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             JAVA_INT.withName("stage"),
             ADDRESS.withName("user"),
             ADDRESS.withName("populate"),
-            ADDRESS.withName("applies")).withName("PopulatorSpec");
+            ADDRESS.withName("applies"),
+            JAVA_INT.withName("flags"),
+            MemoryLayout.paddingLayout(4)).withName("PopulatorSpec");
     }
 
     /** Record PlayerDataWorld: layout, size and field offsets. */
@@ -377,7 +383,7 @@ public final class SoulSlots {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.slots";
     public static final int MAJOR = 1;
-    public static final int MINOR = 19;
+    public static final int MINOR = 21;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -492,6 +498,21 @@ public final class SoulSlots {
         Native.bump();
         try {
             return (int) H_density_function.H.invokeExact(plugin, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_generator_ids {
+        static final MethodHandle H = Native.link(T.TABLE, "slots.generator_ids", 64, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** slots.generator_ids [host] (normal). */
+    public static int generator_ids(int plugin, MemorySegment name, MemorySegment ids) {
+        Native.bump();
+        try {
+            return (int) H_generator_ids.H.invokeExact(plugin, name, ids);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

@@ -83,13 +83,7 @@ final class ApiEvents {
             return true;
         }
         return call(new EntityPotionEffectEvent(
-                living,
-                before,
-                null,
-                null,
-                EntityPotionEffectEvent.Cause.PLUGIN,
-                EntityPotionEffectEvent.Action.REMOVED,
-                true));
+                living, before, null, null, PotionEffects.cause(), EntityPotionEffectEvent.Action.REMOVED, true));
     }
 
     /** A plugin clears the effects: one event each; the effects whose event was not cancelled. */
@@ -99,13 +93,7 @@ final class ApiEvents {
             return out;
         }
         out.removeIf(e -> !call(new EntityPotionEffectEvent(
-                living,
-                e,
-                null,
-                null,
-                EntityPotionEffectEvent.Cause.PLUGIN,
-                EntityPotionEffectEvent.Action.CLEARED,
-                true)));
+                living, e, null, null, PotionEffects.cause(), EntityPotionEffectEvent.Action.CLEARED, true)));
         return out;
     }
 

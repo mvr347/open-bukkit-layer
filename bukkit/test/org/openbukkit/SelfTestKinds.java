@@ -1071,7 +1071,7 @@ final class SelfTestKinds {
         // the main world's folder before the worlds load.
         check(
                 Layer.server.getWorlds().isEmpty()
-                        && Layer.server.getLevelDirectory().equals(java.nio.file.Path.of("world")),
+                        && Layer.server.getLevelDirectory().equals(java.nio.file.Path.of("./world")),
                 "main world folder before the worlds load");
         // The CommandAPI (Freecam) puts its topics straight into CraftBukkit's help map.
         check(

@@ -69,6 +69,15 @@ final class Pets {
                 + " " + bubble.getTextOpacity() + ", same object " + (getBukkitEntity.invoke(text) == bubble)
                 + ", handle " + (InternalsPlugin.handle(bubble) == text) + ", changed data "
                 + (values == null ? 0 : values.size()) + ", in world " + (world.getEntity(text.getUUID()) != null));
+        boolean rode = bubble.leaveVehicle();
+        var other = new net.minecraft.world.entity.Display.TextDisplay(EntityTypes.TEXT_DISPLAY, level);
+        other.absSnapTo(-4.5, 202, 3.5, 0, 0);
+        Entity seat = (Entity) getBukkitEntity.invoke(other);
+        log.info("pets bubble rode " + rode + ", mounts " + seat.addPassenger(bubble) + ", on seat "
+                + (bubble.getVehicle() == seat) + ", leaves " + bubble.leaveVehicle() + ", carried "
+                + seat.getPassengers().size() + ", valid " + bubble.isValid() + ", dead " + bubble.isDead());
+        bubble.remove();
+        log.info("pets bubble removed: dead " + bubble.isDead());
     }
 
     private static String describe(World world, net.minecraft.world.entity.Entity handle, Class<?> own)

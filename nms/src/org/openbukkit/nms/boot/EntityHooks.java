@@ -2,14 +2,18 @@
 package org.openbukkit.nms.boot;
 
 import java.io.InputStream;
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeTransform;
+import java.lang.classfile.Interfaces;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -46,6 +50,11 @@ final class EntityHooks {
 
     private record Hook(String method, String descriptor, Place place, String call) {}
 
+    private static final String HAND = "Lnet/minecraft/world/InteractionHand;";
+    private static final String SWING = "Lnet/minecraft/world/item/component/SwingAnimation;";
+    private static final String EFFECT = "Lnet/minecraft/world/effect/MobEffectInstance;";
+    private static final String DAMAGE = "Lnet/minecraft/world/damagesource/DamageSource;";
+
     private static final Map<String, List<Hook>> HOOKS = Map.of(
             PACKAGE + "Entity",
             List.of(
@@ -76,9 +85,28 @@ final class EntityHooks {
             PACKAGE + "LivingEntity",
             List.of(
                     new Hook("setYHeadRot", "(F)V", Place.LAST, "headTurned"),
-                    new Hook("setYBodyRot", "(F)V", Place.LAST, "bodyTurned")),
+                    new Hook("setYBodyRot", "(F)V", Place.LAST, "bodyTurned"),
+                    new Hook("swing", "(" + HAND + SWING + "Z)Z", Place.RESULT, "swung"),
+                    new Hook("startUsingItem", "(" + HAND + ")V", Place.LAST, "usingItem"),
+                    new Hook("releaseUsingItem", "()V", Place.INSTEAD, "releasingItem"),
+                    new Hook("completeUsingItem", "()V", Place.INSTEAD, "usedItem"),
+                    new Hook("addEffect", "(" + EFFECT + "L" + PACKAGE + "Entity;)Z", Place.INSTEAD, "addEffect"),
+                    new Hook(
+                            "forceAddEffect", "(" + EFFECT + "L" + PACKAGE + "Entity;)V", Place.INSTEAD, "forceEffect"),
+                    new Hook("removeEffect", "(Lnet/minecraft/core/Holder;)Z", Place.INSTEAD, "removeEffect"),
+                    new Hook("removeAllEffects", "()Z", Place.INSTEAD, "removeEffects"),
+                    new Hook("tickEffects", "()V", Place.INSTEAD, "tickEffects")),
+            PACKAGE + "player/Player",
+            List.of(new Hook("attack", "(L" + PACKAGE + "Entity;)V", Place.INSTEAD, "attack")),
             "net/minecraft/server/level/ServerPlayer",
-            List.of(new Hook("setGameMode", "(Lnet/minecraft/world/level/GameType;)Z", Place.INSTEAD, "gameMode")),
+            List.of(
+                    new Hook("setGameMode", "(Lnet/minecraft/world/level/GameType;)Z", Place.INSTEAD, "gameMode"),
+                    new Hook(
+                            "hurtServer",
+                            "(Lnet/minecraft/server/level/ServerLevel;" + DAMAGE + "F)Z",
+                            Place.INSTEAD,
+                            "hurt"),
+                    new Hook("die", "(" + DAMAGE + ")V", Place.INSTEAD, "die")),
             PACKAGE + "decoration/HangingEntity",
             List.of(new Hook("setDirectionRaw", "(Lnet/minecraft/core/Direction;)V", Place.LAST, "hung")),
             PACKAGE + "decoration/ItemFrame",
@@ -86,6 +114,13 @@ final class EntityHooks {
 
     static boolean changes(String path) {
         return HOOKS.containsKey(path);
+    }
+
+    /** The methods the calls go into, in the form of {@link MojangLoader#references()}: each must exist. */
+    static List<String> targets() {
+        return HOOKS.entrySet().stream()
+                .flatMap(e -> e.getValue().stream().map(h -> "method " + e.getKey() + " " + h.method + h.descriptor))
+                .toList();
     }
 
     static byte[] transform(String path, byte[] original, Function<ClassDesc, InputStream> resources) {
@@ -98,7 +133,21 @@ final class EntityHooks {
                             && m.methodType().equalsString(hook.descriptor),
                     CodeTransform.ofStateful(() -> new Insert(hook))));
         }
+        if (path.equals(PACKAGE + "Entity")) {
+            all = all.andThen(EntityHooks::tracked);
+        }
         return cf.transformClass(cf.parse(original), all);
+    }
+
+    /** {@code Entity} implements the interface Paper gives it (its method is one of {@link PaperMemberTable}'s). */
+    private static void tracked(ClassBuilder type, ClassElement e) {
+        if (e instanceof Interfaces own) {
+            List<ClassEntry> interfaces = new java.util.ArrayList<>(own.interfaces());
+            interfaces.add(type.constantPool().classEntry(ClassDesc.ofInternalName(PaperMemberTable.TRACKED)));
+            type.withInterfaces(interfaces);
+        } else {
+            type.with(e);
+        }
     }
 
     private static final class Insert implements CodeTransform {
@@ -157,10 +206,13 @@ final class EntityHooks {
             int slot = 1;
             for (ClassDesc parameter : type.parameterList()) {
                 TypeKind kind = TypeKind.from(parameter);
-                // The numbers a setter got are in the entity already.
+                // The numbers a setter got are in the entity already; what a hit takes is not.
                 if (!parameter.isPrimitive()) {
                     code.loadLocal(kind, slot);
                     parameters.add(ConstantDescs.CD_Object);
+                } else if (kind == TypeKind.FLOAT && hook.place == Place.INSTEAD) {
+                    code.loadLocal(kind, slot);
+                    parameters.add(parameter);
                 }
                 slot += kind.slotSize();
             }

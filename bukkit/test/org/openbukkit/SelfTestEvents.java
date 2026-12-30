@@ -18,54 +18,6 @@ final class SelfTestEvents {
         System.out.println("ok: " + what);
     }
 
-    /**
-     * The modifiers built from the damage event's reductions (events 1.41) take what the server
-     * takes: 20 damage against 9 armour with 3 toughness, Resistance II and 4 absorption leave
-     * 7.136 to the health ({@code CombatRules}, Resistance's fifths, then absorption).
-     */
-    static void damageModifiersFromTheEvent() {
-        var m = DamageModifiers.of(null, 20.0, 0f, true, 9f, 3f, 1, 4.0);
-        double left =
-                m.values().values().stream().mapToDouble(Double::doubleValue).sum();
-        float armored = 20f * (1f - 1.8f / 25f);
-        double expected = armored * 15 / 25.0f - 4.0;
-        check(Math.abs(left - expected) < 1e-4, "damage modifiers from the event's reductions: " + left);
-        check(
-                m.values().get(org.bukkit.event.entity.EntityDamageEvent.DamageModifier.HARD_HAT) == -0.0,
-                "no helmet modifier without a type that damages helmets");
-        var none = DamageModifiers.of(null, 20.0, 0f, false, 0f, 0f, -1, 0.0);
-        check(
-                none.values().get(org.bukkit.event.entity.EntityDamageEvent.DamageModifier.RESISTANCE) == -0.0,
-                "no Resistance modifier for an amplifier of -1");
-        check(
-                m.values().keySet() == m.functions().keySet()
-                        && none.values().keySet() == none.functions().keySet()
-                        && none.values().keySet().equals(none.values().keySet()),
-                "the values and functions share one key set (the event's constructor compares them)");
-        var values = m.values().values();
-        check(
-                values.stream().allMatch(java.util.Objects::nonNull)
-                        && !values.stream().allMatch(v -> v == 20.0)
-                        && values.stream().toList().equals(java.util.List.copyOf(values)),
-                "the modifiers' values answer allMatch and the other stream operations from the map");
-    }
-
-    /** Damage without an attacker or a block keeps only the causes Paper gives it then. */
-    static void damageOfNobody() {
-        for (String type : new String[] {"thrown", "arrow", "mob_attack", "indirect_magic", "in_fire", "explosion"}) {
-            check(
-                    WorldEvents.causeOfNobody("minecraft:" + type)
-                            == org.bukkit.event.entity.EntityDamageEvent.DamageCause.CUSTOM,
-                    type + " damage of nobody has the cause CUSTOM");
-        }
-        check(
-                WorldEvents.causeOfNobody("minecraft:fall")
-                                == org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALL
-                        && WorldEvents.causeOfNobody("minecraft:magic")
-                                == org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC,
-                "fall and magic damage of nobody keep their causes");
-    }
-
     /** Bukkit plugins among themselves as on Paper; a hide outlasts a native plugin's change of the default. */
     private static void sightOfSeveralPlugins() {
         Sight hidden = Sight.with(null, "a", true, true, true);

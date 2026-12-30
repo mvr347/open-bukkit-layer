@@ -1,0 +1,2 @@
+# Classes of PerWorlds this adapter replaces (never loaded): they read Paper's configuration and change Mojang's player.
+net/thenextlvl/perworlds/versions/

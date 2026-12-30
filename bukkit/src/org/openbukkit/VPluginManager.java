@@ -318,6 +318,7 @@ public abstract class VPluginManager implements org.bukkit.plugin.PluginManager 
         if (status != SoulCore.STATUS_OK) {
             Native.log(SoulCore.LOG_LEVEL_WARN, "The server refused the plugin list (status " + status + ")");
         }
+        Generators.offer(instances.getPlugins());
     }
 
     /** Writes {@code text} (null as empty, cut to {@code max} UTF-8 bytes) as a Str field. */

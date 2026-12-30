@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.players 1.36: its constants, records and functions. */
+/** Interface soulshale.players 1.38: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulPlayers extends SoulPlayersPart1 {
     private SoulPlayers() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 36;
+    public static final int VERSION_MINOR = 38;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.players";
     public static final int MAJOR = 1;
-    public static final int MINOR = 36;
+    public static final int MINOR = 38;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1236,6 +1236,38 @@ public final class SoulPlayers extends SoulPlayersPart1 {
         Native.bump();
         try {
             return (int) H_save_soon.H.invokeExact(plugin, player, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_advancements {
+        static final MethodHandle H = Native.link(T.TABLE, "players.set_advancements", 624, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT), false);
+    }
+    /** players.set_advancements [write(player)] (normal). */
+    public static int set_advancements(MemorySegment ctx, MemorySegment player, MemorySegment progress) {
+        if (Native.CHECKS) WaitGuard.enter("players.set_advancements");
+        Native.bump();
+        try {
+            return (int) H_set_advancements.H.invokeExact(ctx, player, progress);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_begin_lookup_profile {
+        static final MethodHandle H = Native.link(T.TABLE, "players.begin_lookup_profile", 632, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** players.begin_lookup_profile [global] (normal). */
+    public static int begin_lookup_profile(int plugin, MemorySegment name, MemorySegment id, int flags, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_begin_lookup_profile.H.invokeExact(plugin, name, id, flags, spec);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

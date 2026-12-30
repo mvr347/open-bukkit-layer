@@ -513,6 +513,8 @@ QUIET_ARROW_KILL = ["con gamerule send_command_feedback false", "con kill @e[typ
 GONE_ZOMBIE = ('con summon zombie 3.5 200 5.5 {Tags:["bgone"],NoAI:1b,Silent:1b,PersistenceRequired:1b,'
                'DeathLootTable:"minecraft:empty"}')
 GONE_SAND = 'con summon falling_block 3.5 202 5.5 {Tags:["bgone"],BlockState:{Name:"minecraft:sand"},Time:1}'
+DAMAGE_EVENTS = ("EntityDamageEvent", "EntityDamageByEntityEvent", "EntityDamageByBlockEvent")
+DAMAGED = 'con summon iron_golem 5.5 200 5.5 {Tags:["bhurt"],NoAI:1b,Silent:1b}'
 KILL_EVENTS = ("EntityRemoveEvent", "VehicleDestroyEvent", "EntityDeathEvent", "ItemSpawnEvent")
 GONE_BLAZE = 'con summon blaze 4.5 200 5.5 {Tags:["bgone"],NoAI:1b,Silent:1b,PersistenceRequired:1b}'
 POTION_EVENTS = ("PotionSplashEvent", "WaterBottleSplashEvent", "LingeringPotionSplashEvent", "ExpBottleEvent", "ProjectileHitEvent",
@@ -1171,7 +1173,9 @@ REMOVED = (
     ("lost-item_frame", "item_frame 8.5 230 8.5 {Facing:3b}", 6),
     ("spit-in-water", "llama_spit 6.5 200.5 6.5", 1),
     *((f"{kind}-in-water", f"{kind} 6.5 200.5 6.5 {data}", 1) for kind, data in (
-        ("fireball", ""), ("small_fireball", ""), ("dragon_fireball", ""), ("wither_skull", ""), ("wind_charge", ""), ("shulker_bullet", ""), ("eye_of_ender", ""))),
+        ("fireball", ""), ("small_fireball", ""), ("dragon_fireball", ""), ("wither_skull", ""), ("wind_charge", ""), ("shulker_bullet", ""))),
+    # It lives 80 ticks: well before its end.
+    ("eye_of_ender-in-water", "eye_of_ender 6.5 200.5 6.5", 0.5),
     ("spit-in-stone", "llama_spit 6.5 199.5 6.5", 1),
     ("ominous-spawner", "ominous_item_spawner 8.5 204 8.5 {spawn_item_after_ticks:3l,item:{id:stone}}", 1),
 )
@@ -1447,7 +1451,9 @@ SCENARIOS = [
         "bh call playerA setCanPickupItems false",
         survival(), "bh call playerB teleport 0.5,120,0.5,world_nether", "con kill @e[type=item]", "bh call playerInventory clear",
         give("GOLD_INGOTx5", 3), *first, "wait 0.5",
-        inside(event, "playerA setHealth 0", "playerA isDead", "playerInventory getItem 3", *more), does, "wait 1", "bh death count",
+        inside(event, "playerA setHealth 0", "playerA isDead", "playerInventory getItem 3", *more,
+               # not the damage of the world's own mobs, which comes first by chance
+               at="pt00000" if how == "damage" else None), does, "wait 1", "bh death count",
         "con kill @e[type=item]", "bh call playerInventory clear",
         "bh call playerA setCanPickupItems true"]}
       for how, event, first, does, more in (
@@ -2942,6 +2948,28 @@ SCENARIOS = [
         "con damage @e[type=villager,limit=1] 3 minecraft:in_wall", "con damage @e[type=villager,limit=1] 3 minecraft:in_wall",
         "bh policy EntityDamageEvent set:setDamage:7", "con damage @e[type=villager,limit=1] 5 minecraft:in_wall", "wait 0.2",
         "bh call villager setMaximumNoDamageTicks 20", "bh call villager setNoDamageTicks 0"]},
+    # The causes of damage nobody dealt, of a mob's own damage (poison, dry out, melting) and of blows that reach others.
+    {"name": "damage-causes", "events": DAMAGE_EVENTS, "steps": [
+        DAMAGED, "bh call @tag:bhurt setMaximumNoDamageTicks 0",
+        *(step for kind in ("thrown", "arrow", "mob_attack", "indirect_magic", "in_fire") for step in (
+            f"con damage @e[tag=bhurt,limit=1] 1 minecraft:{kind}", "bh call @tag:bhurt getLastDamageCause")),
+        "con effect give @e[tag=bhurt] minecraft:poison 2 1", "wait 3", "con kill @e[tag=bhurt]"]},
+    {"name": "damage-causes-dry-out", "events": DAMAGE_EVENTS, "distinct": True, "steps": [
+        'con summon cod 5.5 200 5.5 {Tags:["bhurt"],NoAI:1b,Silent:1b,Air:-15s}', "wait 1", "con kill @e[tag=bhurt]"]},
+    # High above the platform, whose biome stays.
+    {"name": "damage-causes-melting", "events": DAMAGE_EVENTS, "distinct": True, "steps": [
+        "con fillbiome 0 232 0 15 248 15 minecraft:desert",
+        'con summon snow_golem 7.5 240 7.5 {Tags:["bhurt"],NoAI:1b,NoGravity:1b,Silent:1b}', "wait 1", "con kill @e[tag=bhurt]"]},
+    {"name": "damage-causes-fangs", "events": DAMAGE_EVENTS, "steps": [
+        DAMAGED, 'con summon zombie 9.5 200 9.5 {UUID:[I;1,2,3,9],Tags:["bhurt2"],NoAI:1b,Silent:1b}',
+        "con summon evoker_fangs 5.5 200 5.5 {Warmup:0,Owner:[I;1,2,3,9]}", "wait 2", "bh call @tag:bhurt getLastDamageCause",
+        "con kill @e[tag=bhurt]", "con kill @e[tag=bhurt2]"]},
+    # A piglet: a grown pig a player hit drops one to three experience by chance.
+    {"name": "damage-causes-sweep", "events": DAMAGE_EVENTS, "steps": [
+        survival(), give("DIAMOND_SWORD"), "con tp pt00000 4.5 200 3.5", DAMAGED,
+        'con summon pig 6.3 200 5.5 {Tags:["bhurt2"],NoAI:1b,Silent:1b,Age:-24000}', "wait 1.5",
+        "a !attack {eid:@tag:bhurt}", "wait 1",
+        "bh call @tag:bhurt2 getLastDamageCause", "con kill @e[tag=bhurt]", "con kill @e[tag=bhurt2]"]},
     # What a plugin set stays in another world and after `loadData`; the last reads show what a death keeps.
     {"name": "hurt-cooldown-api", "events": ("PlayerRespawnEvent",), "steps": [
         survival(), "bh call playerA setMaximumNoDamageTicks 4", "bh call playerA teleport 0.5,200,0.5,world_nether",
@@ -3818,6 +3846,9 @@ SCENARIOS += [
     settings("whitelist-refused", "bh call playerB setWhitelisted true", "bh call playerB setWhitelisted true", "bh settings refuse",
              "bh call playerB setWhitelisted false", "con whitelist remove pt00001", "con whitelist add pt00000"),
     settings("kick-cause", *(f"bh call playerB kick x {cause}" for cause in ("TIMEOUT", "FLYING_VEHICLE", "PLUGIN")), "bh call playerB kickPlayer x"),
+    # The command answers as if the kick a plugin refused had happened.
+    {"name": "kick-command-refused", "events": ("PlayerKickEvent",), "steps": [
+        "bh policy PlayerKickEvent cancel", "a /kick pt00001 bye", "wait 0.5", "bh policy clear"]},
     settings("whitelist-command", ENFORCED, *(f"con whitelist {how}" for how in ("on", "on", "add pt00001", "remove pt00001", "reload", "off", "off"))),
     settings("whitelist-plugin-command", ENFORCED, *(f"bh call server dispatchCommand @console whitelist_{how}" for how in ("on", "on", "reload", "off"))),
     settings("whitelist-player-command", ENFORCED, "a /whitelist on", "a /whitelist off"),

@@ -216,11 +216,17 @@ final class ShadowInventories {
         if (busy || SYNCED.get(s.player.getUUID()) != s) {
             return;
         }
-        for (int i = 0, n = s.withEnder ? SLOTS.length : INVENTORY; i < n; i++) {
-            if (changed(s, i)) {
-                sync(s);
-                return;
+        boolean changed = false;
+        busy = true; // looking for changes is no use of the inventory
+        try {
+            for (int i = 0, n = s.withEnder ? SLOTS.length : INVENTORY; i < n && !changed; i++) {
+                changed = changed(s, i);
             }
+        } finally {
+            busy = false;
+        }
+        if (changed) {
+            sync(s);
         }
     }
 

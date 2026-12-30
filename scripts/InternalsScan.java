@@ -549,7 +549,8 @@ public final class InternalsScan {
      * classes (check) also have the classes it generates at run time (org.openbukkit.Impl): the
      * server's CraftServer (a subclass of CraftServerBase) and in NMS mode the CraftBukkit entity
      * classes Craft&lt;interface&gt; of the API's entity interfaces (a subclass of the layer's entity
-     * classes that implements the interface, defined once such an entity exists).
+     * classes that implements the interface, defined once such an entity exists), and the classes
+     * its loader builds whole (PaperMemberTable.classes()).
      */
     static final class ClassPath {
         private final boolean layer;
@@ -647,13 +648,37 @@ public final class InternalsScan {
                         : "org/openbukkit/VEntity";
                 interfaces.add(java.lang.constant.ClassDesc.ofInternalName(api));
             } else {
-                return null;
+                var whole = wholeClasses().get(name);
+                return whole == null ? null : whole.get();
             }
             return ClassFile.of()
                     .build(
                             java.lang.constant.ClassDesc.ofInternalName(name),
                             cb -> cb.withSuperclass(java.lang.constant.ClassDesc.ofInternalName(parent))
                                     .withInterfaceSymbols(interfaces));
+        }
+
+        private Map<String, java.util.function.Supplier<byte[]>> whole;
+
+        @SuppressWarnings("unchecked")
+        private Map<String, java.util.function.Supplier<byte[]>> wholeClasses() {
+            if (whole == null) {
+                try {
+                    List<java.net.URL> urls = new ArrayList<>();
+                    for (Path d : dirs) {
+                        urls.add(d.toUri().toURL());
+                    }
+                    var loader = new java.net.URLClassLoader(
+                            urls.toArray(java.net.URL[]::new), ClassLoader.getPlatformClassLoader());
+                    var classes = loader.loadClass("org.openbukkit.nms.boot.PaperMemberTable")
+                            .getDeclaredMethod("classes");
+                    classes.setAccessible(true);
+                    whole = (Map<String, java.util.function.Supplier<byte[]>>) classes.invoke(null);
+                } catch (IOException | ReflectiveOperationException e) {
+                    throw new IllegalStateException("the classes the layer's loader builds", e);
+                }
+            }
+            return whole;
         }
 
         private boolean extendsInterface(String c, String target, Set<String> seen) {

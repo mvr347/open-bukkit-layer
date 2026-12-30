@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.worlds 1.34: its constants, records and functions. */
+/** Interface soulshale.worlds 1.38: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulWorlds extends SoulWorldsPart1 {
     private SoulWorlds() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 34;
+    public static final int VERSION_MINOR = 38;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.worlds";
     public static final int MAJOR = 1;
-    public static final int MINOR = 34;
+    public static final int MINOR = 38;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1071,6 +1071,70 @@ public final class SoulWorlds extends SoulWorldsPart1 {
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_snapshot_limited {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.snapshot_limited", 520, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, SoulCore.Str.LAYOUT, JAVA_LONG), false);
+    }
+    /** worlds.snapshot_limited [global] (normal). */
+    public static int snapshot_limited(int plugin, MemorySegment world, MemorySegment name, long bytes_per_second) {
+        Native.bump();
+        try {
+            return (int) H_snapshot_limited.H.invokeExact(plugin, world, name, bytes_per_second);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_snapshot_progress {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.snapshot_progress", 528, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Str.LAYOUT, ADDRESS), false);
+    }
+    /** worlds.snapshot_progress [global] -> SnapshotProgress (normal). */
+    public static int snapshot_progress(int plugin, MemorySegment name, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_snapshot_progress.H.invokeExact(plugin, name, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_states_at {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.states_at", 536, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** worlds.states_at [read(world)] (normal). */
+    public static int states_at(MemorySegment ctx, MemorySegment world, MemorySegment positions, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("worlds.states_at");
+        Native.bump();
+        try {
+            return (int) H_states_at.H.invokeExact(ctx, world, positions, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_spawn_silently {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.set_spawn_silently", 544, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.WorldHandle.LAYOUT, ADDRESS), false);
+    }
+    /** worlds.set_spawn_silently [write(world)] (normal). */
+    public static int set_spawn_silently(MemorySegment ctx, MemorySegment world, MemorySegment to) {
+        if (Native.CHECKS) WaitGuard.enter("worlds.set_spawn_silently");
+        Native.bump();
+        try {
+            return (int) H_set_spawn_silently.H.invokeExact(ctx, world, to);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
             Native.bump();
         }
     }

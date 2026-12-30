@@ -171,6 +171,9 @@ public final class SelfTest {
         TapCloseSelfTest.run(host);
         fakePlayers(host, level);
         fakePlayersLater(host, level);
+        lastWornItemTaken(host, npc);
+        bukkitKeysSaved(host, npc);
+        carriedItemSent(npc);
         System.gc();
         System.out.printf(
                 "NMS self test passed; heap now +%d MiB, classes %d%n",
@@ -313,6 +316,68 @@ public final class SelfTest {
                 "a player that never joins is no mirror any more");
         host.waiting.clear();
         host.later = false;
+    }
+
+    /** Paper's {@code broadcastCarriedItem} (OpenInv's menu calls it) sends the stack on the cursor. */
+    private static void carriedItemSent(ServerPlayer player) throws ReflectiveOperationException {
+        var sent = new ArrayList<net.minecraft.world.item.ItemStack>();
+        var menu = new net.minecraft.world.inventory.InventoryMenu(player.getInventory(), true, player);
+        menu.setSynchronizer((net.minecraft.world.inventory.ContainerSynchronizer)
+                java.lang.reflect.Proxy.newProxyInstance(
+                        SelfTest.class.getClassLoader(),
+                        new Class<?>[] {net.minecraft.world.inventory.ContainerSynchronizer.class},
+                        (proxy, method, args) -> {
+                            if (method.getName().equals("sendCarriedChange")) {
+                                sent.add((net.minecraft.world.item.ItemStack) args[1]);
+                            }
+                            return method.getName().equals("createSlot")
+                                    ? net.minecraft.world.inventory.RemoteSlot.PLACEHOLDER
+                                    : null;
+                        }));
+        menu.setCarried(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND));
+        menu.getClass().getMethod("broadcastCarriedItem").invoke(menu);
+        check(
+                sent.size() == 1 && sent.getFirst().is(net.minecraft.world.item.Items.DIAMOND),
+                "the stack on the cursor is sent: " + sent);
+    }
+
+    /** A plugin's own Bukkit object of an offline player: what Bukkit keeps of the player is saved with it. */
+    private static void bukkitKeysSaved(FakeHost host, ServerPlayer offline) throws java.io.IOException {
+        var values = new net.minecraft.nbt.CompoundTag();
+        values.putString("plugin:key", "value");
+        host.playerKeys.put("BukkitValues", values);
+        host.playerKeys.putInt("Bukkit.MaxAirSupply", 450);
+        Nms.playerIo().save(offline);
+        var saved = net.minecraft.nbt.NbtIo.read(
+                new java.io.DataInputStream(new java.io.ByteArrayInputStream(host.savedPlayer)),
+                net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+        host.playerKeys = new net.minecraft.nbt.CompoundTag();
+        check(
+                values.equals(saved.get("BukkitValues")) && saved.getIntOr("Bukkit.MaxAirSupply", 0) == 450,
+                "plugins' data of a saved offline player: " + saved.keySet());
+    }
+
+    /** A plugin that takes the last worn item of an offline player: the save names the worn items as none. */
+    private static void lastWornItemTaken(FakeHost host, ServerPlayer offline) throws java.io.IOException {
+        for (boolean worn : new boolean[] {true, false}) {
+            offline.setItemSlot(
+                    net.minecraft.world.entity.EquipmentSlot.HEAD,
+                    worn
+                            ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_HELMET)
+                            : net.minecraft.world.item.ItemStack.EMPTY);
+            Nms.playerIo().save(offline);
+            var saved = net.minecraft.nbt.NbtIo.read(
+                    new java.io.DataInputStream(new java.io.ByteArrayInputStream(host.savedPlayer)),
+                    net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            check(
+                    saved.contains("equipment")
+                            && saved.getCompoundOrEmpty("equipment").contains("head") == worn,
+                    "worn items of a saved offline player: " + saved.get("equipment"));
+            check(
+                    java.util.stream.Stream.of("ShoulderEntityLeft", "ShoulderEntityRight", "active_effects", "Tags")
+                            .allMatch(saved::contains),
+                    "what an offline player has none of is saved as none: " + saved.keySet());
+        }
     }
 
     /**
@@ -604,6 +669,15 @@ public final class SelfTest {
                                 instanceof io.papermc.paper.configuration.WorldConfiguration config
                         && !config.misc.disableEndCredits,
                 "Paper's Level.paperConfig() (Worlds)");
+        Class<?> global = Class.forName("io.papermc.paper.configuration.GlobalConfiguration");
+        Object proxies = global.getField("proxies").get(global.getMethod("get").invoke(null));
+        Object velocity = proxies.getClass().getField("velocity").get(proxies);
+        check(
+                Boolean.FALSE.equals(velocity.getClass().getField("enabled").get(velocity))
+                        && Boolean.TRUE.equals(proxies.getClass()
+                                .getMethod("isProxyOnlineMode")
+                                .invoke(proxies)),
+                "Paper's GlobalConfiguration.proxies (floodgate, EssentialsX, XSeries)");
         Object read = net.minecraft.world.level.storage.LevelStorageSource.class
                 .getMethod(
                         "readExistingSavedData",
