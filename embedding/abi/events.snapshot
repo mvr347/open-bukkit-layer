@@ -1,4 +1,4 @@
-abi 1.108
+abi 1.110
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -307,6 +307,7 @@ const subscribe_flag::GENUINE: u32 = 256
 const subscribe_flag::RESTED: u32 = 512
 const subscribe_flag::BATCH_OWN: u32 = 1024
 const subscribe_flag::SKIP_OWN: u32 = 2048
+const subscribe_flag::BESIDE_TICKS: u32 = 4096
 const kick_cause::OTHER: u32 = 0
 const kick_cause::PLUGIN: u32 = 1
 const kick_cause::COMMAND: u32 = 2
@@ -430,6 +431,7 @@ const target_reason::DEFEND_VILLAGE: u32 = 5
 const target_reason::FORGET: u32 = 6
 const target_reason::ANGER: u32 = 7
 const target_reason::PLUGIN: u32 = 8
+const target_reason::TEMPT: u32 = 9
 const portal_kind::NETHER: u32 = 0
 const portal_kind::END: u32 = 1
 const portal_kind::END_GATEWAY: u32 = 2
@@ -786,7 +788,7 @@ struct ResourcePacksOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8
   add: ResourcePackAddFn @16
-struct PlayerTextEvent size=160 align=8
+struct PlayerTextEvent size=168 align=8
   header: EventHeader @0
   player: Uuid @16
   name: Str @32
@@ -800,6 +802,7 @@ struct PlayerTextEvent size=160 align=8
   salt: i64 @136
   unlogged: Bool @144
   pieces_out: *constChatPiecesOut @152
+  beside: Bool @160
 struct ChatPiecesOut size=24 align=8
   size: u32 @0
   state: *mutc_void @8

@@ -128,6 +128,12 @@ final class Generators {
                     SoulSlots.GeneratorSpec.populate_with_data,
                     Native.upcall(Generators.class, "populateWithData", SoulSlots.Fn.GeneratorPopulateDataFn));
         }
+        if (SoulSlots.hostMinor() >= 22) {
+            spec.set(
+                    ADDRESS,
+                    SoulSlots.GeneratorSpec.exact_spawn,
+                    Native.upcall(Generators.class, "exactSpawn", SoulSlots.Fn.GeneratorExactSpawnFn));
+        }
         int status = SoulSlots.generator(Native.plugin, spec);
         if (status != SoulCore.STATUS_OK) {
             Native.log(SoulCore.LOG_LEVEL_WARN, "Could not register the world generator " + NAME + " (" + status + ")");
@@ -232,13 +238,6 @@ final class Generators {
      */
     static double[] fixedSpawn(ChunkGenerator generator, String name, World.Environment environment, long seed) {
         try {
-            if (generator
-                            .getClass()
-                            .getMethod("getFixedSpawnLocation", World.class, Random.class)
-                            .getDeclaringClass()
-                    == ChunkGenerator.class) {
-                return null;
-            }
             int minY = environment == World.Environment.NORMAL ? -64 : 0;
             int maxY = environment == World.Environment.NORMAL ? 320 : 256;
             World world = (World) java.lang.reflect.Proxy.newProxyInstance(
@@ -257,14 +256,38 @@ final class Generators {
                             throw new UnsupportedOperationException(
                                     "World." + method.getName() + " while the world is being created");
                     });
-            org.bukkit.Location spawn = generator.getFixedSpawnLocation(world, new Random(seed));
-            if (spawn == null || !Double.isFinite(spawn.getX() + spawn.getY() + spawn.getZ())) {
-                return null;
-            }
-            return new double[] {spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getYaw(), spawn.getPitch()};
-        } catch (NoSuchMethodException | RuntimeException e) {
+            return fixedSpawn(generator, world, seed);
+        } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** {@link #fixedSpawn} with the stand-in {@code world}; what the generator throws goes on. */
+    private static double[] fixedSpawn(ChunkGenerator generator, World world, long seed) {
+        try {
+            if (generator
+                            .getClass()
+                            .getMethod("getFixedSpawnLocation", World.class, Random.class)
+                            .getDeclaringClass()
+                    == ChunkGenerator.class) {
+                return null;
+            }
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+        org.bukkit.Location spawn = generator.getFixedSpawnLocation(world, new Random(seed));
+        // As Paper: one without a world counts as none, one in another world is a mistake
+        if (spawn == null || spawn.getWorld() == null) {
+            return null;
+        }
+        if (!spawn.getWorld().getName().equals(world.getName())) {
+            throw new IllegalStateException("Cannot set spawn point for " + world.getName()
+                    + " to be in another world (" + spawn.getWorld().getName() + ")");
+        }
+        if (!Double.isFinite(spawn.getX() + spawn.getY() + spawn.getZ())) {
+            return null;
+        }
+        return new double[] {spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getYaw(), spawn.getPitch()};
     }
 
     /** The chunk data {@code Server.createChunkData(world)} returns: the one being generated. */
@@ -369,6 +392,7 @@ final class Generators {
                 biomes = generator.getDefaultBiomeProvider(info);
             }
             Instance created = new Instance(generator, biomes, info, new GenBiomes(biomeKeys));
+            created.spawnAsked = pending != null;
             long handle = NEXT.getAndIncrement();
             INSTANCES.put(handle, created);
             BY_WORLD.put(name, created);
@@ -440,6 +464,37 @@ final class Generators {
         return len == 0
                 ? MemorySegment.NULL
                 : rec.get(ADDRESS, offset + SoulCore.Items.ptr).reinterpret(len * JAVA_INT.byteSize());
+    }
+
+    /**
+     * The spawn of a new world of the configuration, the main one too: {@code getFixedSpawnLocation},
+     * which Paper takes without a search. The server asks only for a world without a stored spawn.
+     */
+    private static int exactSpawn(MemorySegment instance, MemorySegment out) {
+        Instance g = INSTANCES.get(instance.address());
+        if (g == null) {
+            return SoulCore.STATUS_INVALID_ARGUMENT;
+        }
+        try {
+            double[] spawn = g.spawnAsked ? null : fixedSpawn(g.generator, g.standIn(), g.info.getSeed());
+            if (spawn == null) {
+                return SoulCore.STATUS_NOT_FOUND;
+            }
+            MemorySegment to = out.reinterpret(SoulSlots.GenSpawn.SIZE);
+            long pos = SoulSlots.GenSpawn.pos;
+            to.set(JAVA_INT, pos + SoulCore.BlockPos.x, org.bukkit.Location.locToBlock(spawn[0]));
+            to.set(JAVA_INT, pos + SoulCore.BlockPos.y, org.bukkit.Location.locToBlock(spawn[1]));
+            to.set(JAVA_INT, pos + SoulCore.BlockPos.z, org.bukkit.Location.locToBlock(spawn[2]));
+            to.set(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulSlots.GenSpawn.yaw, (float) spawn[3]);
+            to.set(java.lang.foreign.ValueLayout.JAVA_FLOAT, SoulSlots.GenSpawn.pitch, (float) spawn[4]);
+            return SoulCore.STATUS_OK;
+        } catch (Throwable t) {
+            Native.log(
+                    SoulCore.LOG_LEVEL_ERROR,
+                    "The generator of world " + g.info.getName() + " could not name its spawn, it is searched: "
+                            + Native.trace(t));
+            return SoulCore.STATUS_NOT_FOUND;
+        }
     }
 
     private static int steps(MemorySegment instance, MemorySegment out) {
@@ -562,6 +617,8 @@ final class Generators {
         final boolean legacy;
         /** {@code getDefaultPopulators}, as {@code World.getPopulators()} returns them. */
         final List<BlockPopulator> populators;
+        /** Whether {@code createWorld} asked for the fixed spawn already. */
+        boolean spawnAsked;
         /** The populators that populate a {@link LimitedRegion}, when the world was created. */
         private final BlockPopulator[] regionPopulators;
         /** The Vanilla steps that run ({@code gen_step} flags). */

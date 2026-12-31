@@ -72,12 +72,9 @@ public final class Nms {
 
     private static volatile NmsHost host;
     private static volatile RegistryAccess.Frozen registries;
-    private static RecipeManager recipes;
-    private static java.util.function.Supplier<RecipeManager> pendingRecipes;
-    private static ServerAdvancementManager advancements;
+    private static volatile OnDemand<RecipeManager> recipes;
+    private static volatile OnDemand<LootData> loot;
     private static Commands commands;
-    private static ReloadableServerRegistries.Holder fullRegistries;
-    private static java.util.function.Supplier<ReloadableServerRegistries.Holder> pendingLoot;
     private static volatile FeatureFlagSet features;
     private static volatile ShadowServer server;
     private static volatile PlayerDataStorage playerIo;
@@ -190,7 +187,7 @@ public final class Nms {
         // need. Loot tables (with predicates and item modifiers), recipes, advancements and
         // Mojang's command tree only load when a plugin asks, each on its own: the asking thread
         // is mostly the server thread and waits for it (fullRegistries(), recipes(),
-        // advancements(), commands()).
+        // advancements(), commands()), unless prepareLoot() loaded them before.
         HolderLookup.Provider withTags = HolderLookup.Provider.create(
                 TagLoader.buildUpdatedLookups(layers.getAccessForLoading(RegistryLayer.RELOADABLE), staticTags)
                         .stream());
@@ -198,11 +195,11 @@ public final class Nms {
                 BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(withTags);
         staticTags.forEach(Registry.PendingTags::apply);
         components.forEach(DataComponentInitializers.PendingComponents::apply);
-        pendingLoot = () -> new ReloadableServerRegistries.Holder(
+        loot = new OnDemand<>(() -> new LootData(new ReloadableServerRegistries.Holder(
                 ReloadableServerRegistries.reload(layers, staticTags, resourceManager, executor)
                         .join()
-                        .lookupWithUpdatedTags());
-        pendingRecipes = () -> {
+                        .lookupWithUpdatedTags())));
+        recipes = new OnDemand<>(() -> {
             List<HolderLookup.RegistryLookup<?>> context =
                     TagLoader.buildUpdatedLookups(layers.getAccessForLoading(RegistryLayer.RELOADABLE), staticTags);
             RegistryAccess.Frozen loaded = RegistryDataLoader.load(
@@ -213,9 +210,11 @@ public final class Nms {
                                     .toList(),
                             executor)
                     .join();
-            return new RecipeManager(
+            RecipeManager manager = new RecipeManager(
                     HolderLookup.Provider.create(Stream.concat(context.stream(), loaded.listRegistries())));
-        };
+            Fields.set(manager, RecipeManager.class, "openbukkitFeatures", features);
+            return manager;
+        });
         registries = layers.compositeAccess();
         List<String> differences = check();
         if (!differences.isEmpty()) {
@@ -530,22 +529,13 @@ public final class Nms {
     }
 
     /** The data packs' recipes alone; loaded on first use. */
-    static synchronized RecipeManager recipes() {
-        if (recipes == null) {
-            RecipeManager loaded = pendingRecipes.get();
-            Fields.set(loaded, RecipeManager.class, "openbukkitFeatures", features);
-            recipes = loaded;
-            pendingRecipes = null;
-        }
-        return recipes;
+    static RecipeManager recipes() {
+        return recipes.get();
     }
 
     /** The data packs' advancements, which refer to the other reloadable registries; loaded on first use. */
-    static synchronized ServerAdvancementManager advancements() {
-        if (advancements == null) {
-            advancements = new ServerAdvancementManager(fullRegistries().lookup());
-        }
-        return advancements;
+    static ServerAdvancementManager advancements() {
+        return loot.get().advancements();
     }
 
     /** Mojang's command tree; built on first use. */
@@ -557,12 +547,39 @@ public final class Nms {
     }
 
     /** Mojang's reloadable registries (loot tables, predicates, item modifiers); loaded on first use. */
-    static synchronized ReloadableServerRegistries.Holder fullRegistries() {
-        if (fullRegistries == null) {
-            fullRegistries = pendingLoot.get();
-            pendingLoot = null;
+    static ReloadableServerRegistries.Holder fullRegistries() {
+        return loot.get().registries;
+    }
+
+    /** The reloadable registries and the tree of the advancements in them, built when it is asked for. */
+    private static final class LootData {
+        private final ReloadableServerRegistries.Holder registries;
+        private ServerAdvancementManager advancements;
+
+        LootData(ReloadableServerRegistries.Holder registries) {
+            this.registries = registries;
         }
-        return fullRegistries;
+
+        synchronized ServerAdvancementManager advancements() {
+            if (advancements == null) {
+                advancements = new ServerAdvancementManager(registries.lookup());
+            }
+            return advancements;
+        }
+    }
+
+    /**
+     * Loads the loot tables and advancements in this thread, a background one, so that the server
+     * thread does not wait for them when a plugin first asks. Any time once {@link #start} ran.
+     */
+    public static void prepareLoot() {
+        // The tree of the advancements too: a plugin's bot asks for it.
+        loot.prepare().advancements();
+    }
+
+    /** The data packs were reloaded: {@link #prepareLoot} loads again what no plugin asked for yet. */
+    public static void lootReloaded() {
+        loot.reloaded();
     }
 
     static FeatureFlagSet features() {
@@ -776,12 +793,16 @@ public final class Nms {
         return LoginConnections.list(uuid, address);
     }
 
-    /** A player left. */
-    public static void quit(UUID uuid) {
+    /** A player left; {@code bukkit}: its Bukkit object, which plugins may still hold. Its mirror; null for none. */
+    public static ServerPlayer quit(UUID uuid, Object bukkit) {
+        Entity mirror = Mirrors.byUuid(uuid);
         ShadowMenus.quit(uuid);
-        ShadowInventories.quit(uuid);
+        boolean used = ShadowInventories.quit(uuid);
         Taps.quit(uuid);
         Mirrors.quit(uuid);
+        if (!(mirror instanceof ServerPlayer player)) return null;
+        if (bukkit != null) LeftPlayers.left(player, bukkit, used);
+        return player;
     }
 
     private static int ticks;
@@ -874,6 +895,18 @@ public final class Nms {
     /** An entity a plugin's queued spawn added has its network id now ({@link NmsHost#spawnEntity} answered none). */
     public static void numbered(UUID uuid, int entityId) {
         Mirrors.numbered(uuid, entityId);
+    }
+
+    /** Mojang's {@code Entity.setLevel}, which is not public, of an entity in no world. */
+    public static void setLevel(net.minecraft.world.entity.Entity e, net.minecraft.server.level.ServerLevel level) {
+        Fields.set(e, net.minecraft.world.entity.Entity.class, "level", level);
+    }
+
+    /** The entities only sent as packets that ride an entity of the server ({@link PacketRiders}). */
+    public static java.util.List<net.minecraft.world.entity.Entity> packetRiders(UUID uuid) {
+        net.minecraft.world.entity.Entity vehicle = Mirrors.byUuid(uuid);
+        EntityHost data = vehicle == null ? null : host.entityData();
+        return data == null ? java.util.List.of() : PacketRiders.of(vehicle, data);
     }
 
     /** An entity was removed. */

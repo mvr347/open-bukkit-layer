@@ -461,10 +461,18 @@ public interface NmsHost {
 
     /**
      * Merges uncompressed NBT (a named root, current format) into an offline player's saved data
-     * through Soulshale: its top-level keys replace those of the file. False when refused (the
-     * player is online or joining).
+     * through Soulshale: its top-level keys replace those of the file, and the keys {@code gone}
+     * leave it. False when refused (the player is online or joining).
      */
-    default boolean savePlayerData(UUID player, byte[] nbt) {
+    default boolean savePlayerData(UUID player, byte[] nbt, java.util.List<String> gone) {
+        return false;
+    }
+
+    /**
+     * A plugin replaces a player's data file itself, by {@code nbt} (as in {@link #savePlayerData}).
+     * False when the server does not take it: then the file is replaced, as on Paper.
+     */
+    default boolean playerFileReplaced(UUID player, byte[] nbt, java.util.List<String> gone) {
         return false;
     }
 
@@ -724,6 +732,11 @@ public interface NmsHost {
     /** Whether a chunk is loaded ({@code ServerChunkCache.hasChunk}, Paper's {@code isChunkLoaded}); from any thread. */
     default boolean chunkLoaded(String dimension, int chunkX, int chunkZ) {
         return false;
+    }
+
+    /** Loads a chunk, or generates it, and waits for it; false when it cannot be loaded. */
+    default boolean loadChunk(String dimension, int chunkX, int chunkZ) {
+        return chunkLoaded(dimension, chunkX, chunkZ);
     }
 
     /** How far a chunk is loaded, what ticks in it included; never loads it, from any thread. */

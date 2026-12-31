@@ -5,10 +5,25 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 2 of the constants and records of {@link SoulEvents} 1.108, reached through {@code SoulEvents}. */
+/** Part 2 of the constants and records of {@link SoulEvents} 1.110, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart2 extends SoulEventsPart3 {
     SoulEventsPart2() {}
+
+    /** Record LaunchProjectileEvent: layout, size and field offsets. */
+    public static final class LaunchProjectileEvent {
+        private LaunchProjectileEvent() {}
+        public static final long SIZE = 40;
+        public static final long header = 0;
+        public static final long player = 16;
+        public static final long projectile = 32;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            SoulCore.EventHeader.LAYOUT.withName("header"),
+            MemoryLayout.paddingLayout(4),
+            SoulCore.Uuid.LAYOUT.withName("player"),
+            JAVA_INT.withName("projectile"),
+            MemoryLayout.paddingLayout(4)).withName("LaunchProjectileEvent");
+    }
 
     /** Record FishEvent: layout, size and field offsets. */
     public static final class FishEvent {

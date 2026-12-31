@@ -16,7 +16,7 @@ import org.bukkit.entity.Player;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
-/** What plugins do in a world: lightning, spawning, explosions, dropped items, falling blocks, arrows and ray traces. */
+/** What plugins do in a world: lightning, spawning, explosions, dropped items, falling blocks, arrows, ray traces and sounds of entities. */
 public abstract class VWorldActions extends VWorldRules {
     protected VWorldActions(long handle, String key) {
         super(handle, key);
@@ -732,5 +732,100 @@ public abstract class VWorldActions extends VWorldRules {
             targets = java.util.EnumSet.of(first, more);
             return this;
         }
+    }
+
+    // ----- Sounds of an entity
+
+    /** A sound at a place for the players of this world in its range. */
+    abstract void sound(String key, int source, double x, double y, double z, float volume, float pitch, long seed);
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
+        PaperRefusals.PLAY_SOUND.check();
+        if (emitter instanceof Entity entity) {
+            Location at = entity.getLocation();
+            // in range of the entity, as on Paper; for a server without the call at its place
+            if (SoulWorlds.hostMinor() < 39
+                    || !NativeBatch.entitySound(
+                            (VWorld) this,
+                            entity.getEntityId(),
+                            VPlayer.soundSpec(
+                                    Native.scratch(),
+                                    sound.name().asString(),
+                                    sound.source().ordinal(),
+                                    at.getX(),
+                                    at.getY(),
+                                    at.getZ(),
+                                    sound.volume(),
+                                    sound.pitch(),
+                                    VPlayer.seed(sound)))) {
+                playSound(sound, at.getX(), at.getY(), at.getZ());
+            }
+        } else if (emitter == net.kyori.adventure.sound.Sound.Emitter.self()) {
+            for (Player p : getPlayers()) p.playSound(sound, emitter);
+        } else {
+            throw VPlayer.noEmitter(emitter);
+        }
+    }
+
+    /** A sound that moves along with an entity of this world, for the players that track it and itself. */
+    private void soundOf(
+            Entity entity, String key, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+        int source = VPlayer.source(category);
+        if (SoulPlayers.hostMinor() < 40) {
+            Location at = entity.getLocation();
+            sound(key, source, at.getX(), at.getY(), at.getZ(), volume, pitch, seed);
+            return;
+        }
+        for (Player p : entity.getTrackedBy()) ((VPlayer) p).soundOf(entity, key, source, volume, pitch, seed);
+        if (entity instanceof VPlayer self) self.soundOf(self, key, source, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(
+            Entity entity,
+            org.bukkit.Sound sound,
+            org.bukkit.SoundCategory category,
+            float volume,
+            float pitch,
+            long seed) {
+        PaperRefusals.PLAY_SOUND.check();
+        if (entity != null && sound != null && category != null && entity.getWorld() == this) {
+            soundOf(entity, VPlayer.soundKey(sound), category, volume, pitch, seed);
+        }
+    }
+
+    @Override
+    public void playSound(
+            Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        PaperRefusals.PLAY_SOUND.check();
+        playSound(
+                entity,
+                sound,
+                category,
+                volume,
+                pitch,
+                java.util.concurrent.ThreadLocalRandom.current().nextLong());
+    }
+
+    @Override
+    public void playSound(
+            Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
+        PaperRefusals.PLAY_SOUND.check();
+        if (entity != null && sound != null && category != null && entity.getWorld() == this) {
+            soundOf(entity, IdentifierException.check(sound), category, volume, pitch, seed);
+        }
+    }
+
+    @Override
+    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        PaperRefusals.PLAY_SOUND.check();
+        playSound(
+                entity,
+                sound,
+                category,
+                volume,
+                pitch,
+                java.util.concurrent.ThreadLocalRandom.current().nextLong());
     }
 }

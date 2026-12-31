@@ -12,3 +12,5 @@
 - **A `WeakHashMap` whose value holds the key never frees anything (2026-12-29)** (`NmsBridge` menu views held their menu). Make such a value weak.
 - **Break a load-order cycle inside the cycle (2026-12-29).** "Load the first remaining file" also loaded plugins that only depended on the cycle before their
   dependencies.
+- **A clean auto-merge can still be wrong (2026-12-31, 0.1.61).** Upstream cuts releases from its own branch, so a fork patch or an upstream cherry-pick can land
+  twice without a conflict (`NmsBridge.playerKeys` doubled). After a merge, `git diff <new tag> HEAD` must equal `git diff <old tag> <old fork head>`; then build.

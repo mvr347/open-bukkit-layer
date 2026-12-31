@@ -1,4 +1,4 @@
-abi 1.38
+abi 1.40
 type ClickCallbackFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,player:Uuid,payload:Str,)->Status
 type ProfileLookupDoneFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,done:*constProfileLookupDone,)->Status
 const sound_source::MASTER: u32 = 0
@@ -184,7 +184,7 @@ struct ProfileLookupSpec size=32 align=8
   done: ProfileLookupDoneFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
-struct Players size=640 align=8
+struct Players size=664 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -264,3 +264,6 @@ struct Players size=640 align=8
   save_soon(plugin:PluginId,player:Uuid)->u64 [global] @616
   set_advancements(ctx:Ctx,player:Uuid,progress:Str) [write(player)] @624
   begin_lookup_profile(plugin:PluginId,name:Str,id:Uuid,flags:u32,spec:In<ProfileLookupSpec>) [global] @632
+  saved_record(plugin:PluginId,player:Uuid,record:u32)->Bytes [global] @640
+  replace_record(plugin:PluginId,player:Uuid,record:u32,data:Bytes) [global] @648
+  play_entity_sound(plugin:PluginId,player:Uuid,entity:i32,sound:In<SoundSpec>) [global] @656

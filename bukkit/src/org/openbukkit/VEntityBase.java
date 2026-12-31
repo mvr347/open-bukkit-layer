@@ -617,6 +617,9 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
         return EntityType.UNKNOWN;
     }
 
+    /** Whether a {@linkplain #packetOnly packet-only} entity ever rode one of the world. */
+    static volatile boolean shadowsRide;
+
     @Override
     public List<Entity> getPassengers() {
         if (LoginPlayer.of(this) != null) return List.of();
@@ -639,6 +642,7 @@ public abstract class VEntityBase extends org.bukkit.craftbukkit.entity.CraftEnt
             VPlayer player = Layer.server.players.get(id);
             result.add(player != null ? player : create(world, id));
         }
+        if (shadowsRide) PacketEntities.riders(this, result);
         return result;
     }
 

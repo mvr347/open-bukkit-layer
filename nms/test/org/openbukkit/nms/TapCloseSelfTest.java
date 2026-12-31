@@ -77,7 +77,7 @@ final class TapCloseSelfTest {
         UUID player = UUID.randomUUID();
         TapChannel c = play(40, player);
         blocked = new CountDownLatch(1);
-        Nms.quit(player);
+        Nms.quit(player, null);
         check(SEEN.isEmpty() && Taps.channel(player) == null, "a quit does not wait for a handler that blocks");
         CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS).execute(() -> blocked.countDown());
         Nms.awaitCloses();
@@ -96,7 +96,7 @@ final class TapCloseSelfTest {
             Thread.sleep(10);
         }
         boolean kicked = host.kicked.contains(player);
-        Nms.quit(player);
+        Nms.quit(player, null);
         Nms.awaitCloses();
         check(
                 SEEN.equals(List.of("listener", "inactive")) && kicked,
@@ -109,7 +109,7 @@ final class TapCloseSelfTest {
         UUID player = UUID.randomUUID();
         TapChannel old = play(42, player);
         blocked = new CountDownLatch(1);
-        Nms.quit(player);
+        Nms.quit(player, null);
         CompletableFuture<TapChannel> joined = new CompletableFuture<>();
         Thread network = new Thread(
                 () -> {
@@ -140,14 +140,14 @@ final class TapCloseSelfTest {
         SEEN.clear();
         // A handler that never returns does not keep the player out.
         blocked = new CountDownLatch(1);
-        Nms.quit(player);
+        Nms.quit(player, null);
         TapChannel again = CompletableFuture.supplyAsync(() -> play(44, player)).get(5, TimeUnit.SECONDS);
         blocked.countDown();
         Nms.awaitCloses();
         check(
                 again.isActive() && Taps.channel(player) == again && SEEN.equals(List.of("listener", "inactive")),
                 "a handler that blocks does not keep a player from joining " + SEEN);
-        Nms.quit(player);
+        Nms.quit(player, null);
         Nms.awaitCloses();
         SEEN.clear();
     }
@@ -168,7 +168,7 @@ final class TapCloseSelfTest {
         check(
                 c.eventLoop().submit(() -> Nms.host().isServerThread()).get(5, TimeUnit.SECONDS),
                 "a submitted one, whose result the server thread may wait for, runs at once");
-        Nms.quit(player);
+        Nms.quit(player, null);
         Nms.awaitCloses();
         SEEN.clear();
     }
@@ -214,7 +214,7 @@ final class TapCloseSelfTest {
                         && host.senders.get(0) == network
                         && host.senders.lastIndexOf(network) == 0,
                 "packets queued while a packet of the client passes keep their order " + sent + " " + host.senders);
-        Nms.quit(player);
+        Nms.quit(player, null);
         Nms.awaitCloses();
         SEEN.clear();
     }
@@ -237,7 +237,7 @@ final class TapCloseSelfTest {
         boolean waits = sent.size() == 1;
         Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 47, player, null, next, null);
         check(waits && sent.size() == 2, "a packet a handler held goes right before the next one");
-        Nms.quit(player);
+        Nms.quit(player, null);
         Nms.awaitCloses();
         SEEN.clear();
     }

@@ -451,6 +451,8 @@ public final class Layer implements JvmPlugin {
             // RCON too, and an RCON sender gets its address here (ClientEvents.serverCommand).
             out.add(SoulEvents.EVENT_SERVER_COMMAND);
             out.add(SoulEvents.EVENT_PLAYER_PLUGIN_MESSAGE);
+            // What plugins saved of a player that just left follows the server's save (SavedPlayer).
+            out.add(SoulEvents.EVENT_PLAYER_CONNECTION_CLOSE);
             // Dialog callbacks (DialogAction.customClick) need the clicks without a listener.
             out.add(SoulEvents.EVENT_PLAYER_CUSTOM_CLICK);
             // The players' client options (Player.getLocale, getClientOption).
@@ -1495,6 +1497,8 @@ public final class Layer implements JvmPlugin {
             server.stopping = true;
             NmsMode.awaitCloses();
             server.pluginManager.disablePlugins();
+            OfflineStats.stop();
+            SavedPlayer.stop();
             NmsMode.saveAllData();
             if (health != null) {
                 health.cleanStop();

@@ -43,7 +43,7 @@ final class SelfTestChat {
     private static MemorySegment find(int plugin, MemorySegment name, short major, short minor, MemorySegment found) {
         String n = Native.string(name);
         MemorySegment t = n.equals(SoulPlayers.NAME) ? players : others;
-        found.reinterpret(2).set(JAVA_SHORT, 0, (short) 101);
+        found.reinterpret(2).set(JAVA_SHORT, 0, (short) 110);
         return t;
     }
 
@@ -265,6 +265,94 @@ final class SelfTestChat {
                 "an unsigned message was written now");
         org.bukkit.Bukkit.getServer().deleteMessage(kept.get());
         check(deleted.isEmpty(), "an unsigned message cannot be deleted");
+        HandlerList.unregisterAll(listener);
+        besideTicks(all, plugin);
+    }
+
+    /** Calls the layer's chat handler as the server does, once per priority, on a chat thread. */
+    private static Thread chatThread(MemorySegment e) {
+        e.set(JAVA_INT, SoulCore.EventHeader.kind, SoulEvents.EVENT_PLAYER_CHAT);
+        e.set(JAVA_INT, SoulEvents.PlayerTextEvent.beside, 1);
+        var event = Native.LINKER.downcallHandle(
+                Native.upcall(Events.class, "event", SoulEvents.Fn.EventFn), SoulEvents.Fn.EventFn);
+        Thread thread = new Thread(() -> {
+            try {
+                for (EventPriority p : EventPriority.values()) {
+                    int status = (int) event.invokeExact(MemorySegment.ofAddress(p.ordinal()), MemorySegment.NULL, e);
+                    check(status == SoulCore.STATUS_OK, "a stage beside the ticks");
+                }
+            } catch (Throwable t) {
+                throw new AssertionError(t);
+            }
+        });
+        thread.start();
+        return thread;
+    }
+
+    /**
+     * Two messages beside the ticks at once, while this thread runs a callback of the layer: neither
+     * waits for the other or for that callback, and none of them is on the main thread.
+     */
+    private static void besideTicks(List<VPlayer> all, org.bukkit.plugin.Plugin plugin) throws Exception {
+        long callback = Ctx.callbackAddress();
+        var second = new java.util.concurrent.CountDownLatch(1);
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        Listener listener = new Listener() {};
+        Layer.server.pluginManager.registerEvent(
+                AsyncChatEvent.class,
+                listener,
+                EventPriority.NORMAL,
+                (l, event) -> {
+                    AsyncChatEvent e = (AsyncChatEvent) event;
+                    check(e.isAsynchronous() && !org.bukkit.Bukkit.isPrimaryThread(), "off the main thread");
+                    if (e.getPlayer() == all.get(0)) {
+                        try {
+                            check(second.await(20, java.util.concurrent.TimeUnit.SECONDS), "the other message goes on");
+                        } catch (InterruptedException ex) {
+                            throw new AssertionError(ex);
+                        }
+                        e.setCancelled(true);
+                    }
+                    seen.add(e.getPlayer().getName());
+                },
+                plugin);
+        MemorySegment receives = ARENA.allocate(12, 4);
+        MemorySegment waits = said(all.get(0), all, receives, new byte[0]);
+        MemorySegment goes = said(all.get(1), all, receives, new byte[0]);
+        Thread first = chatThread(waits);
+        chatThread(goes).join();
+        second.countDown();
+        first.join();
+        check(seen.equals(List.of("Reader", "Writer")), "both were heard: " + seen);
+        check(waits.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 1, "the cancelled one");
+        check(goes.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 0, "the other one goes on");
+        check(Ctx.callbackAddress() == callback, "this thread's callback is untouched");
+        HandlerList.unregisterAll(listener);
+
+        // Its player quit before the layer heard of it.
+        MemorySegment late = said(all.get(1), all, receives, new byte[0]);
+        Layer.server.players.remove(all.get(1).getUniqueId());
+        chatThread(late).join();
+        Layer.server.players.put(all.get(1).getUniqueId(), all.get(1));
+        check(late.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 1, "a message no listener saw is dropped");
+
+        // The synchronous chat events wait for the main thread; when the server stops before, their
+        // listeners cannot refuse the message, so nobody gets it.
+        Layer.server.pluginManager.registerEvent(
+                io.papermc.paper.event.player.ChatEvent.class,
+                listener,
+                EventPriority.NORMAL,
+                (l, event) -> seen.add("ChatEvent"),
+                plugin);
+        MemorySegment stops = said(all.get(1), all, receives, new byte[0]);
+        Thread waiting = chatThread(stops);
+        waiting.join(200);
+        check(waiting.isAlive(), "it waits for the main thread");
+        Layer.server.stopping = true;
+        waiting.join();
+        Layer.server.stopping = false;
+        check(stops.get(JAVA_INT, SoulCore.EventHeader.cancelled) == 1, "a message nobody could check is dropped");
+        check(!seen.contains("ChatEvent"), "its listener did not run");
         HandlerList.unregisterAll(listener);
     }
 }

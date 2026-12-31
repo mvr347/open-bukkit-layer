@@ -9,6 +9,7 @@ soulshale.lifecycle.plugin_id
 soulshale.lifecycle.all_plugins
 soulshale.lifecycle.set_plugin_enabled
 soulshale.lifecycle.load_plugin
+soulshale.lifecycle.after_last_save
 soulshale.data.*
 soulshale.events.*
 soulshale.commands.*

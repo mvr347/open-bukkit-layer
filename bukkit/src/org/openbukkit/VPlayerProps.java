@@ -104,11 +104,136 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
      * a player are left out, so reads of those still fail instead of answering a made-up value.
      */
     final void endSession() {
-        Final last = capture();
+        Final last = null;
+        while (last == null) {
+            settleQuit();
+            synchronized (quitChanges) {
+                if (!quitChanges.isEmpty()) continue;
+                last = capture();
+                left = new Left(
+                        last.records == null ? null : last.records.copy(),
+                        new java.util.LinkedHashMap<>(last.data),
+                        last.nbt,
+                        last.location.getWorld());
+                ended = last;
+                quitting = null;
+            }
+        }
         org.bukkit.Location at = last.location;
         ((VEntityBase) this).remember(at.getWorld(), at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
-        ended = last;
-        quitting = null;
+    }
+
+    /** What the server saves of a player that quit. */
+    record Left(PlayerRecords records, java.util.Map<String, Object> data, String nbt, org.bukkit.World world) {
+        /** As its saved data ({@code players.saved_data}). */
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> saved() {
+            var all = (java.util.Map<String, Object>) Snbt.parse(nbt);
+            if (world instanceof VWorld in) all.putIfAbsent("Dimension", in.dimensionKey());
+            all.put("BukkitValues", data);
+            return all;
+        }
+    }
+
+    /** What the server saves of this player, from its quit until {@link OfflineStats#leaving} finds it saved. */
+    volatile Left left;
+
+    /**
+     * What other threads changed while the quit listeners run: their thread has the world, so it makes
+     * the changes there ({@link #settleQuit}), and the player is saved with them, as on Paper. Also the
+     * lock of {@link #quitting} and its end.
+     */
+    private final java.util.ArrayDeque<Runnable> quitChanges = new java.util.ArrayDeque<>();
+
+    /** Whether {@link #settleQuit} runs; only its thread uses this. */
+    private boolean settling;
+
+    /**
+     * On the thread of the quit listeners: makes what other threads changed meanwhile, before it reads
+     * or changes the player itself. Without the lock: a change may call plugins.
+     */
+    final void settleQuit() {
+        if (quitting == null || settling || !Events.quitting((VPlayer) this)) return;
+        settling = true;
+        try {
+            while (true) {
+                Runnable change;
+                synchronized (quitChanges) {
+                    change = quitChanges.poll();
+                }
+                if (change == null) return;
+                try {
+                    change.run();
+                } catch (RuntimeException e) {
+                    Layer.server
+                            .getLogger()
+                            .log(java.util.logging.Level.WARNING, "A change of a player that quits did not apply", e);
+                }
+            }
+        } finally {
+            settling = false;
+        }
+    }
+
+    /**
+     * Takes a change made while the quit listeners run into the state other threads read ({@code
+     * kept}). Another thread's waits for the listeners' thread ({@code live}); that one makes its own at
+     * once, and here too. False outside of that.
+     */
+    private boolean changeInQuit(java.util.function.Consumer<Final> kept, Runnable live) {
+        if (quitting == null) return false;
+        boolean own = Events.quitting((VPlayer) this);
+        if (own) {
+            if (settling) return false; // other threads have it already
+            settleQuit();
+            live.run();
+        }
+        synchronized (quitChanges) {
+            Final early = quitting;
+            if (early == null) return own;
+            kept.accept(early);
+            if (!own) quitChanges.add(live);
+            return true;
+        }
+    }
+
+    private boolean changeStatisticInQuit(String criteria, java.util.function.IntUnaryOperator by) {
+        return changeInQuit(
+                early -> {
+                    if (early.records == null) return;
+                    if (Events.quitting((VPlayer) this)) early.records.statistic(criteria, statistic(criteria));
+                    else early.records.change(criteria, by);
+                },
+                () -> storeStatistic(criteria, by.applyAsInt(statistic(criteria))));
+    }
+
+    /** {@link #changeInQuit} of an advancement's criterion. */
+    final boolean changeCriterionInQuit(String advancement, String criterion, Long at, Runnable live) {
+        return changeInQuit(
+                early -> {
+                    if (early.records != null) early.records.criterion(advancement, criterion, at);
+                },
+                live);
+    }
+
+    /**
+     * Takes a persistent value ({@code nbt}, null removes it) as {@link #changeInQuit}, or once the
+     * session ended into its final state alone, as {@link #keepFinal}; false while the session runs.
+     */
+    final boolean keepData(String name, Object nbt, Runnable live) {
+        if (login != null) return false;
+        if (changeInQuit(early -> put(early.data, name, nbt), live)) return true;
+        Final last = ended;
+        if (last == null) return false;
+        put(last.data, name, nbt);
+        return true;
+    }
+
+    private static void put(java.util.Map<String, Object> data, String name, Object nbt) {
+        synchronized (data) {
+            if (nbt == null) data.remove(name);
+            else data.put(name, nbt);
+        }
     }
 
     /** Takes the state other threads read while the quit listeners run (on the quit's thread, before them). */
@@ -298,6 +423,11 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
         }
     }
 
+    /** Changes a statistic of the player in the world from the value it has. */
+    final void changeStatistic(String criteria, java.util.function.IntUnaryOperator change) {
+        statistic(criteria, change.applyAsInt(statistic(criteria)));
+    }
+
     /** What the login's data (SNBT) says changed: its effects or its velocity. */
     final void loginChanged() {
         LoginPlayer changes = login;
@@ -390,7 +520,11 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
     /** The persistent data of an ended session as NBT by key, as Paper keeps it; null while it runs. */
     final java.util.Map<String, Object> finalData() {
         Final last = view();
-        return last == null ? null : last.data;
+        if (last == null) return null;
+        if (login != null) return last.data;
+        synchronized (last.data) {
+            return new java.util.LinkedHashMap<>(last.data);
+        }
     }
 
     /** What Vanilla saves of the player (SNBT) in an ended session; null while it runs. */
@@ -628,6 +762,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
 
     private int statistic(String criteria) {
         PlayerRecords.asked();
+        settleQuit();
         PlayerRecords last = keptStatistics();
         if (last != null) {
             return last.statistic(criteria);
@@ -666,10 +801,15 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
             changes.statistic(criteria, value);
             return;
         }
+        if (changeStatisticInQuit(criteria, old -> value)) return;
         if (ended() && finalRecords() instanceof PlayerRecords last) {
             last.statistic(criteria, value);
             return;
         }
+        storeStatistic(criteria, value);
+    }
+
+    private void storeStatistic(String criteria, int value) {
         change(() -> {
             var s = Native.scratch();
             Ctx.check(
@@ -683,6 +823,7 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
         if (amount <= 0) {
             throw new IllegalArgumentException("Amount must be greater than 0");
         }
+        if (changeStatisticInQuit(criteria, old -> (int) Math.min(Integer.MAX_VALUE, (long) old + amount))) return;
         changeStatistics(() ->
                 statistic(criteria, (int) Math.min(Integer.MAX_VALUE, (long) statistic(criteria) + amount)));
     }
@@ -691,6 +832,11 @@ public abstract class VPlayerProps extends org.bukkit.craftbukkit.entity.CraftPl
         if (amount <= 0) {
             throw new IllegalArgumentException("Amount must be greater than 0");
         }
+        java.util.function.IntUnaryOperator less = old -> {
+            if (old < amount) throw new IllegalArgumentException("Value must be greater than or equal to 0");
+            return old - amount;
+        };
+        if (changeStatisticInQuit(criteria, less)) return;
         changeStatistics(() -> statistic(criteria, statistic(criteria) - amount));
     }
 

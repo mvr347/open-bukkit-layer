@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
 import java.util.List;
@@ -31,6 +34,30 @@ final class NmsEntityData extends NmsEdits implements EntityHost {
         var s = Native.scratch();
         VehicleEvents.moved(entity);
         known(SoulEntities.dismount(Ctx.current(), s.uuid(entity)), "Entity.stopRiding");
+    }
+
+    @Override
+    public boolean showPassengers(UUID entity, int[] networkIds) {
+        if (SoulEntities.hostMinor() < 40) return false;
+        var s = Native.scratch();
+        MemorySegment ids = s.alloc(Math.max(4, 4L * networkIds.length));
+        MemorySegment.copy(networkIds, 0, ids, JAVA_INT, 0, networkIds.length);
+        MemorySegment items = s.alloc(SoulCore.Items.SIZE);
+        items.set(ADDRESS, SoulCore.Items.ptr, ids);
+        items.set(JAVA_LONG, SoulCore.Items.len, networkIds.length);
+        return SoulEntities.set_shown_passengers(Ctx.current(), s.uuid(entity), items) == SoulCore.STATUS_OK;
+    }
+
+    @Override
+    public int shownPassengers(UUID entity) {
+        if (SoulEntities.hostMinor() < 40) return -1;
+        var s = Native.scratch();
+        MemorySegment out = s.alloc(4);
+        return switch (SoulEntities.shown_passengers(Ctx.current(), s.uuid(entity), out)) {
+            case SoulCore.STATUS_OK -> out.get(JAVA_INT, 0);
+            case SoulCore.STATUS_NOT_FOUND -> 0;
+            default -> -1;
+        };
     }
 
     @Override

@@ -20,7 +20,14 @@ public final class PaperBridge {
 
     public static Object bukkitEntity(Object entity) {
         Object own = Own.FIELD.get((net.minecraft.world.entity.Entity) entity);
-        return own != null ? own : Nms.host().bukkitEntity(entity);
+        if (own == null) return Nms.host().bukkitEntity(entity);
+        if (entity instanceof net.minecraft.server.level.ServerPlayer player) LeftPlayers.use(player);
+        return own;
+    }
+
+    /** The object {@link #bukkitEntity} gives from now on, unless a plugin put its own there. */
+    static void keepBukkitEntity(net.minecraft.world.entity.Entity entity, Object bukkit) {
+        if (Own.FIELD.get(entity) == null) Own.FIELD.set(entity, bukkit);
     }
 
     /**
@@ -31,6 +38,11 @@ public final class PaperBridge {
         var kept = Nms.host().playerKeys(Own.FIELD.get((net.minecraft.world.entity.Entity) player));
         kept.forEach((key, value) -> ((net.minecraft.world.level.storage.ValueOutput) output)
                 .store(key, net.minecraft.util.ExtraCodecs.NBT, value));
+    }
+
+    /** Whether {@code Util.safeReplaceFile(file, with, backup)} has nothing left to do ({@link ShadowPlayerIo#replaced}). */
+    public static boolean fileReplaced(java.nio.file.Path file, java.nio.file.Path with) {
+        return ShadowPlayerIo.replaced(file, with);
     }
 
     /**

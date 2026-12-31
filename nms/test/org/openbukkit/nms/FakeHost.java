@@ -18,12 +18,32 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         throw new UnsupportedOperationException();
     }
 
+    /** The entities of the server for their mirrors; null for none. */
+    EntityHost entityData;
+
+    @Override
+    public EntityHost entityData() {
+        return entityData;
+    }
+
     /** The player data plugins saved last. */
     byte[] savedPlayer;
 
+    /** The keys that left the data with it. */
+    java.util.List<String> goneKeys;
+
+    /** What every player's data is; null for none. */
+    byte[] storedPlayer;
+
     @Override
-    public boolean savePlayerData(java.util.UUID player, byte[] nbt) {
+    public byte[] playerData(java.util.UUID player) {
+        return storedPlayer;
+    }
+
+    @Override
+    public boolean savePlayerData(java.util.UUID player, byte[] nbt, java.util.List<String> gone) {
         savedPlayer = nbt;
+        goneKeys = gone;
         return true;
     }
 

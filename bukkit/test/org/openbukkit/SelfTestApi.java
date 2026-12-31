@@ -67,6 +67,20 @@ final class SelfTestApi {
                         && BinaryNbt.writeOrNull(java.util.Map.of("t", "x".repeat(65_536))) == null
                         && BinaryNbt.writeOrNull(java.util.Map.of("t", "x".repeat(65_535))) != null,
                 "strings without a binary form go as text");
+        // As Paper saves them: a string too long for the format is empty, everything beside it stays
+        for (String text : new String[] {"x".repeat(65_536), "\0".repeat(32_768), "\ud83d\ude00".repeat(10_923)}) {
+            var data = new java.util.LinkedHashMap<String, Object>();
+            data.put("a:long", text);
+            data.put("a:kept", "\"b'");
+            data.put("a:list", java.util.List.of(java.util.Map.of("l", text, "k", 1), java.util.Map.of("k", 2)));
+            String saved = "{\"a:long\":\"\",\"a:kept\":\"\\\"b'\",\"a:list\":[{l:\"\",k:1},{k:2}]}";
+            Object expected = Snbt.parse(saved);
+            check(BinaryNbt.read(BinaryNbt.write(data)).equals(expected), "a long string in binary NBT");
+            check(Snbt.parse(StackNbt.saved(Snbt.write(data))).equals(expected), "a long string in a stack's text");
+            check(Snbt.parse(StackNbt.of(data).text()).equals(expected), "a long string in a stack");
+        }
+        String fits = Snbt.write(java.util.Map.of("t", "x".repeat(65_535)));
+        check(StackNbt.saved(fits).equals(fits), "the longest string that is saved");
     }
 
     /** #721: a broken bukkit.yml is reported with its line and what plugins get instead. */

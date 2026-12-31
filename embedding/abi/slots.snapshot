@@ -1,4 +1,4 @@
-abi 1.21
+abi 1.22
 type GeneratorCreateFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,instance:*mut*mutc_void,)->Status
 type GeneratorDestroyFn = unsafeextern"C"fn(instance:*mutc_void)
 type GeneratorStepsFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutGenStepMask)->Status
@@ -7,6 +7,7 @@ type GeneratorPopulateFn = unsafeextern"C"fn(instance:*mutc_void,chunks:Items<Ge
 type GeneratorPopulateDataFn = unsafeextern"C"fn(instance:*mutc_void,chunks:Items<GenChunk>,blocks:Items<GenBlockEntity>,entities:*constByteSink,)->Status
 type GeneratorBiomesFn = unsafeextern"C"fn(instance:*mutc_void,positions:Items<BlockPos>,out:ItemsMut<u32>,)->Status
 type GeneratorSpawnFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutBlockPos)->Status
+type GeneratorExactSpawnFn = unsafeextern"C"fn(instance:*mutc_void,out:*mutGenSpawn)->Status
 type PopulateFn = unsafeextern"C"fn(user:*mutc_void,world:*constGenWorld,chunks:Items<GenChunk>,)->Status
 type PermissionFn = unsafeextern"C"fn(user:*mutc_void,player:Uuid,node:Str,out:*mutu32)->Status
 type PermissionWithLocationFn = unsafeextern"C"fn(user:*mutc_void,player:Uuid,node:Str,location:*constLocation,out:*mutu32,)->Status
@@ -77,7 +78,7 @@ struct GenBlockEntity size=56 align=8
   pos: BlockPos @8
   kind: Str @24
   nbt: Bytes @40
-struct GeneratorSpec size=144 align=8
+struct GeneratorSpec size=152 align=8
   size: u32 @0
   name: Str @8
   flags: u32 @24
@@ -95,6 +96,12 @@ struct GeneratorSpec size=144 align=8
   feature_factors: Option<GeneratorFeatureFactorsFn> @120
   carvers: Option<GeneratorCarversFn> @128
   populates: Option<GeneratorPopulatesFn> @136
+  exact_spawn: Option<GeneratorExactSpawnFn> @144
+struct GenSpawn size=24 align=4
+  size: u32 @0
+  pos: BlockPos @4
+  yaw: f32 @16
+  pitch: f32 @20
 struct GenCarverRule size=32 align=8
   size: u32 @0
   carver: Str @8

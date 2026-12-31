@@ -175,6 +175,13 @@ final class SelfTestSmallThings {
         check(
                 Generators.fixedSpawn(new org.bukkit.generator.ChunkGenerator() {}, "w", normal, 1) == null,
                 "no fixed spawn");
+        var nowhere = new org.bukkit.generator.ChunkGenerator() {
+            @Override
+            public org.bukkit.Location getFixedSpawnLocation(org.bukkit.World world, java.util.Random random) {
+                return new org.bukkit.Location(null, 1.5, 70, -2.5);
+            }
+        };
+        check(Generators.fixedSpawn(nowhere, "w", normal, 1) == null, "a fixed spawn without a world is none");
     }
 
     /** Only a jukebox's own swap with the chest above has no event: hoppers at a jukebox keep theirs. */

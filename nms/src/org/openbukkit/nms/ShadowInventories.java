@@ -142,7 +142,11 @@ final class ShadowInventories {
      * and on the server thread brought up to date at once.
      */
     static void touch(Player player, boolean ender) {
-        if (busy || !(player instanceof ServerPlayer p) || Mirrors.byUuid(p.getUUID()) != p) {
+        if (busy || !(player instanceof ServerPlayer p)) {
+            return;
+        }
+        if (Mirrors.byUuid(p.getUUID()) != p) {
+            LeftPlayers.use(p);
             return;
         }
         Synced s = SYNCED.get(p.getUUID());
@@ -312,9 +316,12 @@ final class ShadowInventories {
         return SYNCED.isEmpty();
     }
 
-    /** A player left: Soulshale has its items (the cursor too, which Soulshale puts back itself). */
-    static void quit(UUID player) {
-        SYNCED.remove(player);
+    /**
+     * A player left: Soulshale has its items (the cursor too, which Soulshale puts back itself).
+     * Whether plugins were using its inventory.
+     */
+    static boolean quit(UUID player) {
+        return SYNCED.remove(player) != null;
     }
 
     private static void sync(Synced s) {

@@ -19,6 +19,15 @@ public interface EntityHost extends EditHost {
     /** Takes the entity off its vehicle. */
     void dismount(UUID entity);
 
+    /**
+     * Shows entities that only clients know, by their network ids, as passengers of the entity to
+     * everyone who sees it, now and later; none ends it. False when the server cannot.
+     */
+    boolean showPassengers(UUID entity, int[] networkIds);
+
+    /** How many of {@link #showPassengers} the entity has: 0 once they ended with it, -1 when unknown. */
+    int shownPassengers(UUID entity);
+
     /** The entity's whole data ({@code Entity.saveWithoutId}) as binary NBT; null when it is gone. */
     byte[] data(UUID entity);
 

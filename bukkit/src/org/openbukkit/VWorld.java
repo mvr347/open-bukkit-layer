@@ -1245,7 +1245,8 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     }
 
     /** A sound at a place for the players of this world in its range (Vanilla's: 16 blocks, more when louder). */
-    private void sound(String key, int source, double x, double y, double z, float volume, float pitch, long seed) {
+    @Override
+    void sound(String key, int source, double x, double y, double z, float volume, float pitch, long seed) {
         if (NativeBatch.sound(this, VPlayer.soundSpec(Native.scratch(), key, source, x, y, z, volume, pitch, seed))) {
             // one call: the server picks the players in range
             return;
@@ -1269,17 +1270,6 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
     public void playSound(net.kyori.adventure.sound.Sound sound) {
         PaperRefusals.PLAY_SOUND.check();
         for (Player p : getPlayers()) p.playSound(sound);
-    }
-
-    @Override
-    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
-        PaperRefusals.PLAY_SOUND.check();
-        if (emitter instanceof Entity entity) {
-            Location at = entity.getLocation();
-            playSound(sound, at.getX(), at.getY(), at.getZ());
-        } else {
-            playSound(sound);
-        }
     }
 
     @Override
@@ -1359,38 +1349,6 @@ public abstract class VWorld extends VWorldActions implements VWorldMore {
                 volume,
                 pitch,
                 java.util.concurrent.ThreadLocalRandom.current().nextLong());
-    }
-
-    @Override
-    public void playSound(
-            Entity entity,
-            org.bukkit.Sound sound,
-            org.bukkit.SoundCategory category,
-            float volume,
-            float pitch,
-            long seed) {
-        PaperRefusals.PLAY_SOUND.check();
-        playSound(entity.getLocation(), sound, category, volume, pitch, seed);
-    }
-
-    @Override
-    public void playSound(
-            Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume, float pitch) {
-        PaperRefusals.PLAY_SOUND.check();
-        playSound(entity.getLocation(), sound, category, volume, pitch);
-    }
-
-    @Override
-    public void playSound(
-            Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch, long seed) {
-        PaperRefusals.PLAY_SOUND.check();
-        playSound(entity.getLocation(), sound, category, volume, pitch, seed);
-    }
-
-    @Override
-    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
-        PaperRefusals.PLAY_SOUND.check();
-        playSound(entity.getLocation(), sound, category, volume, pitch);
     }
 
     // ----- Metadata (Metadatable), kept for the server's lifetime

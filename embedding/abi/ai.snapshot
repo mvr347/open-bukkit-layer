@@ -1,4 +1,4 @@
-abi 1.3
+abi 1.4
 type GoalCheckFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob)->Bool
 type GoalFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob)
 type GoalTickFn = unsafeextern"C"fn(user:*mutc_void,mob:*constGoalMob,action:*mutGoalAction)
@@ -16,6 +16,7 @@ const goal_action::TARGET: u32 = 8
 const goal_action::STOP: u32 = 16
 const goal_clear::GOALS: u32 = 1
 const goal_clear::TARGETS: u32 = 2
+const goal_clear::BRAIN: u32 = 4
 const nav_flag::OPEN_DOORS: u32 = 1
 const nav_flag::PASS_DOORS: u32 = 2
 const nav_flag::FLOAT: u32 = 4
@@ -91,7 +92,7 @@ struct PathPoint size=20 align=4
   size: u32 @0
   flags: u32 @4
   pos: BlockPos @8
-struct Ai size=184 align=8
+struct Ai size=192 align=8
   target(ctx:Ctx,mob:Uuid)->Uuid [read(mob)] @8
   set_target(ctx:Ctx,mob:Uuid,target:Uuid) [write(mob)] @16
   navigate(ctx:Ctx,mob:Uuid,to:Vec3,speed:f64) [write(mob)] @24
@@ -114,3 +115,4 @@ struct Ai size=184 align=8
   prepared_goals(plugin:PluginId,draft:u64)->Each<GoalInfo> [global] @160
   take_vanilla_goal(ctx:Ctx,mob:Uuid,number:u32) [write(mob)] @168
   add_vanilla_goal(ctx:Ctx,mob:Uuid,number:u32,priority:i32) [write(mob)] @176
+  restore_brain(ctx:Ctx,mob:Uuid) [write(mob)] @184

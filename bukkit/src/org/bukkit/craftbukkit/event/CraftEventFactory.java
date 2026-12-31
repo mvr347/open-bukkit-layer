@@ -62,14 +62,21 @@ public final class CraftEventFactory {
     public static com.mojang.datafixers.util.Pair<net.kyori.adventure.text.Component, AbstractContainerMenu>
             callInventoryOpenEventWithTitle(ServerPlayer player, AbstractContainerMenu menu, boolean cancelled) {
         if (player.containerMenu != player.inventoryMenu) {
-            player.closeContainer();
+            org.openbukkit.nms.Nms.dropPluginMenu(player.getUUID(), "OPEN_NEW", false);
+            if (player.containerMenu != player.inventoryMenu) player.closeContainer();
         }
+        Object viewer = org.openbukkit.nms.PaperBridge.bukkitEntity(player);
+        // Containers know who looks at them: OpenInv keeps a player it shows until nobody does.
+        AbstractContainerMenu before = player.containerMenu;
+        org.openbukkit.nms.PaperBridge.transferTo(before, menu, viewer);
         InventoryOpenEvent event = new InventoryOpenEvent(view(menu));
         event.setCancelled(cancelled);
         org.bukkit.Bukkit.getPluginManager().callEvent(event);
-        return event.isCancelled()
-                ? com.mojang.datafixers.util.Pair.of(null, null)
-                : com.mojang.datafixers.util.Pair.of(event.titleOverride(), menu);
+        if (event.isCancelled()) {
+            org.openbukkit.nms.PaperBridge.transferTo(menu, before, viewer);
+            return com.mojang.datafixers.util.Pair.of(null, null);
+        }
+        return com.mojang.datafixers.util.Pair.of(event.titleOverride(), menu);
     }
 
     /**

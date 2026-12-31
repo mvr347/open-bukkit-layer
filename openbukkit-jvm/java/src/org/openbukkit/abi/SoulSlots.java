@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.slots 1.21: its constants, records and functions. */
+/** Interface soulshale.slots 1.22: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulSlots {
     private SoulSlots() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 21;
+    public static final int VERSION_MINOR = 22;
 
     // Constants gen_stage.
     public static final int GEN_STAGE_AFTER_SURFACE = 1;
@@ -139,7 +139,7 @@ public final class SoulSlots {
     /** Record GeneratorSpec: layout, size and field offsets. */
     public static final class GeneratorSpec {
         private GeneratorSpec() {}
-        public static final long SIZE = 144;
+        public static final long SIZE = 152;
         public static final long size = 0;
         public static final long name = 8;
         public static final long flags = 24;
@@ -157,6 +157,7 @@ public final class SoulSlots {
         public static final long feature_factors = 120;
         public static final long carvers = 128;
         public static final long populates = 136;
+        public static final long exact_spawn = 144;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             JAVA_INT.withName("size"),
             MemoryLayout.paddingLayout(4),
@@ -176,7 +177,23 @@ public final class SoulSlots {
             ADDRESS.withName("spawn"),
             ADDRESS.withName("feature_factors"),
             ADDRESS.withName("carvers"),
-            ADDRESS.withName("populates")).withName("GeneratorSpec");
+            ADDRESS.withName("populates"),
+            ADDRESS.withName("exact_spawn")).withName("GeneratorSpec");
+    }
+
+    /** Record GenSpawn: layout, size and field offsets. */
+    public static final class GenSpawn {
+        private GenSpawn() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long pos = 4;
+        public static final long yaw = 16;
+        public static final long pitch = 20;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            SoulCore.BlockPos.LAYOUT.withName("pos"),
+            JAVA_FLOAT.withName("yaw"),
+            JAVA_FLOAT.withName("pitch")).withName("GenSpawn");
     }
 
     /** Record GenCarverRule: layout, size and field offsets. */
@@ -361,6 +378,7 @@ public final class SoulSlots {
         public static final FunctionDescriptor GeneratorPopulateDataFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT, ADDRESS);
         public static final FunctionDescriptor GeneratorBiomesFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Items.LAYOUT, SoulCore.Items.LAYOUT);
         public static final FunctionDescriptor GeneratorSpawnFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor GeneratorExactSpawnFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
         public static final FunctionDescriptor PopulateFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, SoulCore.Items.LAYOUT);
         public static final FunctionDescriptor PermissionFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS);
         public static final FunctionDescriptor PermissionWithLocationFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Str.LAYOUT, ADDRESS, ADDRESS);
@@ -383,7 +401,7 @@ public final class SoulSlots {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.slots";
     public static final int MAJOR = 1;
-    public static final int MINOR = 21;
+    public static final int MINOR = 22;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);

@@ -1185,6 +1185,7 @@ final class WorldEvents {
             case SoulEvents.TARGET_REASON_OWNER -> EntityTargetEvent.TargetReason.OWNER_ATTACKED_TARGET;
             case SoulEvents.TARGET_REASON_DEFEND_VILLAGE -> EntityTargetEvent.TargetReason.DEFEND_VILLAGE;
             case SoulEvents.TARGET_REASON_FORGET -> EntityTargetEvent.TargetReason.FORGOT_TARGET;
+            case SoulEvents.TARGET_REASON_TEMPT -> EntityTargetEvent.TargetReason.TEMPT;
             default -> EntityTargetEvent.TargetReason.UNKNOWN;
         };
     }
@@ -1192,7 +1193,8 @@ final class WorldEvents {
     /**
      * EntityTargetEvent (EntityTargetLivingEntityEvent for a living target or none). The server
      * takes a yes or no; a plugin that sets another target cancels the change and the mob takes
-     * the plugin's target after the event (Mob.setTarget).
+     * the plugin's target after the event (Mob.setTarget). A mob tempted by food (TEMPT) only stops
+     * following then: whom it follows is not its attack target.
      */
     private static final class Target extends Cancellable {
         private final int world;
@@ -1259,7 +1261,7 @@ final class WorldEvents {
 
         @Override
         void done() {
-            if (!retargeted()) {
+            if (!retargeted() || ((EntityTargetEvent) event).getReason() == EntityTargetEvent.TargetReason.TEMPT) {
                 return;
             }
             UUID to = targetId((EntityTargetEvent) event);

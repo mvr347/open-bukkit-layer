@@ -97,6 +97,7 @@ final class Mirrors {
         ServerPlayer p = m.player;
         BY_ID.remove(p.getId(), p);
         PaperMembers.valid(p, false);
+        PacketRiders.end(p);
         Nms.server().getPlayerList().getPlayers().remove(p);
         Nms.server().getPlayerList().getPlayersByUUID().remove(uuid);
         if (p.level() instanceof ShadowLevel level) {
@@ -311,6 +312,7 @@ final class Mirrors {
         if (e != null) {
             BY_ID.remove(e.getId(), e);
             PaperMembers.valid(e, false);
+            PacketRiders.end(e);
             for (Entity rider : e.getPassengers()) {
                 Fields.set(rider, Entity.class, "vehicle", null);
             }
@@ -320,6 +322,7 @@ final class Mirrors {
 
     /** A plugin's entity that Soulshale spawned ({@link ShadowEntities}) becomes the mirror of the new entity. */
     static void adopt(Entity e, NmsHost.Entity info) {
+        PacketRiders.adopted(e);
         BY_ID.remove(e.getId(), e);
         e.setUUID(info.uuid());
         if (info.entityId() > 0) {

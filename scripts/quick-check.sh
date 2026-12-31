@@ -8,7 +8,9 @@
 # layer refuses off the main thread where the pinned Paper does (scripts/PaperRefusalScan.java), no
 # commit silently undoes commits already on main (scripts/revert-guard.py), no changed code is a copy
 # of a related project's or Mojang's (scripts/provenance.py), no downcall is linked
-# critical (no safepoint while it runs) unless scripts/critical-downcalls.txt allows it.
+# critical (no safepoint while it runs) unless scripts/critical-downcalls.txt allows it,
+# each function of the interface is offered by the example hosts or declared as not offered
+# (scripts/example_hosts.py).
 # The steps run in parallel as far as they depend on each other, and every step runs (a step whose
 # input failed is skipped); the failed steps' output follows, then the time of each step.
 # Compiled classes are kept in the cache under a hash of everything the compiler reads (sources,
@@ -146,6 +148,7 @@ step bindgen "" cargo run -q -p openbukkit-jvm --bin openbukkit-jvm-bindgen -- -
     --header embedding/include/soulshale.h --conformance embedding/conformance openbukkit-jvm/java/src
 step abi-offsets "" python3 scripts/abi_offsets.py
 step critical-downcalls "" python3 scripts/critical_downcalls.py
+step example-hosts "" python3 scripts/example_hosts.py
 step capabilities "" python3 scripts/capabilities.py --check-bindings
 
 classes jvm

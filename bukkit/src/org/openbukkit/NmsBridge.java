@@ -239,7 +239,10 @@ final class NmsBridge extends NmsWorldHost {
     }
 
     static void quit(UUID player) {
-        Nms.quit(player);
+        VPlayer left = Layer.server.leaver(player);
+        net.minecraft.server.level.ServerPlayer mirror = Nms.quit(player, left);
+        // As on Paper, plugins can still ask the player for it.
+        if (left != null && mirror != null) left.nmsHandle = mirror;
         RESENT.remove(player);
     }
 
@@ -630,6 +633,11 @@ final class NmsBridge extends NmsWorldHost {
     @Override
     public void runOnServer(Runnable task) {
         Layer.server.scheduler.onWorld(VScheduler.GLOBAL, task);
+    }
+
+    @Override
+    public boolean loadChunk(String dimension, int x, int z) {
+        return world(dimension).getChunkAt(x, z).isLoaded();
     }
 
     @Override
@@ -1123,29 +1131,17 @@ final class NmsBridge extends NmsWorldHost {
 
     @Override
     public byte[] playerData(UUID player) {
-        var s = Native.scratch();
-        int status = SoulPlayers.saved_data(Native.plugin, s.uuid(player), Native.sink(s));
-        if (status == SoulCore.STATUS_NOT_FOUND) {
-            return null;
-        }
-        Ctx.check(status, "saved_data");
-        return Native.sunkBytes();
+        return SavedPlayer.read(player);
     }
 
     @Override
-    public boolean savePlayerData(UUID player, byte[] nbt) {
-        var s = Native.scratch();
-        MemorySegment data = s.alloc(Math.max(nbt.length, 1));
-        MemorySegment.copy(nbt, 0, data, JAVA_BYTE, 0, nbt.length);
-        MemorySegment bytes = s.alloc(SoulCore.Bytes.SIZE);
-        bytes.set(ADDRESS, SoulCore.Bytes.ptr, data);
-        bytes.set(JAVA_LONG, SoulCore.Bytes.len, nbt.length);
-        int status = SoulPlayers.save_data(Native.plugin, s.uuid(player), bytes);
-        if (status == SoulCore.STATUS_WRONG_PHASE) {
-            return false;
-        }
-        Ctx.check(status, "save_data");
-        return true;
+    public boolean savePlayerData(UUID player, byte[] nbt, List<String> gone) {
+        return SavedPlayer.merge(player, nbt, gone);
+    }
+
+    @Override
+    public boolean playerFileReplaced(UUID player, byte[] nbt, List<String> gone) {
+        return SavedPlayer.replaced(player, nbt, gone);
     }
 
     @Override

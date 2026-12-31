@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.entities 1.39: its constants, records and functions. */
+/** Interface soulshale.entities 1.40: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulEntities extends SoulEntitiesPart1 {
     private SoulEntities() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 39;
+    public static final int VERSION_MINOR = 40;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.entities";
     public static final int MAJOR = 1;
-    public static final int MINOR = 39;
+    public static final int MINOR = 40;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1183,6 +1183,40 @@ public final class SoulEntities extends SoulEntitiesPart1 {
         Native.bump();
         try {
             return (int) H_move_to.H.invokeExact(ctx, entity, to, flags);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_set_shown_passengers {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.set_shown_passengers", 568, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, SoulCore.Items.LAYOUT), false);
+    }
+    /** entities.set_shown_passengers [write(entity)] (normal). */
+    public static int set_shown_passengers(MemorySegment ctx, MemorySegment entity, MemorySegment network_ids) {
+        if (Native.CHECKS) WaitGuard.enter("entities.set_shown_passengers");
+        Native.bump();
+        try {
+            return (int) H_set_shown_passengers.H.invokeExact(ctx, entity, network_ids);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_shown_passengers {
+        static final MethodHandle H = Native.link(T.TABLE, "entities.shown_passengers", 576, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT, ADDRESS), false);
+    }
+    /** entities.shown_passengers [read(entity)] -> u32 (normal). */
+    public static int shown_passengers(MemorySegment ctx, MemorySegment entity, MemorySegment out) {
+        if (Native.CHECKS) WaitGuard.enter("entities.shown_passengers");
+        Native.bump();
+        try {
+            return (int) H_shown_passengers.H.invokeExact(ctx, entity, out);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

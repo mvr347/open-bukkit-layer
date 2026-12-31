@@ -669,6 +669,14 @@ final class NativeBatch {
                 == SoulCore.STATUS_OK;
     }
 
+    /** {@link #sound} that moves along with the entity with the network id {@code entity}. */
+    static boolean entitySound(World world, int entity, MemorySegment spec) {
+        var s = Native.scratchKept();
+        return SoulWorlds.play_entity_sound(
+                        Native.plugin, s.world(Api.handle(((VWorld) world).id)), entity, spec, broadcast(s))
+                == SoulCore.STATUS_OK;
+    }
+
     // ----- Players
 
     /** Every player the server knows (who played here), with the last known name or null. */

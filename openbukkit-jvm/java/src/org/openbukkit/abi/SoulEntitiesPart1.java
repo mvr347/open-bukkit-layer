@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEntities} 1.39, reached through {@code SoulEntities}. */
+/** Part 1 of the constants and records of {@link SoulEntities} 1.40, reached through {@code SoulEntities}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEntitiesPart1 {
     SoulEntitiesPart1() {}
@@ -371,6 +371,7 @@ public abstract class SoulEntitiesPart1 {
     public static final int ENTITY_LIMITS_MAX_LIST_ENTITIES = 4096;
     public static final int ENTITY_LIMITS_MAX_LIST_BYTES = 16777216;
     public static final int ENTITY_LIMITS_MAX_LIST_MEMORY = 268435456;
+    public static final int ENTITY_LIMITS_MAX_SHOWN_PASSENGERS = 1024;
 
     // Constants spawn_list_flag.
     public static final int SPAWN_LIST_FLAG_KEEP_UUIDS = 1;

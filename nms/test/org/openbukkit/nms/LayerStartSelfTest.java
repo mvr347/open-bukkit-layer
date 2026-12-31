@@ -149,8 +149,7 @@ final class LayerStartSelfTest {
     }
 
     /** A new text display in no world, by its Bukkit object ({@code NmsEntities.view}, without the server's lists). */
-    private static org.bukkit.entity.TextDisplay packetOnly(net.minecraft.server.level.ServerLevel level)
-            throws Exception {
+    static org.bukkit.entity.TextDisplay packetOnly(net.minecraft.server.level.ServerLevel level) throws Exception {
         var text = new net.minecraft.world.entity.Display.TextDisplay(
                 net.minecraft.world.entity.EntityTypes.TEXT_DISPLAY, level);
         text.absSnapTo(1, 70, 1, 0, 0);

@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.ai 1.3: its constants, records and functions. */
+/** Interface soulshale.ai 1.4: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulAi {
     private SoulAi() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 3;
+    public static final int VERSION_MINOR = 4;
 
     // Constants goal_flag.
     public static final int GOAL_FLAG_MOVE = 1;
@@ -33,6 +33,7 @@ public final class SoulAi {
     // Constants goal_clear.
     public static final int GOAL_CLEAR_GOALS = 1;
     public static final int GOAL_CLEAR_TARGETS = 2;
+    public static final int GOAL_CLEAR_BRAIN = 4;
 
     // Constants nav_flag.
     public static final int NAV_FLAG_OPEN_DOORS = 1;
@@ -237,7 +238,7 @@ public final class SoulAi {
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.ai";
     public static final int MAJOR = 1;
-    public static final int MINOR = 3;
+    public static final int MINOR = 4;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -618,6 +619,23 @@ public final class SoulAi {
         Native.bump();
         try {
             return (int) H_add_vanilla_goal.H.invokeExact(ctx, mob, number, priority);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_restore_brain {
+        static final MethodHandle H = Native.link(T.TABLE, "ai.restore_brain", 184, FunctionDescriptor.of(JAVA_INT, ADDRESS, SoulCore.Uuid.LAYOUT), false);
+    }
+    /** ai.restore_brain [write(mob)] (normal). */
+    public static int restore_brain(MemorySegment ctx, MemorySegment mob) {
+        if (Native.CHECKS) WaitGuard.enter("ai.restore_brain");
+        Native.bump();
+        try {
+            return (int) H_restore_brain.H.invokeExact(ctx, mob);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

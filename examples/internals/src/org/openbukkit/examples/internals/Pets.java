@@ -40,7 +40,7 @@ final class Pets {
                 .invoke(null, server, pig);
         log.info("pets getEntity: " + found.getType() + ", same entity "
                 + found.getUniqueId().equals(pig.getUUID()));
-        bubble(log, world, level);
+        bubble(log, world, level, world.getEntity(pig.getUUID()));
         UUID pigId = pig.getUUID();
         pig.discard();
         zombie.discard();
@@ -51,7 +51,8 @@ final class Pets {
      * CMI's chat bubble: a text display that only exists for its packets, set up through the Bukkit
      * object Paper gives for it ({@code getBukkitEntity()}); the settings are the entity's data.
      */
-    private static void bubble(Logger log, World world, ServerLevel level) throws ReflectiveOperationException {
+    private static void bubble(Logger log, World world, ServerLevel level, Entity pig)
+            throws ReflectiveOperationException {
         var text = new net.minecraft.world.entity.Display.TextDisplay(EntityTypes.TEXT_DISPLAY, level);
         text.absSnapTo(-4.5, 202, 3.5, 0, 0);
         var getBukkitEntity = net.minecraft.world.entity.Entity.class.getMethod("getBukkitEntity");
@@ -76,8 +77,25 @@ final class Pets {
         log.info("pets bubble rode " + rode + ", mounts " + seat.addPassenger(bubble) + ", on seat "
                 + (bubble.getVehicle() == seat) + ", leaves " + bubble.leaveVehicle() + ", carried "
                 + seat.getPassengers().size() + ", valid " + bubble.isValid() + ", dead " + bubble.isDead());
+        log.info("pets bubble mounts one in the world " + pig.addPassenger(bubble) + ", on it "
+                + (bubble.getVehicle() == pig) + ", carried "
+                + pig.getPassengers().equals(java.util.List.of(bubble))
+                + ", ejected " + pig.eject() + ", rides " + bubble.isInsideVehicle() + ", carried "
+                + pig.getPassengers().size());
+        pig.addPassenger(bubble);
         bubble.remove();
-        log.info("pets bubble removed: dead " + bubble.isDead());
+        log.info("pets bubble removed: dead " + bubble.isDead() + ", carried "
+                + pig.getPassengers().size());
+        var mob = new net.minecraft.world.entity.monster.zombie.Husk(EntityTypes.HUSK, level);
+        var husk = (org.bukkit.entity.LivingEntity) getBukkitEntity.invoke(mob);
+        var speed = org.bukkit.potion.PotionEffectType.SPEED;
+        log.info("pets husk effect " + husk.addPotionEffect(new org.bukkit.potion.PotionEffect(speed, 200, 1)) + " "
+                + husk.hasPotionEffect(speed) + " " + mob.getActiveEffects().size());
+        husk.removePotionEffect(speed);
+        log.info("pets husk effect removed " + !husk.hasPotionEffect(speed) + ", spawned "
+                + husk.spawnAt(new Location(world, -4.5, 202, 3.5)) + ", in world "
+                + (world.getEntity(mob.getUUID()) == husk) + ", valid " + husk.isValid());
+        husk.remove();
     }
 
     private static String describe(World world, net.minecraft.world.entity.Entity handle, Class<?> own)

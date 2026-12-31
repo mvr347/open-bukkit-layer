@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TranslatableComponent;
@@ -23,12 +24,12 @@ import org.openbukkit.jvm.Native;
 
 /**
  * Translations plugins registered with Adventure's global translator, rendered into the texts of
- * the packets a player gets (menu titles, boss bars, scoreboards, the tab list, chat, kicks and
- * entity names) for the player's locale, as Paper renders the texts it encodes. Like Paper it
- * leaves the texts of item stacks (names, lore) as they are. The packet listener is only installed
- * once a plugin registered translations, and only a body that holds a translatable text is
- * decoded. Servers from {@code soulshale.network} 1.6 call it only for such bodies (a listener byte
- * filter); entity data, which is hot, is only listened to there.
+ * the packets a player gets (menu titles, dialogs, boss bars, scoreboards, the tab list, chat,
+ * kicks, advancements, map markers and entity names) for the player's locale, as Paper renders the
+ * texts it encodes. Like Paper it leaves the texts of item stacks (names, lore) as they are. The
+ * packet listener is only installed once a plugin registered translations, and only a body that holds
+ * a translatable text is decoded. Servers from {@code soulshale.network} 1.6 call it only for such bodies (a listener byte
+ * filter); entity data and maps, which are hot, are only listened to there.
  */
 final class PacketTranslations {
     private PacketTranslations() {}
@@ -49,10 +50,21 @@ final class PacketTranslations {
             "minecraft:set_title_text",
             "minecraft:set_subtitle_text",
             "minecraft:player_combat_kill",
-            "minecraft:disconnect");
+            "minecraft:disconnect",
+            "minecraft:show_dialog",
+            "minecraft:server_data",
+            "minecraft:server_links",
+            "minecraft:resource_pack_push",
+            "minecraft:update_advancements",
+            "minecraft:command_suggestions",
+            "minecraft:test_instance_block_status");
 
     /** Hot clientbound play packets with texts: only with the server's byte filter. */
-    private static final List<String> FILTERED_PACKETS = List.of("minecraft:set_entity_data");
+    private static final List<String> FILTERED_PACKETS =
+            List.of("minecraft:set_entity_data", "minecraft:map_item_data");
+
+    /** What stays as it is in a compound with an id: an item's components, a click action's data. */
+    private static final Set<String> KEPT = Set.of("components", "payload", "additions");
 
     /** A string tag named {@code translate} in binary NBT: what every translatable text holds. */
     private static final MemorySegment NEEDLE = MemorySegment.ofArray(needle());
@@ -226,15 +238,16 @@ final class PacketTranslations {
     /**
      * Replaces, in a decoded value, every translatable text whose key a plugin translates for the
      * locale by its rendered text; whether one was. The components of item stacks ({@code {id,
-     * count, components}}) stay as they are: Paper does not render translations into items.
+     * count, components}}) stay as they are: Paper does not render translations into items. So does
+     * the data a custom click action sends back to the plugin.
      */
     @SuppressWarnings("unchecked")
     private static boolean translate(Object node, Locale locale) {
         boolean changed = false;
         if (node instanceof Map<?, ?> map) {
-            boolean stack = map.get("id") instanceof String && map.containsKey("components");
+            boolean named = map.get("id") instanceof String;
             for (var e : ((Map<String, Object>) map).entrySet()) {
-                if (stack && e.getKey().equals("components")) {
+                if (named && KEPT.contains(e.getKey())) {
                     continue;
                 }
                 Object v = e.getValue();
