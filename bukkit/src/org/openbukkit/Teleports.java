@@ -149,6 +149,7 @@ final class Teleports {
             boolean crossWorld,
             List<Entity> riders) {
         for (Entity rider : vehicle.getPassengers()) {
+            if (rider instanceof VEntity v && v.packetOnly()) continue;
             Location seat = VehicleEvents.seated(rider.getUniqueId());
             Location at = seat != null ? seat : rider.getLocation();
             Location goes = to.clone().add(at.getX() - from.getX(), at.getY() - from.getY(), at.getZ() - from.getZ());

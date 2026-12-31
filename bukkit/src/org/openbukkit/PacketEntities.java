@@ -85,9 +85,24 @@ final class PacketEntities {
         return true;
     }
 
-    /** False between such an entity and one of the world: the server cannot seat what it does not have. */
+    /**
+     * On an entity of the world it rides for everyone who sees that one ({@code
+     * org.openbukkit.nms.PacketRiders}). False for one of the world on such an entity: the server
+     * cannot seat it on what it does not have.
+     */
     static boolean mount(VEntity rider, VEntity vehicle) {
-        return rider.packetOnly() && vehicle.packetOnly() && of(rider).startRiding(of(vehicle), true, true);
+        if (!rider.packetOnly()) return false;
+        if (vehicle.packetOnly()) return of(rider).startRiding(of(vehicle), true, true);
+        if (VWorldGaps.Unspawned.isUnspawned(vehicle) || !vehicle.there()) return false;
+        VEntityBase.shadowsRide = true;
+        return of(rider).startRiding((net.minecraft.world.entity.Entity) EntityHandles.of(vehicle), true, true);
+    }
+
+    /** Those that ride an entity of the world, after its own passengers. */
+    static void riders(VEntityBase vehicle, List<Entity> into) {
+        for (var rider : org.openbukkit.nms.Nms.packetRiders(vehicle.uuid)) {
+            into.add(bukkit(rider));
+        }
     }
 
     // ----- Properties
@@ -182,6 +197,37 @@ final class PacketEntities {
                 }
             }
         }
+    }
+
+    // ----- Effects of a mob
+
+    static boolean addEffect(VEntity view, org.bukkit.potion.PotionEffect effect) {
+        return of(view) instanceof LivingEntity living
+                && living.addEffect(org.bukkit.craftbukkit.potion.CraftPotionUtil.fromBukkit(effect));
+    }
+
+    @SuppressWarnings("unchecked")
+    static boolean removeEffect(VEntity view, org.bukkit.potion.PotionEffectType type) {
+        var effect = (net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>)
+                org.bukkit.craftbukkit.potion.CraftPotionEffectType.bukkitToMinecraftHolder(type);
+        return of(view) instanceof LivingEntity living && living.removeEffect(effect);
+    }
+
+    // ----- Into the world
+
+    /** Paper's {@code spawnAt}: the Mojang entity itself is added; the spawn event has the reason of any it adds. */
+    static boolean spawnAt(VEntity view, Location at) {
+        var e = of(view);
+        var level = (net.minecraft.server.level.ServerLevel) NmsBridge.level((VWorld) at.getWorld());
+        if (e.level() != level) {
+            // Paper sets the level under who rides it; here they would be left in two worlds
+            e.stopRiding();
+            e.ejectPassengers();
+            org.openbukkit.nms.Nms.setLevel(e, level);
+        }
+        e.setPos(at.getX(), at.getY(), at.getZ());
+        e.forceSetRotation(at.getYaw(), false, at.getPitch(), false);
+        return level.addFreshEntity(e);
     }
 
     // ----- Persistent data

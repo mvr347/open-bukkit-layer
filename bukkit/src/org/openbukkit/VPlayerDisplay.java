@@ -376,6 +376,34 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
         SoulPlayers.play_sound(Native.plugin, s.uuid(uuid), soundSpec(s, key, source, x, y, z, volume, pitch, seed));
     }
 
+    /**
+     * Plays a sound that moves along with {@code entity} to this player, as Paper's packet does: a client that
+     * does not know the entity plays nothing. A server without the call plays it where the entity is.
+     */
+    void soundOf(org.bukkit.entity.Entity entity, String key, int source, float volume, float pitch, long seed) {
+        if (SoulPlayers.hostMinor() < 40) {
+            Location at = entity.getLocation();
+            sound(key, source, at.getX(), at.getY(), at.getZ(), volume, pitch, seed);
+            return;
+        }
+        int id = entity.getEntityId();
+        var s = Native.scratch();
+        SoulPlayers.play_entity_sound(
+                Native.plugin, s.uuid(uuid), id, soundSpec(s, key, source, 0, 0, 0, volume, pitch, seed));
+    }
+
+    /** Paper's refusal of an emitter that is no entity of the server. */
+    static IllegalArgumentException noEmitter(net.kyori.adventure.sound.Sound.Emitter emitter) {
+        return new IllegalArgumentException("Sound emitter must be an Entity or self(), but was: " + emitter);
+    }
+
+    /** The seed of a sound, a random one if it has none. */
+    static long seed(net.kyori.adventure.sound.Sound sound) {
+        return sound.seed()
+                .orElseGet(
+                        () -> java.util.concurrent.ThreadLocalRandom.current().nextLong());
+    }
+
     /** A {@code SoundSpec} record. */
     static MemorySegment soundSpec(
             Native.Scratch s,
@@ -403,13 +431,17 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
 
     @Override
     public void playSound(net.kyori.adventure.sound.Sound sound) {
-        playSound(sound, this);
+        Location at = getLocation();
+        playSound(sound, at.getX(), at.getY(), at.getZ());
     }
 
     @Override
     public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
-        Location at = emitter instanceof org.bukkit.entity.Entity entity ? entity.getLocation() : getLocation();
-        playSound(sound, at.getX(), at.getY(), at.getZ());
+        org.bukkit.entity.Entity entity;
+        if (emitter == net.kyori.adventure.sound.Sound.Emitter.self()) entity = this;
+        else if (emitter instanceof org.bukkit.entity.Entity e) entity = e;
+        else throw noEmitter(emitter);
+        soundOf(entity, sound.name().asString(), sound.source().ordinal(), sound.volume(), sound.pitch(), seed(sound));
     }
 
     @Override
@@ -504,7 +536,9 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
             float volume,
             float pitch,
             long seed) {
-        playSound(entity.getLocation(), sound, category, volume, pitch, seed);
+        if (entity != null && sound != null && category != null) {
+            soundOf(entity, soundKey(sound), source(category), volume, pitch, seed);
+        }
     }
 
     @Override
@@ -514,7 +548,13 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
             org.bukkit.SoundCategory category,
             float volume,
             float pitch) {
-        playSound(entity.getLocation(), sound, category, volume, pitch);
+        playSound(
+                entity,
+                sound,
+                category,
+                volume,
+                pitch,
+                java.util.concurrent.ThreadLocalRandom.current().nextLong());
     }
 
     @Override
@@ -525,7 +565,9 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
             float volume,
             float pitch,
             long seed) {
-        playSound(entity.getLocation(), sound, category, volume, pitch, seed);
+        if (entity != null && sound != null && category != null) {
+            soundOf(entity, sound, source(category), volume, pitch, seed);
+        }
     }
 
     @Override
@@ -535,7 +577,13 @@ public abstract class VPlayerDisplay extends VPlayerMenus {
             org.bukkit.SoundCategory category,
             float volume,
             float pitch) {
-        playSound(entity.getLocation(), sound, category, volume, pitch);
+        playSound(
+                entity,
+                sound,
+                category,
+                volume,
+                pitch,
+                java.util.concurrent.ThreadLocalRandom.current().nextLong());
     }
 
     @Override

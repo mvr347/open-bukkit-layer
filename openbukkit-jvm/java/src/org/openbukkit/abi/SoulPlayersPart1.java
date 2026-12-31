@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulPlayers} 1.38, reached through {@code SoulPlayers}. */
+/** Part 1 of the constants and records of {@link SoulPlayers} 1.40, reached through {@code SoulPlayers}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulPlayersPart1 {
     SoulPlayersPart1() {}

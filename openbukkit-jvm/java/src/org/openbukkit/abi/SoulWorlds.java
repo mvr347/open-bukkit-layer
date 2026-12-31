@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.worlds 1.38: its constants, records and functions. */
+/** Interface soulshale.worlds 1.39: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulWorlds extends SoulWorldsPart1 {
     private SoulWorlds() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 38;
+    public static final int VERSION_MINOR = 39;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.worlds";
     public static final int MAJOR = 1;
-    public static final int MINOR = 38;
+    public static final int MINOR = 39;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1135,6 +1135,21 @@ public final class SoulWorlds extends SoulWorldsPart1 {
             throw Native.rethrow(t);
         } finally {
             if (Native.CHECKS) WaitGuard.leave();
+            Native.bump();
+        }
+    }
+
+    private static final class H_play_entity_sound {
+        static final MethodHandle H = Native.link(T.TABLE, "worlds.play_entity_sound", 552, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.WorldHandle.LAYOUT, JAVA_INT, ADDRESS, ADDRESS), false);
+    }
+    /** worlds.play_entity_sound [global] (normal). */
+    public static int play_entity_sound(int plugin, MemorySegment world, int entity, MemorySegment sound, MemorySegment to) {
+        Native.bump();
+        try {
+            return (int) H_play_entity_sound.H.invokeExact(plugin, world, entity, sound, to);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
             Native.bump();
         }
     }

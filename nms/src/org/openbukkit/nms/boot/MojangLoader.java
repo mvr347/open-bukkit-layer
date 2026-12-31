@@ -833,9 +833,12 @@ public final class MojangLoader extends URLClassLoader {
                                     nextContainerCounter(),
                                     then(SERVER_PLAYER, "resetSentInfo", "resetSentInfo"),
                                     PlayerDataMembers.saved(SERVER_PLAYER)),
-                            List.of(new Field("listName", "Lnet/minecraft/network/chat/Component;")),
+                            List.of(
+                                    new Field("listName", "Lnet/minecraft/network/chat/Component;"),
+                                    PlayerDataMembers.LEFT),
                             List.of("initMenu"),
                             List.of("resetSentInfo", PlayerDataMembers.SAVE))),
+            PlayerDataMembers.util(),
             add(
                     "net/minecraft/world/level/storage/PlayerDataStorage",
                     List.of(getter(

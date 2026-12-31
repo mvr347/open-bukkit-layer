@@ -339,26 +339,53 @@ public final class NmsMode {
         }
     }
 
-    /** Whether a class of a plugin jar writes blocks into Minecraft's chunk sections, as building plugins do. */
-    static boolean editsSections(File jar) {
+    /** What of Mojang's a plugin uses that {@link WarmUp} prepares. */
+    enum Uses {
+        /** Writes blocks into Minecraft's chunk sections, as building plugins do. */
+        SECTIONS,
+        /** Asks the server for the loot tables or the advancements, as plugins with bots do. */
+        LOOT
+    }
+
+    /** What the classes of a plugin jar use, without those for other Minecraft versions. */
+    static java.util.Set<Uses> uses(File jar) {
+        var uses = java.util.EnumSet.noneOf(Uses.class);
         try (JarFile file = new JarFile(jar)) {
             for (JarEntry e : java.util.Collections.list(file.entries())) {
-                if (e.getName().endsWith(".class") && !e.getName().startsWith(OWN_ADAPTERS)) {
-                    try (InputStream in = file.getInputStream(e)) {
-                        String text = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
-                        if (text.contains(SECTION) && text.contains("setBlockState")) {
-                            return true;
-                        }
+                String name = e.getName();
+                if (!name.endsWith(".class") || name.startsWith(OWN_ADAPTERS)) {
+                    continue;
+                }
+                try (InputStream in = file.getInputStream(e)) {
+                    String text = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
+                    if (text.contains(SECTION) && text.contains("setBlockState")) {
+                        uses.add(Uses.SECTIONS);
+                    }
+                    if ((text.contains(ADVANCEMENTS) || text.contains(LOOT_TABLES))
+                            && !name.contains(COMMAND_API)
+                            && !OLD_ADAPTER.matcher(name).find()) {
+                        uses.add(Uses.LOOT);
                     }
                 }
             }
         } catch (IOException e) {
             // nothing to prepare for
         }
-        return false;
+        return uses;
     }
 
     private static final String SECTION = "net/minecraft/world/level/chunk/LevelChunkSection";
+
+    /** The types of {@code MinecraftServer.getAdvancements()} and {@code reloadableRegistries()}. */
+    private static final String ADVANCEMENTS = "()Lnet/minecraft/server/ServerAdvancementManager;";
+
+    private static final String LOOT_TABLES = "()Lnet/minecraft/server/ReloadableServerRegistries$Holder;";
+
+    /** CommandAPI, in many plugins: asks only to suggest a loot table or an advancement in a command. */
+    private static final String COMMAND_API = "/commandapi/nms/";
+
+    /** A class for a Minecraft version before 26 (v1_21_R3, NMS_1_20_R4). */
+    private static final java.util.regex.Pattern OLD_ADAPTER = java.util.regex.Pattern.compile("[vV_]1_\\d\\d");
 
     /** Where WorldEdit and FastAsyncWorldEdit keep their adapters per Minecraft version. */
     private static final String OWN_ADAPTERS = "com/sk89q/worldedit/bukkit/adapter/";

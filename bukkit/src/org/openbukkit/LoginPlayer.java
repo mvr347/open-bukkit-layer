@@ -32,6 +32,8 @@ final class LoginPlayer {
     volatile org.bukkit.util.Vector velocity;
 
     final Map<String, Object> data = new ConcurrentHashMap<>();
+    /** Its other saved values that plugins changed: scoreboard tags and the custom name. */
+    private final Map<String, Object> saved = new java.util.LinkedHashMap<>();
 
     LoginPlayer(java.util.UUID player) {
         statistics = PlayerRecords.saved(player);
@@ -61,6 +63,17 @@ final class LoginPlayer {
                     SoulEntities.PROP_PLAYER_AFFECTS_SPAWNING -> 1;
             default -> 0;
         };
+    }
+
+    /** Changes the values {@link #saved}; false for every other entity than the player of the login events. */
+    static boolean edit(Object entity, java.util.function.Consumer<Map<String, Object>> change) {
+        LoginPlayer login = of(entity);
+        if (login == null) return false;
+        synchronized (login.saved) {
+            change.accept(login.saved);
+        }
+        ((VPlayerProps) entity).loginChanged();
+        return true;
     }
 
     void prop(int prop, double value) {
@@ -113,6 +126,9 @@ final class LoginPlayer {
                     "show_icon", (byte) (e.hasIcon() ? 1 : 0)));
         }
         if (!list.isEmpty()) out.put("active_effects", list);
+        synchronized (saved) {
+            out.putAll(saved);
+        }
         return Snbt.write(out);
     }
 
@@ -133,11 +149,11 @@ final class LoginPlayer {
 
     /** The player is in the world: it takes what stays of the changes (class comment). */
     void apply(VPlayer player) {
-        var saved = VEntityData.of(player);
+        var values = VEntityData.of(player);
         if (!data.isEmpty()) {
-            var names = saved.names();
+            var names = values.names();
             data.forEach((name, value) -> {
-                if (!names.contains(name)) saved.setNbt(name, value);
+                if (!names.contains(name)) values.setNbt(name, value);
             });
         }
         counted.forEach(player::count);
@@ -166,5 +182,11 @@ final class LoginPlayer {
                 EntityApi.setSlot(player.getUniqueId(), slot, snbt), "PlayerInventory.setItem"));
         player.addPotionEffects(effects.values());
         if (velocity != null) player.setVelocity(velocity);
+        Map<String, Object> rest;
+        synchronized (saved) {
+            rest = new java.util.LinkedHashMap<>(saved);
+        }
+        if (rest.remove("CustomName") instanceof Object name) player.customName(VTileState.textOf(name));
+        if (!rest.isEmpty()) VEntityKinds.merge(player, rest);
     }
 }

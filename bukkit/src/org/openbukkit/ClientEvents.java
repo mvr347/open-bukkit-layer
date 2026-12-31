@@ -313,6 +313,7 @@ final class ClientEvents {
     // ----- Connections
 
     private static Events.State close(MemorySegment e) {
+        SavedPlayer.closed(uuid(e, SoulEvents.ConnectionCloseEvent.player));
         if (!Events.listens(PlayerConnectionCloseEvent.class)) {
             return null;
         }

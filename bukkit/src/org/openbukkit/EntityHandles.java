@@ -43,12 +43,12 @@ final class EntityHandles {
             return o.entity;
         }
         if (entity instanceof VPlayer p) {
+            // After quit (as on Paper): the last mirror, also once the player is back with a new object.
+            if (p.nmsHandle != null && Layer.server.joining(p.getUniqueId()) != p) {
+                return p.nmsHandle;
+            }
             net.minecraft.server.level.ServerPlayer mirror = Nms.player(p.getUniqueId());
             if (mirror == null) {
-                // After quit (as on Paper): the last mirror, for plugin tasks that still run.
-                if (p.nmsHandle != null) {
-                    return p.nmsHandle;
-                }
                 throw new IllegalStateException("CraftPlayer.getHandle: " + p.getName() + " is offline");
             }
             p.nmsHandle = mirror;

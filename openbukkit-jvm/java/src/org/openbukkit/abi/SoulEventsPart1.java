@@ -5,7 +5,7 @@ package org.openbukkit.abi;
 import java.lang.foreign.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Part 1 of the constants and records of {@link SoulEvents} 1.108, reached through {@code SoulEvents}. */
+/** Part 1 of the constants and records of {@link SoulEvents} 1.110, reached through {@code SoulEvents}. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     SoulEventsPart1() {}
@@ -316,6 +316,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int SUBSCRIBE_FLAG_RESTED = 512;
     public static final int SUBSCRIBE_FLAG_BATCH_OWN = 1024;
     public static final int SUBSCRIBE_FLAG_SKIP_OWN = 2048;
+    public static final int SUBSCRIBE_FLAG_BESIDE_TICKS = 4096;
 
     // Constants kick_cause.
     public static final int KICK_CAUSE_OTHER = 0;
@@ -479,6 +480,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     public static final int TARGET_REASON_FORGET = 6;
     public static final int TARGET_REASON_ANGER = 7;
     public static final int TARGET_REASON_PLUGIN = 8;
+    public static final int TARGET_REASON_TEMPT = 9;
 
     // Constants portal_kind.
     public static final int PORTAL_KIND_NETHER = 0;
@@ -1010,7 +1012,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
     /** Record PlayerTextEvent: layout, size and field offsets. */
     public static final class PlayerTextEvent {
         private PlayerTextEvent() {}
-        public static final long SIZE = 160;
+        public static final long SIZE = 168;
         public static final long header = 0;
         public static final long player = 16;
         public static final long name = 32;
@@ -1024,6 +1026,7 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
         public static final long salt = 136;
         public static final long unlogged = 144;
         public static final long pieces_out = 152;
+        public static final long beside = 160;
         public static final StructLayout LAYOUT = MemoryLayout.structLayout(
             SoulCore.EventHeader.LAYOUT.withName("header"),
             MemoryLayout.paddingLayout(4),
@@ -1039,7 +1042,9 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             JAVA_LONG.withName("salt"),
             JAVA_INT.withName("unlogged"),
             MemoryLayout.paddingLayout(4),
-            ADDRESS.withName("pieces_out")).withName("PlayerTextEvent");
+            ADDRESS.withName("pieces_out"),
+            JAVA_INT.withName("beside"),
+            MemoryLayout.paddingLayout(4)).withName("PlayerTextEvent");
     }
 
     /** Record ChatPiecesOut: layout, size and field offsets. */
@@ -1379,21 +1384,6 @@ public abstract class SoulEventsPart1 extends SoulEventsPart2 {
             SoulCore.Uuid.LAYOUT.withName("orb"),
             JAVA_INT.withName("amount"),
             MemoryLayout.paddingLayout(4)).withName("ExpChangeEvent");
-    }
-
-    /** Record LaunchProjectileEvent: layout, size and field offsets. */
-    public static final class LaunchProjectileEvent {
-        private LaunchProjectileEvent() {}
-        public static final long SIZE = 40;
-        public static final long header = 0;
-        public static final long player = 16;
-        public static final long projectile = 32;
-        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
-            SoulCore.EventHeader.LAYOUT.withName("header"),
-            MemoryLayout.paddingLayout(4),
-            SoulCore.Uuid.LAYOUT.withName("player"),
-            JAVA_INT.withName("projectile"),
-            MemoryLayout.paddingLayout(4)).withName("LaunchProjectileEvent");
     }
 
 }

@@ -330,6 +330,7 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
 
     public boolean addPotionEffect(org.bukkit.potion.PotionEffect effect) {
         PaperRefusals.EFFECT_ADD.check();
+        if (shadow != null) return PacketEntities.addEffect(this, effect);
         int key = Api.key(effect.getType().getKey().toString());
         if (key == 0) {
             return false;
@@ -383,6 +384,10 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
         if (Ctx.offMain() && getPotionEffect(type) != null) {
             PaperRefusals.syncEvent("EntityPotionEffectEvent");
         }
+        if (shadow != null) {
+            PacketEntities.removeEffect(this, type);
+            return;
+        }
         if (key == 0 || ApiEvents.asksPotionRemoval(this) && !ApiEvents.potionRemoved(this, getPotionEffect(type))) {
             return;
         }
@@ -397,6 +402,11 @@ public abstract class VEntity extends VEntityCommon implements Entity, VEntityMo
             return false;
         }
         PaperRefusals.syncEvent("EntityPotionEffectEvent");
+        if (shadow != null) {
+            boolean any = false;
+            for (org.bukkit.potion.PotionEffect e : active) any |= PacketEntities.removeEffect(this, e.getType());
+            return any;
+        }
         List<org.bukkit.potion.PotionEffect> cleared = ApiEvents.potionsCleared(this, active);
         boolean changed = false;
         for (org.bukkit.potion.PotionEffect e : cleared) {

@@ -7,6 +7,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -88,6 +90,26 @@ final class ShadowChunkCache extends ServerChunkCache {
             ChunkAccess chunk = getChunkNow(x, z);
             return CompletableFuture.completedFuture(
                     chunk != null ? ChunkResult.of(chunk) : ChunkResult.error("Chunk not loaded"));
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /**
+     * Loads the chunks at once. Mojang's search for a spawn place asks for them, as does a plugin that
+     * loads an offline player whose world is gone (OpenInv).
+     */
+    @Override
+    public CompletableFuture<?> addTicketAndLoadWithRadius(TicketType type, ChunkPos pos, int radius) {
+        try {
+            for (int x = pos.x() - radius; x <= pos.x() + radius; x++) {
+                for (int z = pos.z() - radius; z <= pos.z() + radius; z++) {
+                    if (!Nms.host().loadChunk(shadow().dimensionName(), x, z)) {
+                        throw new IllegalStateException("Cannot load chunk " + x + ", " + z);
+                    }
+                }
+            }
+            return CompletableFuture.completedFuture(null);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }

@@ -47,9 +47,9 @@ final class PlayerRecords {
         this.others = others;
     }
 
-    /** The saved statistics of a player that is in no world; they stay as they are in its file. */
+    /** The saved statistics of a player that is in no world; they stay as they are in its record. */
     static PlayerRecords saved(UUID player) {
-        return new PlayerRecords(null, criteria -> VOfflinePlayer.savedStatistic(player, criteria));
+        return new PlayerRecords(null, criteria -> OfflineStats.get(player, criteria));
     }
 
     /** Looks whether a plugin's class file names one of the methods. */
@@ -90,6 +90,14 @@ final class PlayerRecords {
         return text == null ? null : new PlayerRecords(text);
     }
 
+    /** The same records on their own: changes of one do not reach the other. */
+    synchronized PlayerRecords copy() {
+        PlayerRecords copy = new PlayerRecords(text);
+        copy.statistics.putAll(statistics);
+        advancements.forEach((name, obtained) -> copy.advancements.put(name, new HashMap<>(obtained)));
+        return copy;
+    }
+
     private void read() {
         if (text == null) {
             return;
@@ -116,6 +124,10 @@ final class PlayerRecords {
         return others == null
                 ? statistics.getOrDefault(criteria, 0)
                 : statistics.computeIfAbsent(criteria, others::applyAsInt);
+    }
+
+    synchronized void change(String criteria, java.util.function.IntUnaryOperator by) {
+        statistic(criteria, by.applyAsInt(statistic(criteria)));
     }
 
     synchronized void statistic(String criteria, int value) {

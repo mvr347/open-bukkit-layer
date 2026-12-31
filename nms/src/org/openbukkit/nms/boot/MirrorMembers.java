@@ -27,7 +27,9 @@ final class MirrorMembers {
                         // When EntityEdits last read what the mirror rides and its custom data.
                         List.of(
                                 new MojangLoader.Field("openbukkitRidingRead", "J"),
-                                new MojangLoader.Field("openbukkitDataRead", "J")),
+                                new MojangLoader.Field("openbukkitDataRead", "J"),
+                                // PacketRiders: who only clients know on it, or what such an entity rides.
+                                new MojangLoader.Field("openbukkitPacketRiders", "Ljava/lang/Object;")),
                         List.of(),
                         List.of("setInvisible", "setGlowingTag")));
     }

@@ -213,6 +213,8 @@ final class BinaryNbt {
         private int n;
         /** Whether a string had half a surrogate pair, which UTF-8 cannot express. */
         private boolean halfPair;
+        /** Whether a string did not fit: it is written empty, as Vanilla saves it. */
+        private boolean tooLong;
 
         private int room(int bytes) {
             int at = n;
@@ -270,8 +272,10 @@ final class BinaryNbt {
                     }
                 }
             }
-            if (bytes > 65_535) {
-                throw new UncheckedIOException(new UTFDataFormatException("The NBT string is too long: " + bytes));
+            if (bytes > LONGEST_TEXT) {
+                tooLong = true;
+                writeShort(0);
+                return;
             }
             writeShort((int) bytes);
             int at = room((int) bytes);
@@ -301,10 +305,67 @@ final class BinaryNbt {
         Out out = new Out();
         out.writeByte(type(tag));
         writeValue(out, tag);
+        if (out.tooLong) {
+            throw new UncheckedIOException(new UTFDataFormatException("An NBT string is too long"));
+        }
         return out.toByteArray();
     }
 
-    /** The root compound as binary NBT (an unnamed root). */
+    /** The most bytes of modified UTF-8 a string has in the format. */
+    private static final int LONGEST_TEXT = 65_535;
+
+    /** A string of at most this many characters always fits: each takes three bytes at most. */
+    static final int ALWAYS_FITS = LONGEST_TEXT / 3;
+
+    /** Whether a string fits into the format. */
+    private static boolean fits(String s) {
+        int length = s.length();
+        if (length <= ALWAYS_FITS) return true;
+        long bytes = length;
+        for (int i = 0; i < length; i++) {
+            char c = s.charAt(i);
+            if (c >= 0x80 || c == 0) bytes += c >= 0x800 ? 2 : 1;
+        }
+        return bytes <= LONGEST_TEXT;
+    }
+
+    /**
+     * A value as it is after it was saved: strings too long for the format are empty, all others
+     * stay. The value itself when all fit.
+     */
+    static Object saved(Object v) {
+        return switch (v) {
+            case String s -> fits(s) ? s : "";
+            case Map<?, ?> m -> {
+                Map<Object, Object> out = null;
+                for (Map.Entry<?, ?> e : m.entrySet()) {
+                    Object key = saved(e.getKey());
+                    Object value = e.getValue() == null ? null : saved(e.getValue());
+                    if (out == null && (key != e.getKey() || value != e.getValue())) {
+                        out = new java.util.LinkedHashMap<>(m);
+                    }
+                    if (out != null) {
+                        if (key != e.getKey()) out.remove(e.getKey());
+                        out.put(key, value);
+                    }
+                }
+                yield out == null ? m : out;
+            }
+            case List<?> l -> {
+                List<Object> out = null;
+                for (int i = 0; i < l.size(); i++) {
+                    Object value = l.get(i) == null ? null : saved(l.get(i));
+                    if (value == l.get(i)) continue;
+                    if (out == null) out = new java.util.ArrayList<>(l);
+                    out.set(i, value);
+                }
+                yield out == null ? l : out;
+            }
+            default -> v;
+        };
+    }
+
+    /** The root compound as binary NBT (an unnamed root); strings too long for it are empty, as Vanilla writes them. */
     static byte[] write(Map<String, Object> root) {
         Out out = new Out();
         out.writeByte(10);
@@ -323,10 +384,10 @@ final class BinaryNbt {
             out.writeByte(10);
             out.writeUTF("");
             writeCompound(out, root);
-        } catch (UncheckedIOException | IllegalArgumentException | NullPointerException e) {
+        } catch (IllegalArgumentException | NullPointerException e) {
             return null;
         }
-        return out.halfPair ? null : out.toByteArray();
+        return out.halfPair || out.tooLong ? null : out.toByteArray();
     }
 
     private static byte type(Object v) {

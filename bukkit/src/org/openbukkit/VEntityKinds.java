@@ -199,6 +199,9 @@ public final class VEntityKinds {
         if (VEntity.editRemoved(e, d -> mergeInto(d, compound(Snbt.write(values))))) {
             return;
         }
+        if (LoginPlayer.edit(e, d -> mergeInto(d, compound(Snbt.write(values))))) {
+            return;
+        }
         if (e instanceof VEntity v && v.shadow != null) {
             Map<String, Object> data = nbt(e);
             mergeInto(data, compound(Snbt.write(values)));
@@ -224,7 +227,7 @@ public final class VEntityKinds {
 
     /** Changes the data of an entity the server does not have (removed, detached or in a shadow); false for one it has. */
     static boolean changedHere(Entity e, java.util.function.Consumer<Map<String, Object>> change) {
-        if (VEntity.editRemoved(e, change)) {
+        if (VEntity.editRemoved(e, change) || LoginPlayer.edit(e, change)) {
             return true;
         }
         if (e instanceof VEntity v && v.shadow != null) {

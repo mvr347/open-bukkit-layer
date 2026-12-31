@@ -8,19 +8,19 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.players 1.38: its constants, records and functions. */
+/** Interface soulshale.players 1.40: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulPlayers extends SoulPlayersPart1 {
     private SoulPlayers() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 38;
+    public static final int VERSION_MINOR = 40;
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.players";
     public static final int MAJOR = 1;
-    public static final int MINOR = 38;
+    public static final int MINOR = 40;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -1268,6 +1268,51 @@ public final class SoulPlayers extends SoulPlayersPart1 {
         Native.bump();
         try {
             return (int) H_begin_lookup_profile.H.invokeExact(plugin, name, id, flags, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_saved_record {
+        static final MethodHandle H = Native.link(T.TABLE, "players.saved_record", 640, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** players.saved_record [global] -> Bytes (normal). */
+    public static int saved_record(int plugin, MemorySegment player, int record, MemorySegment out) {
+        Native.bump();
+        try {
+            return (int) H_saved_record.H.invokeExact(plugin, player, record, out);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_replace_record {
+        static final MethodHandle H = Native.link(T.TABLE, "players.replace_record", 648, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, JAVA_INT, SoulCore.Bytes.LAYOUT), false);
+    }
+    /** players.replace_record [global] (normal). */
+    public static int replace_record(int plugin, MemorySegment player, int record, MemorySegment data) {
+        Native.bump();
+        try {
+            return (int) H_replace_record.H.invokeExact(plugin, player, record, data);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_play_entity_sound {
+        static final MethodHandle H = Native.link(T.TABLE, "players.play_entity_sound", 656, FunctionDescriptor.of(JAVA_INT, JAVA_INT, SoulCore.Uuid.LAYOUT, JAVA_INT, ADDRESS), false);
+    }
+    /** players.play_entity_sound [global] (normal). */
+    public static int play_entity_sound(int plugin, MemorySegment player, int entity, MemorySegment sound) {
+        Native.bump();
+        try {
+            return (int) H_play_entity_sound.H.invokeExact(plugin, player, entity, sound);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

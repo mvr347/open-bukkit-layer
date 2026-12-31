@@ -48,9 +48,10 @@ public abstract class DetachedPlayer extends org.bukkit.craftbukkit.entity.Craft
         return spigot;
     }
 
+    /** As on Paper: whether the player is, with whatever object. */
     @Override
     public boolean isOnline() {
-        return false;
+        return org.bukkit.Bukkit.getPlayer(getUniqueId()) != null;
     }
 
     private VPersistentData values;

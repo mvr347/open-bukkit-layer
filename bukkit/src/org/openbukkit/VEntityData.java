@@ -106,6 +106,7 @@ public abstract class VEntityData extends org.bukkit.craftbukkit.persistence.Cra
 
     /** Writes a value ({@code nbt}, null removes it) with {@code call}, or here for an entity the server does not have. */
     private void write(String name, Object nbt, java.util.function.IntSupplier call, String what) {
+        if (entity instanceof VPlayerProps p && p.keepData(name, nbt, () -> entity.write(call, what))) return;
         // the call names the entity by its UUID
         UnloadedEntities.change(entity, live -> live.write(call, what));
         if (writtenHere(name, nbt)) return;
@@ -296,6 +297,7 @@ public abstract class VEntityData extends org.bukkit.craftbukkit.persistence.Cra
      * Null while the server has them.
      */
     private Map<String, Object> gone() {
+        if (entity instanceof VPlayerProps p) p.settleQuit();
         var removed = entity.removedData;
         if (removed != null) {
             synchronized (removed) {

@@ -8,14 +8,14 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Interface soulshale.lifecycle 1.3: its constants, records and functions. */
+/** Interface soulshale.lifecycle 1.4: its constants, records and functions. */
 @SuppressWarnings({"unused", "checkstyle:all"})
 public final class SoulLifecycle {
     private SoulLifecycle() {}
 
     /** The unit's version. */
     public static final int VERSION_MAJOR = 1;
-    public static final int VERSION_MINOR = 3;
+    public static final int VERSION_MINOR = 4;
 
     // Constants plugin_state.
     public static final int PLUGIN_STATE_RUNNING = 0;
@@ -114,16 +114,46 @@ public final class SoulLifecycle {
             ADDRESS.withName("user")).withName("ChangeSpec");
     }
 
+    /** Record LastSave: layout, size and field offsets. */
+    public static final class LastSave {
+        private LastSave() {}
+        public static final long SIZE = 24;
+        public static final long size = 0;
+        public static final long saved = 4;
+        public static final long missing = 8;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            JAVA_INT.withName("saved"),
+            SoulCore.Str.LAYOUT.withName("missing")).withName("LastSave");
+    }
+
+    /** Record LastSaveSpec: layout, size and field offsets. */
+    public static final class LastSaveSpec {
+        private LastSaveSpec() {}
+        public static final long SIZE = 32;
+        public static final long size = 0;
+        public static final long done = 8;
+        public static final long drop = 16;
+        public static final long user = 24;
+        public static final StructLayout LAYOUT = MemoryLayout.structLayout(
+            JAVA_INT.withName("size"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("done"),
+            ADDRESS.withName("drop"),
+            ADDRESS.withName("user")).withName("LastSaveSpec");
+    }
+
     /** Descriptors of the callback types (for upcall stubs). */
     public static final class Fn {
         private Fn() {}
         public static final FunctionDescriptor ChangeFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+        public static final FunctionDescriptor LastSaveFn = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
     }
 
     /** The interface's name, major and minor version. */
     public static final String NAME = "soulshale.lifecycle";
     public static final int MAJOR = 1;
-    public static final int MINOR = 3;
+    public static final int MINOR = 4;
 
     private static final class T {
         static final MemorySegment TABLE = Native.table(NAME, MAJOR, 0);
@@ -283,6 +313,21 @@ public final class SoulLifecycle {
         Native.bump();
         try {
             return (int) H_load_plugin.H.invokeExact(plugin, file, spec);
+        } catch (Throwable t) {
+            throw Native.rethrow(t);
+        } finally {
+            Native.bump();
+        }
+    }
+
+    private static final class H_after_last_save {
+        static final MethodHandle H = Native.link(T.TABLE, "lifecycle.after_last_save", 88, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false);
+    }
+    /** lifecycle.after_last_save [host] (normal). */
+    public static int after_last_save(int plugin, MemorySegment spec) {
+        Native.bump();
+        try {
+            return (int) H_after_last_save.H.invokeExact(plugin, spec);
         } catch (Throwable t) {
             throw Native.rethrow(t);
         } finally {

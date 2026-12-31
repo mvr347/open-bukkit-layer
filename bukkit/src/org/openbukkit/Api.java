@@ -154,7 +154,7 @@ public final class Api {
         }
         var s = Native.scratchKept();
         MemorySegment out = s.alloc(8);
-        Ctx.check(SoulItems.from_snbt(Native.plugin, s.str(snbt), out), "Item stack");
+        Ctx.check(SoulItems.from_snbt(Native.plugin, s.str(StackNbt.saved(snbt)), out), "Item stack");
         return out.get(JAVA_LONG, 0);
     }
 
@@ -183,7 +183,7 @@ public final class Api {
     static long stackOrEmpty(String snbt) {
         var s = Native.scratchKept();
         MemorySegment out = s.alloc(8);
-        return SoulItems.from_snbt(Native.plugin, s.str(snbt), out) == SoulCore.STATUS_OK
+        return SoulItems.from_snbt(Native.plugin, s.str(StackNbt.saved(snbt)), out) == SoulCore.STATUS_OK
                 ? out.get(JAVA_LONG, 0)
                 : SoulCore.ITEM_STACK_EMPTY;
     }
@@ -192,7 +192,8 @@ public final class Api {
         if (snbt == null || snbt.isEmpty() || snbt.equals("{}")) return SoulCore.ITEM_STACK_EMPTY;
         var s = Native.scratchKept();
         MemorySegment out = s.alloc(8);
-        MenuStates.checkInventory(SoulItems.from_snbt(Native.plugin, s.str(snbt), out), "Inventory item");
+        MenuStates.checkInventory(
+                SoulItems.from_snbt(Native.plugin, s.str(StackNbt.saved(snbt)), out), "Inventory item");
         long stack = out.get(JAVA_LONG, 0);
         if (stack == SoulCore.ITEM_STACK_EMPTY)
             MenuStates.checkInventory(SoulCore.STATUS_INVALID_ARGUMENT, "Inventory item");

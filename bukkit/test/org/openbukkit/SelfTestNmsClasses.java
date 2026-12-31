@@ -23,6 +23,7 @@ final class SelfTestNmsClasses {
             "DetachedInventory",
             "Events$Login",
             "HttpPort",
+            "PacketEntities",
             "VMojangInventory",
             "WarmUp",
             "WorldEvents$Damage");

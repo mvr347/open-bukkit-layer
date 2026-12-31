@@ -23,11 +23,38 @@ record StackNbt(byte[] binary, String text) {
      */
     private static final int LONGEST = 13_000;
 
+    /**
+     * A string too long to be saved goes empty, as Paper saves it: the server refuses the stack
+     * with it, or drops the whole component it is in.
+     */
     static StackNbt of(Map<String, Object> nbt) {
         byte[] binary = BinaryNbt.writeOrNull(nbt);
         return binary != null && binary.length <= LONGEST
                 ? new StackNbt(binary, null)
-                : new StackNbt(null, Snbt.write(nbt));
+                : new StackNbt(null, Snbt.write(BinaryNbt.saved(nbt)));
+    }
+
+    /** A stack's SNBT with the strings too long to be saved empty ({@link #of}). */
+    static String saved(String snbt) {
+        return hasLong(snbt) ? Snbt.write(BinaryNbt.saved(Snbt.parse(snbt))) : snbt;
+    }
+
+    /** Whether a quoted string of the text may be too long to be saved: three bytes a character at most. */
+    private static boolean hasLong(String snbt) {
+        if (snbt.length() <= BinaryNbt.ALWAYS_FITS) return false;
+        int start = -1;
+        for (int i = 0; i < snbt.length(); i++) {
+            char c = snbt.charAt(i);
+            if (start < 0) {
+                if (c == '"' || c == '\'') start = i;
+            } else if (c == '\\') {
+                i++;
+            } else if (c == snbt.charAt(start)) {
+                if (i - start > BinaryNbt.ALWAYS_FITS) return true;
+                start = -1;
+            }
+        }
+        return false;
     }
 
     int length() {

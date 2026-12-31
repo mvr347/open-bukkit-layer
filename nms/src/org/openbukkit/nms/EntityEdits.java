@@ -380,13 +380,19 @@ public final class EntityEdits {
     public static void riding(Object entity) {
         Entity e = (Entity) entity;
         EntityHost host = host(e);
-        if (host == null || (long) RIDING.get(e) == host.epoch()) {
+        if (host == null) {
+            EntityHost data = quiet ? null : Nms.host().entityData();
+            if (data != null && data.owned()) PacketRiders.settle(e, data);
+            return;
+        }
+        if ((long) RIDING.get(e) == host.epoch()) {
             return;
         }
         String dimension = ((ShadowLevel) e.level()).dimensionName();
         UUID vehicle = host.vehicle(e.getUUID());
         List<UUID> riders = host.passengers(e.getUUID());
         Entity rides = vehicle == null ? null : (Entity) Nms.host().entity(dimension, vehicle);
+        List<Entity> packetRiders = PacketRiders.of(e, host);
         ImmutableList.Builder<Entity> carries = ImmutableList.builder();
         for (UUID rider : riders) {
             if (Nms.host().entity(dimension, rider) instanceof Entity r) {
@@ -394,6 +400,7 @@ public final class EntityEdits {
                 carries.add(r);
             }
         }
+        carries.addAll(packetRiders);
         Fields.set(e, Entity.class, "vehicle", rides);
         Fields.set(e, Entity.class, "passengers", carries.build());
         RIDING.set(e, host.epoch());
@@ -411,12 +418,20 @@ public final class EntityEdits {
 
     /**
      * {@code Entity.startRiding(vehicle, force, …)} ran on the mirrors: Soulshale's entities do the
-     * same, with the mount events as on Paper; false when one is cancelled.
+     * same, with the mount events as on Paper; false when one is cancelled. An entity that is only
+     * sent as packets rides for the clients ({@link PacketRiders}).
      */
     public static boolean mounted(boolean result, Object entity, Object vehicle) {
         Entity e = (Entity) entity;
         Entity v = (Entity) vehicle;
-        if (!result || host(e) == null || !Mirrors.isMirror(v)) {
+        if (!result || quiet || !Mirrors.isMirror(v)) {
+            return result;
+        }
+        if (!Mirrors.isMirror(e)) {
+            EntityHost data = Nms.host().entityData();
+            return data == null || !(v.level() instanceof ShadowLevel) || PacketRiders.mount(e, v, data);
+        }
+        if (host(e) == null) {
             return result;
         }
         if (Nms.host().mount(e.getUUID(), Mirrors.info(v))) {
@@ -431,7 +446,9 @@ public final class EntityEdits {
     public static void dismounted(Object entity) {
         Entity e = (Entity) entity;
         EntityHost host = host(e);
-        if (host != null && host.vehicle(e.getUUID()) != null) {
+        if (host == null) {
+            PacketRiders.left(e);
+        } else if (host.vehicle(e.getUUID()) != null) {
             host.dismount(e.getUUID());
         }
     }

@@ -131,7 +131,7 @@ final class Events {
     /** Whether the kinds found at load are subscribed: later listeners subscribe their own kind. */
     private static volatile boolean started;
 
-    private static final EventPriority[] PRIORITIES = EventPriority.values();
+    static final EventPriority[] PRIORITIES = EventPriority.values();
 
     /**
      * All native memory, for reads at absolute addresses: the hot event paths read their records
@@ -172,13 +172,13 @@ final class Events {
             TAKES && !Native.table(SoulEvents.NAME, SoulEvents.MAJOR, 42).equals(MemorySegment.NULL);
 
     /** The user value of the {@code SOLE} first stage (the others pass their priority's ordinal). */
-    private static final int SOLE_STAGE = PRIORITIES.length;
+    static final int SOLE_STAGE = PRIORITIES.length;
 
     /** The user value of the stage after every handler of the server ({@link Stages#ends}). */
     private static final int END_STAGE = SOLE_STAGE + 1;
 
     /** Whether a kind's first stage is subscribed as a {@link #SOLE} pair (not the physics batches). */
-    private static boolean paired(int kind) {
+    static boolean paired(int kind) {
         return SOLE && !(kind == SoulEvents.EVENT_BLOCK_PHYSICS && BATCHES);
     }
 
@@ -316,7 +316,11 @@ final class Events {
                                 | SoulEvents.SUBSCRIBE_FLAG_BATCH
                                 | (BATCH_ONCE ? SoulEvents.SUBSCRIBE_FLAG_BATCH_ONCE : 0)
                                 | BlockSystemEvents.BATCH_STOPS
-                        : SoulEvents.SUBSCRIBE_FLAG_NESTED;
+                        : kind == SoulEvents.EVENT_PLAYER_CHAT && ChatBeside.SUPPORTED
+                                ? SoulEvents.SUBSCRIBE_FLAG_NESTED
+                                        | SoulEvents.SUBSCRIBE_FLAG_CONCURRENT
+                                        | SoulEvents.SUBSCRIBE_FLAG_BESIDE_TICKS
+                                : SoulEvents.SUBSCRIBE_FLAG_NESTED;
                 boolean pair = paired(kind);
                 // With a pair the SOLE first stage comes first: where it runs it runs every stage,
                 // so a dispatch while the others are being added is whole or has no first stage.
@@ -330,7 +334,7 @@ final class Events {
                             JAVA_INT,
                             SoulEvents.SubscribeSpec.flags,
                             sole
-                                    ? SoulEvents.SUBSCRIBE_FLAG_NESTED | SoulEvents.SUBSCRIBE_FLAG_SOLE
+                                    ? flags | SoulEvents.SUBSCRIBE_FLAG_SOLE
                                     : pair && p == EventPriority.LOWEST
                                             ? flags | SoulEvents.SUBSCRIBE_FLAG_NOT_SOLE
                                             : flags);
@@ -480,8 +484,13 @@ final class Events {
     private static final Map<Long, State> STATES = new HashMap<>();
 
     private static int event(MemorySegment user, MemorySegment ctx, MemorySegment header) {
-        long previous = Ctx.callbackAddress();
         int kind = ALL.get(JAVA_INT, header.address() + SoulCore.EventHeader.kind);
+        if (kind == SoulEvents.EVENT_PLAYER_CHAT
+                && ChatBeside.SUPPORTED
+                && ALL.get(JAVA_INT, header.address() + SoulEvents.PlayerTextEvent.beside) != 0) {
+            return ChatBeside.stage((int) user.address(), ctx, header);
+        }
+        long previous = Ctx.callbackAddress();
         Ctx.set(lentByCaller(previous, kind, header) ? previous : ctx.address());
         int stage = (int) user.address();
         boolean sole = stage == SOLE_STAGE;
@@ -538,7 +547,7 @@ final class Events {
     }
 
     /** Whether the server skips the layer's later stages of the running dispatch (see {@link #TAKES}). */
-    private static boolean take(MemorySegment ctx) {
+    static boolean take(MemorySegment ctx) {
         if (!TAKES) {
             return false;
         }
@@ -560,7 +569,7 @@ final class Events {
                                 == SoulEvents.KICK_CAUSE_PLUGIN);
     }
 
-    private static State create(MemorySegment header) {
+    static State create(MemorySegment header) {
         int kind = header.reinterpret(SoulCore.EventHeader.SIZE).get(JAVA_INT, SoulCore.EventHeader.kind);
         return switch (kind) {
             case SoulEvents.EVENT_PLAYER_LOGIN -> new Login(header.reinterpret(SoulEvents.LoginEvent.SIZE));
@@ -1021,8 +1030,7 @@ final class Events {
                     @SuppressWarnings("deprecation")
                     var sync = new org.bukkit.event.player.PlayerChatEvent(player, line, format, recipients);
                     sync.setCancelled(refused);
-                    Layer.server.pluginManager.fire(sync);
-                    refused = sync.isCancelled();
+                    refused = !ChatBeside.fireOnMain(sync) || sync.isCancelled();
                     format = sync.getFormat();
                     line = sync.getMessage();
                     recipients = sync.getRecipients();
@@ -1121,10 +1129,10 @@ final class Events {
                     event.originalMessage(),
                     event.signedMessage());
             chat.setCancelled(event.isCancelled());
-            Layer.server.pluginManager.fire(chat);
+            boolean fired = ChatBeside.fireOnMain(chat);
             event.renderer(chat.renderer());
             event.message(chat.message());
-            event.setCancelled(chat.isCancelled());
+            event.setCancelled(!fired || chat.isCancelled());
         }
 
         /** After the last stage that may change the event: decides how the message is shown. */

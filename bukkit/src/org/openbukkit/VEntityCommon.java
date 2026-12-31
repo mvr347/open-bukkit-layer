@@ -307,6 +307,7 @@ public abstract class VEntityCommon extends VEntityBase {
         java.util.Objects.requireNonNull(reason, "Spawn reason");
         java.util.Objects.requireNonNull(location.getWorld(), "Location has no world");
         if (removed()) PaperRefusals.ENTITY_ADD.check();
+        if (packetOnly()) return PacketEntities.spawnAt((VEntity) this, location);
         if (inWorld() && !(this instanceof VPlayer)) {
             place(location);
             return false;
@@ -1140,11 +1141,18 @@ public abstract class VEntityCommon extends VEntityBase {
         return custom != null ? custom : typeName();
     }
 
+    /** Whether the custom name is one of the saved values kept here: the server does not have the entity. */
+    private boolean nameInData() {
+        return removedData != null
+                || packetOnly()
+                || VEntityKinds.detached(this) != null
+                || LoginPlayer.of(this) != null;
+    }
+
     @Override
     public net.kyori.adventure.text.Component customName() {
         var s = Native.scratch();
-        if (removedData != null || packetOnly() || VEntityKinds.detached(this) != null)
-            return VTileState.textOf(nbt().get("CustomName"));
+        if (nameInData()) return VTileState.textOf(nbt().get("CustomName"));
         checkReadable();
         int[] status = new int[1];
         String json = Native.readString(buf -> status[0] = SoulEntities.name(Ctx.current(), s.uuid(uuid), buf));
@@ -1166,7 +1174,7 @@ public abstract class VEntityCommon extends VEntityBase {
 
     @Override
     public void customName(net.kyori.adventure.text.Component name) {
-        if (removedData != null || packetOnly() || VEntityKinds.detached(this) != null) {
+        if (nameInData()) {
             if (name == null) VEntityKinds.removeField(this, "CustomName");
             else VEntityKinds.merge(this, "CustomName", VEntityKinds.textNbt(name));
             return;
