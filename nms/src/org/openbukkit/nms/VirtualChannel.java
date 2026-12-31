@@ -3,7 +3,10 @@ package org.openbukkit.nms;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.AbstractChannel;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelConfig;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerAdapter;
 import io.netty.channel.ChannelMetadata;
 import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.ChannelPromise;
@@ -12,7 +15,14 @@ import io.netty.channel.DefaultEventLoop;
 import io.netty.channel.EventLoop;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * The channel of a player mirror's {@code Connection}: Mojang's own pipeline (frame encoder,
@@ -30,8 +40,16 @@ final class VirtualChannel extends AbstractChannel {
     private final UUID player;
     private final SocketAddress remote;
     private volatile boolean open = true;
-    /** How long a channel whose handlers moved still takes packets. */
-    private static final long MOVED_MILLIS = 500;
+    /**
+     * How long a channel whose handlers moved still takes packets: the first joins after the start can
+     * hold a plugin's thread that has the channel for a second.
+     */
+    private static final long MOVED_MILLIS = 5_000;
+    /** How often it looks for handlers added since, at first and once {@link #SOON_MILLIS} are over. */
+    private static final long MOVE_AGAIN_MILLIS = 10;
+
+    private static final long MOVE_LATER_MILLIS = 100;
+    private static final long SOON_MILLIS = 500;
     /** The names Mojang gives its handlers ({@code HandlerNames}); any other handler is a plugin's. */
     private static final java.util.Set<String> MOJANG = java.util.Set.of(
             "decompress",
@@ -81,48 +99,87 @@ final class VirtualChannel extends AbstractChannel {
     /**
      * Moves the plugins' handlers to {@code to} (a tapped channel with Mojang's pipeline), each
      * right after the handler it followed here, and closes this channel without its connection
-     * (which would take the close for the player's disconnect). A plugin's thread may still be
-     * sending through it (TAB's teams for a player who joins): it stays open for {@link
-     * #MOVED_MILLIS} more, and {@code sent} runs once what was sent before is out.
+     * (which would take the close for the player's disconnect). A plugin's thread may have taken
+     * this channel right before and still send through it (TAB's teams for a player who joins) or
+     * add its handler to it (TAB's own, next to {@code packet_handler}): it stays open for {@link
+     * #MOVED_MILLIS} more, what is added meanwhile moves too, and {@code sent} runs once what was
+     * sent before is out.
      */
-    java.util.List<String> moveHandlers(
-            io.netty.channel.Channel to, java.util.function.Consumer<Runnable> onLoop, Runnable sent) {
-        java.util.List<String> moved = new java.util.ArrayList<>();
-        java.util.List<java.util.Map.Entry<String, io.netty.channel.ChannelHandler>> entries =
-                new java.util.ArrayList<>();
+    java.util.List<String> moveHandlers(Channel to, Consumer<Runnable> onLoop, Runnable sent) {
+        Map<String, String> last = new ConcurrentHashMap<>();
+        List<String> moved = moveAdded(to, onLoop, last);
+        eventLoop().execute(sent);
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MOVED_MILLIS);
+        moveLater(to, onLoop, last, end);
+        return moved;
+    }
+
+    /** Not on the shared event loop: moving waits for the tapped channel's loop. */
+    private void moveLater(Channel to, Consumer<Runnable> onLoop, Map<String, String> last, long end) {
+        long left = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+        timers().schedule(
+                        () -> {
+                            if (to.isOpen()) {
+                                moveAdded(to, onLoop, last);
+                                if (System.nanoTime() < end) {
+                                    moveLater(to, onLoop, last, end);
+                                    return;
+                                }
+                            }
+                            if (pipeline().get("packet_handler") != null) {
+                                pipeline().remove("packet_handler");
+                            }
+                            close();
+                        },
+                        left > MOVED_MILLIS - SOON_MILLIS ? MOVE_AGAIN_MILLIS : MOVE_LATER_MILLIS,
+                        TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Moves the plugins' handlers this channel has now. {@code last} names the handler moved last
+     * behind each of Mojang's: one that moves later goes behind it, as it was added here.
+     */
+    private List<String> moveAdded(Channel to, Consumer<Runnable> onLoop, Map<String, String> last) {
+        List<String> moved = new ArrayList<>();
+        List<Map.Entry<String, ChannelHandler>> entries = new ArrayList<>();
         pipeline().forEach(entries::add);
-        String previous = null;
+        String mojang = "";
         for (var e : entries) {
             String name = e.getKey();
             if (mojang(name, e.getValue())) {
-                previous = to.pipeline().get(name) != null ? name : previous;
+                mojang = to.pipeline().get(name) != null ? name : mojang;
                 continue;
             }
-            io.netty.channel.ChannelHandler handler = pipeline().remove(name);
-            moved.add(name);
-            if (handler instanceof io.netty.channel.ChannelHandlerAdapter adapter) {
-                // Netty refuses to add a handler twice unless it is sharable; it left this pipeline.
-                Fields.set(adapter, io.netty.channel.ChannelHandlerAdapter.class, "added", false);
+            ChannelHandler handler;
+            try {
+                handler = pipeline().remove(name);
+            } catch (NoSuchElementException gone) {
+                // the plugin took it out again
+                continue;
             }
-            String after = previous;
+            moved.add(name);
+            if (handler instanceof ChannelHandlerAdapter adapter) {
+                // Netty refuses to add a handler twice unless it is sharable; it left this pipeline.
+                Fields.set(adapter, ChannelHandlerAdapter.class, "added", false);
+            }
+            String behind = mojang;
             onLoop.accept(() -> {
                 if (to.pipeline().get(name) != null) {
                     // Already there (a channel listener added it to the new channel too).
                     return;
                 }
-                if (after == null) {
+                String after = last.getOrDefault(behind, behind);
+                if (to.pipeline().get(after) == null) {
+                    after = behind;
+                }
+                if (after.isEmpty()) {
                     to.pipeline().addFirst(name, handler);
                 } else {
                     to.pipeline().addAfter(after, name, handler);
                 }
+                last.put(behind, name);
             });
-            previous = name;
         }
-        if (pipeline().get("packet_handler") != null) {
-            pipeline().remove("packet_handler");
-        }
-        eventLoop().execute(sent);
-        eventLoop().schedule(() -> close(), MOVED_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
         return moved;
     }
 
@@ -171,11 +228,32 @@ final class VirtualChannel extends AbstractChannel {
     }
 
     private static DefaultEventLoop start(String name) {
-        return new DefaultEventLoop(r -> {
+        return new Loop(r -> {
             Thread t = new Thread(r, name);
             t.setDaemon(true);
             return t;
         });
+    }
+
+    /**
+     * Netty's default loop ends for good with the first task that throws, and with it the packets of
+     * every player. A server's network loop reports the exception of a plugin's task and goes on.
+     */
+    private static final class Loop extends DefaultEventLoop {
+        Loop(java.util.concurrent.ThreadFactory threads) {
+            super(threads);
+        }
+
+        @Override
+        protected void run() {
+            do {
+                Runnable task = takeTask();
+                if (task != null) {
+                    safeExecute(task);
+                    updateLastExecutionTime();
+                }
+            } while (!confirmShutdown());
+        }
     }
 
     @Override
