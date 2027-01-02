@@ -13,7 +13,7 @@ import net.minecraft.server.dedicated.DedicatedServerSettings;
  * plugin's change through its setters stays here: Soulshale owns the file and reads its settings
  * itself, so nothing writes the file.
  */
-final class ShadowSettings extends DedicatedServerSettings {
+public final class ShadowSettings extends DedicatedServerSettings {
     private volatile DedicatedServerProperties properties;
 
     ShadowSettings(Path source) {

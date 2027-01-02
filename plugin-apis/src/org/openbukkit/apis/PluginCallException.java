@@ -20,7 +20,10 @@ public final class PluginCallException extends RuntimeException {
         DISABLED(8),
         /** It did not run: the request is larger than 1 MiB, or too many calls are open. */
         LIMIT(10),
-        /** It did not run: the call or its request is wrong. */
+        /**
+         * It did not run: the call or its request is wrong. Also a field that is missing or of another type
+         * in a {@link Data} that is no answer: a request your function reads, or an event.
+         */
         INVALID_ARGUMENT(5),
         /** It did not run: it is too early, call from {@code onEnable} on. */
         WRONG_PHASE(7),
@@ -28,7 +31,8 @@ public final class PluginCallException extends RuntimeException {
         NOT_AVAILABLE(2),
         /**
          * It <b>may have run</b>. Never call again by yourself, or money arrives twice: ask the other
-         * plugin what happened.
+         * plugin what happened. Also when it did run and you cannot read its answer, because it is broken or
+         * a field you ask for is missing or of another type.
          */
         UNCLEAR(14),
         /** It ran and failed; the message says why. */

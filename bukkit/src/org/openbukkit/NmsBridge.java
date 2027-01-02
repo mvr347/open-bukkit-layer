@@ -380,7 +380,7 @@ final class NmsBridge extends NmsWorldHost {
                 .dispatchIncomingMessage((io.papermc.paper.connection.PlayerConnection) connection, channel, data);
     }
 
-    /** The states and directions of the network tap: every packet a connection has. */
+    /** The states and directions of the network tap ({@link NmsTapUpcall}): every packet a connection has. */
     private static final int[][] TAPPED = {
         {SoulNetwork.PACKET_STATE_HANDSHAKE, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
         {SoulNetwork.PACKET_STATE_STATUS, SoulNetwork.PACKET_DIRECTION_SERVERBOUND},
@@ -433,7 +433,7 @@ final class NmsBridge extends NmsWorldHost {
             return true;
         }
         if (tapUpcall == null) {
-            tapUpcall = Native.upcall(NmsBridge.class, "tap", SoulNetwork.Fn.PacketFn);
+            tapUpcall = Native.upcall(NmsTapUpcall.class, "tap", NmsTapUpcall.TAP);
         }
         var s = Native.scratch();
         MemorySegment spec = s.alloc(SoulNetwork.PacketSpec.SIZE);
@@ -459,57 +459,6 @@ final class NmsBridge extends NmsWorldHost {
         }
         tapping = true;
         return true;
-    }
-
-    /**
-     * The network tap's packet listener: the packet through its connection's Netty pipeline.
-     * On a network thread outside the layer's lock (see {@link #CONCURRENT}): like a Netty
-     * thread on Paper it is not the server thread and has no callback context.
-     */
-    @SuppressWarnings("unused")
-    private static int tap(MemorySegment user, MemorySegment ctx, MemorySegment event) {
-        MemorySegment ev = event.reinterpret(SoulNetwork.PacketEvent.SIZE);
-        try {
-            if (ev.get(JAVA_INT, SoulNetwork.PacketEvent.size) < SoulNetwork.PacketEvent.SIZE) {
-                return SoulCore.STATUS_OK;
-            }
-            long len = ev.get(JAVA_LONG, SoulNetwork.PacketEvent.body + SoulCore.Bytes.len);
-            byte[] body = ev.get(ADDRESS, SoulNetwork.PacketEvent.body + SoulCore.Bytes.ptr)
-                    .reinterpret(len)
-                    .toArray(JAVA_BYTE);
-            UUID player = Native.uuid(ev.asSlice(SoulNetwork.PacketEvent.player, SoulCore.Uuid.SIZE));
-            if (player.getMostSignificantBits() == 0 && player.getLeastSignificantBits() == 0) {
-                player = null;
-            }
-            int direction = ev.get(JAVA_INT, SoulNetwork.PacketEvent.direction);
-            int state = ev.get(JAVA_INT, SoulNetwork.PacketEvent.state);
-            org.openbukkit.nms.Taps.Around around =
-                    direction == SoulNetwork.PACKET_DIRECTION_CLIENTBOUND && state == SoulNetwork.PACKET_STATE_PLAY
-                            ? (after, b) -> ServerPackets.insert(ev, after, b)
-                            : null;
-            byte[] out = org.openbukkit.nms.Taps.packet(
-                    direction,
-                    state,
-                    ev.get(JAVA_LONG, SoulNetwork.PacketEvent.connection),
-                    player,
-                    Native.string(ev.asSlice(SoulNetwork.PacketEvent.address, SoulCore.Str.SIZE)),
-                    body,
-                    around);
-            if (out == org.openbukkit.nms.Taps.CANCEL) {
-                ev.set(JAVA_INT, SoulNetwork.PacketEvent.cancelled, 1);
-            } else if (out != null) {
-                ServerPackets.replace(ev, out);
-            }
-        } catch (Throwable t) {
-            // As on Paper, where an exception in the pipeline never lets the packet through.
-            try {
-                ev.set(JAVA_INT, SoulNetwork.PacketEvent.cancelled, 1);
-            } catch (Throwable ignored) {
-                // the event is unreadable: nothing to cancel
-            }
-            TAP_ERRORS.report(t);
-        }
-        return SoulCore.STATUS_OK;
     }
 
     static final TapErrors TAP_ERRORS = new TapErrors();

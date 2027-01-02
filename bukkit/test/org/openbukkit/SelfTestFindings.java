@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import com.destroystokyo.paper.entity.ai.GoalType;
 import java.lang.foreign.Arena;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
@@ -116,6 +117,18 @@ final class SelfTestFindings {
 
     /** What CraftBukkit's {@code CraftChatMessage} makes of legacy strings (measured on Paper 26.4.1). */
     private static void legacyTexts() {
+        for (var line : Map.of(
+                        "", List.of(""),
+                        "a\n", List.of("a"),
+                        "\na", List.of("", "a"),
+                        "a\n\nb", List.of("a", "b"),
+                        "§aOne\n§lTwo\nx", List.of("§aOne", "§a§lTwo", "§a§lx"),
+                        "§a\n", List.of("§a", "§a"),
+                        "§aOne\n§r\nTwo", List.of("§aOne", "§a§r", "§rTwo"))
+                .entrySet()) {
+            var lines = Texts.lines(line.getKey());
+            check(lines.equals(line.getValue()), "the lines of " + line.getKey() + ": " + lines);
+        }
         String[][] read = {
             {"§aGreen §lb", "§aGreen §a§lb"},
             {"Plain", "Plain"},

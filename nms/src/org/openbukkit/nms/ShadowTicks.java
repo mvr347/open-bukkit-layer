@@ -12,7 +12,7 @@ import net.minecraft.world.ticks.ScheduledTick;
  * power, {@code DiodeBlock.setPlacedBy}) runs in Soulshale's world when it is due, if the block is
  * still there. Soulshale's own ticks are not listed.
  */
-final class ShadowTicks<T> extends LevelTicks<T> {
+public final class ShadowTicks<T> extends LevelTicks<T> {
     private final ShadowLevel level;
     private final boolean fluid;
 

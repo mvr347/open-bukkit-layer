@@ -26,7 +26,7 @@ import org.bukkit.plugin.Plugin;
  * Paper's {@link PlayerConfigurationConnection} of a tapped connection in configuration, backed
  * by its Mojang configuration listener ({@link Configuration}).
  */
-final class ConfigurationConnection extends PaperCommonConnection<ServerConfigurationPacketListenerImpl>
+public final class ConfigurationConnection extends PaperCommonConnection<ServerConfigurationPacketListenerImpl>
         implements PlayerConfigurationConnection {
     private final TapChannel channel;
 

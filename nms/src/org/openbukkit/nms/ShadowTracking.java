@@ -25,7 +25,7 @@ import net.minecraft.world.entity.UpdateInterval;
  * is kept between lookups; without NMS mode none of this exists. The chunk source itself is a
  * {@link ShadowChunkCache}.
  */
-final class ShadowTracking {
+public final class ShadowTracking {
     private ShadowTracking() {}
 
     /** The view distance the shadow trackers assume: Soulshale has already chosen the viewers. */
@@ -66,7 +66,7 @@ final class ShadowTracking {
     }
 
     /** {@code ChunkMap.entityMap} of a shadow level: a tracker per lookup, none stored. */
-    private static final class Trackers extends Int2ObjectOpenHashMap<Object> {
+    public static final class Trackers extends Int2ObjectOpenHashMap<Object> {
         private final transient ChunkMap map;
         private final transient ShadowLevel level;
 

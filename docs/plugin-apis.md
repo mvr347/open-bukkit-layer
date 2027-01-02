@@ -14,10 +14,11 @@ flowchart LR
     server -- "12.5" --> menu
 ```
 
-- **You write plugins:** [Set it up](#set-it-up), [Offer a function](#offer-a-function),
+- **You write plugins:** [Set it up](#set-it-up), [A complete first plugin](#a-complete-first-plugin),
+  [Offer a function](#offer-a-function),
   [Open or restricted?](#open-or-restricted), [Call a function](#call-a-function), [Events](#events),
   [Functions for AI agents](#functions-for-ai-agents),
-  [Ask protection plugins](#ask-protection-plugins)
+  [Ask protection plugins](#ask-protection-plugins), [What you can send](#what-you-can-send)
 - **You run a server:** [For server owners](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#for-server-owners)
 
 Your other Java plugins do not notice any of this: Bukkit's services, events and plugin list stay as they
@@ -27,16 +28,90 @@ are.
 
 1. Get `openbukkit-plugin-apis-<version>.jar` from the layer's
    [GitHub releases](https://github.com/hthoene/open-bukkit-layer/releases), or build it with `scripts/build.sh` (it is in `build/dist/`
-   then). It is small, needs Java 21 and is under the Apache License 2.0, so it fits into every plugin.
-2. Put it **into your plugin's jar**, for example with Gradle's Shadow plugin:
+   then). It is small, needs Java 21 or newer and is under the Apache License 2.0, so it fits into every plugin.
+2. Put it **into your plugin's jar**. The project below does it with Gradle.
 
-   ```kotlin
-   dependencies {
-       implementation(files("libs/openbukkit-plugin-apis-<version>.jar"))
-   }
-   ```
+### A complete first plugin
 
-   You may move the package `org.openbukkit.apis` to one of your own.
+You need a JDK 25, because the Paper API 26.4 is made for Java 25, and [Gradle](https://gradle.org) 9. The
+project has three files, and the library in `libs/`:
+
+```text
+shop/
+├── build.gradle.kts
+├── libs/openbukkit-plugin-apis-0.1.60.jar
+└── src/main/
+    ├── java/com/example/shop/ShopPlugin.java
+    └── resources/plugin.yml
+```
+
+`build.gradle.kts`
+
+```kotlin
+plugins {
+    java
+    id("com.gradleup.shadow") version "9.6.1"
+}
+
+version = "1.0.0"
+
+repositories {
+    mavenCentral()
+    maven("https://repo.papermc.io/repository/maven-public/")
+}
+
+dependencies {
+    compileOnly("io.papermc.paper:paper-api:26.4.1.build.88-beta")
+    implementation(files("libs/openbukkit-plugin-apis-0.1.60.jar"))
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+```
+
+`src/main/resources/plugin.yml`
+
+```yaml
+name: Shop
+version: 1.0.0
+main: com.example.shop.ShopPlugin
+api-version: '26.4'
+```
+
+`src/main/java/com/example/shop/ShopPlugin.java`
+
+```java
+package com.example.shop;
+
+import java.util.Map;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.openbukkit.apis.Data;
+import org.openbukkit.apis.PluginApis;
+
+public final class ShopPlugin extends JavaPlugin {
+    private final Map<String, Double> prices = Map.of("diamond", 12.5, "dirt", 0.1);
+
+    @Override
+    public void onEnable() {
+        boolean offered = PluginApis.of(this).offer("shop", 1, 0)
+                .open("price", call -> new Data().with("price", prices.get(call.request().text("item"))))
+                .register();
+        getLogger().info(offered ? "Other plugins can ask for prices." : "This server does not connect plugins.");
+    }
+}
+```
+
+Run `gradle build`. Your plugin is `build/libs/shop-1.0.0-all.jar`. Take the one with `-all`: the other jar
+does not have the library in it.
+
+- **Moving the package** `org.openbukkit.apis` to one of your own is allowed, but not needed: each plugin uses
+  the copy in its own jar.
+- **Without Gradle:** with Maven, add the library to your local repository with `mvn install:install-file`, name
+  it as a normal dependency (scope `compile`, not `system`), and the
+  [Shade plugin](https://maven.apache.org/plugins/maven-shade-plugin/) puts it into your jar.
+
+### On a server without it
 
 `PluginApis.available()` says whether the server can do it. You do not have to ask: without it, `has` is
 false, `register` and `publish` do nothing, and a call fails with `NOT_AVAILABLE`.
@@ -140,7 +215,7 @@ A `PluginCallException` has a `code()`:
 | `NOT_FOUND`, `DISABLED` | No | The other plugin is not there |
 | `LIMIT`, `INVALID_ARGUMENT`, `WRONG_PHASE` | No | Change your call |
 | `NOT_AVAILABLE` | No | This server does not connect plugins, for example Paper |
-| `UNCLEAR` | **Maybe** | **Do not call again.** Ask the other plugin what happened |
+| `UNCLEAR` | **Maybe**, or yes but you cannot read its answer | **Do not call again.** Ask the other plugin what happened |
 | `FAILED` | Yes | The function answered an error; the message says why |
 
 **Money and items must never arrive twice.** Neither the server nor this library repeats a call, and after
@@ -322,8 +397,64 @@ text, bytes, lists and fields inside a field (another `Data` or a `Map`). A UUID
 and an answer hold at most 1 MiB each. Never send worlds, players or items themselves: they mean nothing in
 another plugin.
 
+### Read and write fields
+
+`with(name, value)` sets a field and gives the same `Data` back, so you can write several in a row. These
+methods read what another plugin sent you:
+
+| Method | Gives | Field is missing or `null` | Field is of another kind |
+|---|---|---|---|
+| `get(name)` | The value as it is (`Object`) | `null` | Gives it, whatever it is |
+| `text(name)` | `String` | Exception | Exception |
+| `integer(name)` | `long` | Exception | Exception, also for `3.0` |
+| `number(name)` | `double`, also from a whole number | Exception | Exception |
+| `bool(name)` | `boolean` | Exception | Exception |
+| `uuid(name)` | `UUID`, from its text | Exception | Exception, also for a text that is no UUID |
+| `list(name)` | `List<?>` | Exception | Exception |
+| `data(name)` | `Data`, the fields inside the field | Exception | Exception |
+| `fields()` | `Map<String, Object>` with all fields | An empty map when there are no fields | – |
+
+- The exception is a `PluginCallException`. Its message names the field, and its code says where you read:
+
+| You read | Code | What it means |
+|---|---|---|
+| The answer of a call | `UNCLEAR` | The function ran, but its answer is not what you expect. **Do not call again** |
+| A request, in your own function | `INVALID_ARGUMENT` | You need not catch it: the caller gets `FAILED` with that message |
+| An event | `INVALID_ARGUMENT` | The event does not have this field |
+
+- **Read the whole request before you change something.** The caller never learns from the code how far your
+  function came: `FAILED` only says that it ran.
+- **With the library of 0.1.61 and older** a field you cannot read in an answer has the code
+  `INVALID_ARGUMENT`, too. Do not take it for a call that did not happen. Build your plugin with a newer library
+  to get `UNCLEAR`.
+- `get`, `list` and `fields` give whole numbers as `Long`, numbers with a fraction as `Double`, a UUID as
+  `String` and fields inside a field as `Data`. For bytes: `if (data.get("image") instanceof byte[] image)`.
+- `with` takes every value. One that cannot be sent, such as a `Player`, fails with `INVALID_ARGUMENT` when
+  you send it.
+- `fields()` is not a copy: what you change in the map changes the `Data`.
+
 A field that is new in your answer breaks nobody: the others do not read it. A new field in a request must
 be optional: look at `get("count")` first, it is `null` when the field is missing.
+
+### What a call tells your function
+
+Your function gets an `ApiOffer.Call`. None of its values is ever `null`.
+
+| Method | Gives |
+|---|---|
+| `request()` | The `Data` the caller sent |
+| `caller()` | The id of the plugin that calls (`String`), for example `my_menu` |
+| `callerKind()` | What kind of plugin that is: `NATIVE`, `SANDBOXED` (WebAssembly) or `HOSTED` (for example a Paper plugin) |
+
+A function of `openLater` or `restrictedLater` also gets an `ApiOffer.Answer`. Use one of the two methods, once,
+within 30 seconds; after that the caller gets `UNCLEAR`.
+
+| Method | Does |
+|---|---|
+| `send(data)` | Sends the answer. `false` when the caller no longer waits or already has one |
+| `fail(why)` | The caller gets `FAILED` with this text. `false` as above |
+
+### The same for every kind of plugin
 
 The bytes are the same for every kind of plugin:
 [Functions other plugins call](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-calls.md#what-you-can-send).

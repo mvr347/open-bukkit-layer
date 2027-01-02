@@ -913,11 +913,38 @@ final class SelfTestKinds {
         check(
                 scan.apply(java.util.Map.of("x/lib/takenaka/accessor/platform/MapperPlatforms.class", "")) != null,
                 "takenaka's accessors start NMS mode (ScreamingBedWars)");
+        packetEventsMessages();
         java.util.logging.Logger plugin = Layer.pluginLogger("SelfTestPluginLog");
         check(
                 plugin.getHandlers().length == 0 && plugin.getUseParentHandlers(),
                 "a plugin's logger logs through its parents, which it can turn off (BetterRTP)");
         legacyBytecode();
+    }
+
+    /** A plugin whose PacketEvents cannot start is named with the reason and what to do (AntiPopup 13.3). */
+    private static void packetEventsMessages() throws Exception {
+        String release = "V_" + VServer.MINECRAFT.replace('.', '_');
+        String[] tables = {"V_1_8_8\0V_1_21_11\0V_1_9", "V_1_21_11\0" + release};
+        String[] newest = new String[tables.length];
+        for (int i = 0; i < tables.length; i++) {
+            File jar = File.createTempFile("selftest", ".jar");
+            jar.deleteOnExit();
+            try (var out = new java.util.jar.JarOutputStream(new java.io.FileOutputStream(jar))) {
+                out.putNextEntry(new java.util.jar.JarEntry("x/libs/api/manager/server/ServerVersion.class"));
+                out.write(tables[i].getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+            }
+            try (var file = new java.util.jar.JarFile(jar)) {
+                newest[i] = NmsMode.newestIfTooOld(file);
+            }
+        }
+        check(
+                "1.21.11".equals(newest[0])
+                        && newest[1] == null
+                        && NmsMode.packetEventsProblem("A.jar", newest[0], false)
+                                .contains("only up to 1.21.11.")
+                        && NmsMode.packetEventsProblem("A.jar", null, true).contains("nms = \"auto\"")
+                        && NmsMode.packetEventsProblem("A.jar", null, false) == null,
+                "a PacketEvents too old for the server or without NMS mode is explained");
     }
 
     /** Classes built against an older API: moved types get their new names, CraftBukkit's descriptors resolve (#521). */

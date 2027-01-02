@@ -13,7 +13,7 @@ import net.minecraft.world.entity.player.Player;
  * players (kept by {@link Mirrors}), so Mojang's own lookups and broadcasts work on them.
  * Statistics and advancements stay with Soulshale; mirrors get empty ones.
  */
-final class ShadowPlayerList extends DedicatedPlayerList {
+public final class ShadowPlayerList extends DedicatedPlayerList {
     private ShadowPlayerList() {
         super(null, null, null);
         throw new AssertionError("allocated, never constructed");

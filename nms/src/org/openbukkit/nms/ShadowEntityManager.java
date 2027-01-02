@@ -26,7 +26,7 @@ import net.minecraft.world.phys.AABB;
  * becomes the mirror of the new entity (and its Bukkit object, {@link NmsHost#adopted}, the new
  * entity's); removing it removes Soulshale's. Players are not added.
  */
-final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
+public final class ShadowEntityManager extends PersistentEntitySectionManager<Entity> {
     private ShadowEntityManager() {
         super(null, null, null);
         throw new AssertionError("allocated, never constructed");

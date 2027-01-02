@@ -442,8 +442,9 @@ class LayerReplaced(RuntimeError):
 
 def layer_env(**more):
     """The environment of every test server: it keeps the layer it is given, also when the release
-    made for the server is newer (plugins.openbukkit.auto-update)."""
-    return dict(os.environ, SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_UPDATE="false", **more)
+    made for the server is newer (plugins.openbukkit.auto-update), and never says in the compared
+    console that a newer server is out (updates.check)."""
+    return dict(os.environ, SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_UPDATE="false", SOULSHALE_UPDATES__CHECK="false", **more)
 
 
 def layer_sums(workdir):

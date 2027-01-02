@@ -228,7 +228,7 @@ final class ShadowMenus {
             dropOfDead(p, menu);
         }
         ShadowInventories.inMenus(
-                () -> ShadowServer.handleNow(p.connection, (Packet<ServerGamePacketListener>) packet));
+                () -> ShadowPacketProcessor.handleNow(p.connection, (Packet<ServerGamePacketListener>) packet));
         if (packet instanceof ServerboundContainerClosePacket) {
             Nms.host().transferViewers(menu, p.inventoryMenu, Nms.host().bukkitEntity(p));
         }
@@ -286,8 +286,8 @@ final class ShadowMenus {
                 return;
             }
         }
-        ShadowInventories.inMenus(
-                () -> ShadowServer.handleNow(p.connection, (Packet<ServerGamePacketListener>) (Packet<?>) click));
+        ShadowInventories.inMenus(() ->
+                ShadowPacketProcessor.handleNow(p.connection, (Packet<ServerGamePacketListener>) (Packet<?>) click));
         if (cursor != null) {
             menu.setCarried(cursor);
         }

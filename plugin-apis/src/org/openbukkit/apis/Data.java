@@ -26,6 +26,10 @@ import org.openbukkit.apis.PluginCallException.Code;
  * Send names and UUIDs, never worlds, players or items themselves: they mean nothing in another plugin. An
  * item you describe in a request is a copy: take it away on your side first, then send it. A request and
  * an answer hold at most 1 MiB each.
+ *
+ * <p>The methods that name a type throw a {@link PluginCallException} when the field is missing or of
+ * another type. In the answer of a call its code is {@link Code#UNCLEAR}: the function ran, so never call
+ * again. Everywhere else it is {@link Code#INVALID_ARGUMENT}.
  */
 public final class Data {
     // As bytes this is CBOR (RFC 8949) with exactly these types. It is written in the shortest form,
@@ -36,6 +40,17 @@ public final class Data {
     private static final int MAX_DEPTH = 32;
 
     private final Map<String, Object> fields = new LinkedHashMap<>();
+    /** Whether it is the answer of a call, or lies in one. */
+    private final boolean answer;
+
+    /** Without fields so far. */
+    public Data() {
+        this(false);
+    }
+
+    private Data(boolean answer) {
+        this.answer = answer;
+    }
 
     /** Sets a field and answers this. */
     public Data with(String name, Object value) {
@@ -97,8 +112,13 @@ public final class Data {
         return fields.toString();
     }
 
-    private static <T> T missing(String name, String type) {
-        throw invalid("the field " + name + " is missing or no " + type);
+    private <T> T missing(String name, String type) {
+        String why = "the field " + name + " is missing or no " + type;
+        throw answer ? unreadable(why) : invalid(why);
+    }
+
+    private static PluginCallException unreadable(String why) {
+        return new PluginCallException(Code.UNCLEAR, "the function ran, but its answer cannot be read: " + why);
     }
 
     private static PluginCallException invalid(String why) {
@@ -116,7 +136,20 @@ public final class Data {
     }
 
     static Data decode(byte[] bytes) {
-        Reader reader = new Reader(bytes);
+        return decode(bytes, false);
+    }
+
+    /** The answer of a function that ran. */
+    static Data decodeAnswer(byte[] bytes) {
+        try {
+            return decode(bytes, true);
+        } catch (PluginCallException e) {
+            throw unreadable(e.getMessage());
+        }
+    }
+
+    private static Data decode(byte[] bytes, boolean answer) {
+        Reader reader = new Reader(bytes, answer);
         Object value = reader.value(0);
         if (reader.at != bytes.length) {
             throw broken("there is more behind it");
@@ -226,14 +259,16 @@ public final class Data {
 
     private static final class Reader {
         private final byte[] bytes;
+        private final boolean answer;
         private int at;
         /** The low bits of the first byte of the last head. */
         private int low;
         /** The number of the last head. */
         private long n;
 
-        Reader(byte[] bytes) {
+        Reader(byte[] bytes, boolean answer) {
             this.bytes = bytes;
+            this.answer = answer;
         }
 
         /** Goes over {@code count} bytes (unsigned) and answers where they start. */
@@ -307,7 +342,7 @@ public final class Data {
                     }
                     return list;
                 case 5:
-                    Data data = new Data();
+                    Data data = new Data(answer);
                     for (long i = 0; i != count; i++) {
                         if (head() != 3) {
                             throw broken("a field's name is no text");

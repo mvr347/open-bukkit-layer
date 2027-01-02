@@ -19,7 +19,7 @@ import net.minecraft.world.level.GameType;
  * levels and the player list filled in. It runs no world and no tick; what it reports comes from
  * Soulshale.
  */
-final class ShadowServer extends DedicatedServer {
+public final class ShadowServer extends DedicatedServer {
     private volatile ServerScoreboard scoreboard;
     private volatile Services services;
 
@@ -33,52 +33,9 @@ final class ShadowServer extends DedicatedServer {
         return Nms.host().isServerThread();
     }
 
-    /**
-     * Where Mojang's packet handlers check their thread ({@code PacketUtils.ensureRunningOnSameThread}).
-     * While plugins placed players ({@link FakePlayers}), every handler asks {@code
-     * scheduleIfPossible}: what a plugin feeds a placed player's listener (a bot's clicks) is its
-     * client's input and goes to Soulshale, which handles it with the player's real inventory and
-     * world; the rest runs at once as before.
-     */
-    private static final net.minecraft.network.PacketProcessor PROCESSOR =
-            new net.minecraft.network.PacketProcessor(null) {
-                @Override
-                public boolean isSameThread() {
-                    boolean server = Nms.host().isServerThread();
-                    return server && (!FakePlayers.any() || DIRECT.get()[0]);
-                }
+    private static final ShadowPacketProcessor PROCESSOR = new ShadowPacketProcessor();
 
-                @Override
-                public <T extends net.minecraft.network.PacketListener & net.minecraft.network.PacketProcessor.Handler>
-                        void scheduleIfPossible(T listener, net.minecraft.network.protocol.Packet<? super T> packet) {
-                    if (listener instanceof net.minecraft.server.network.ServerGamePacketListenerImpl game
-                            && FakePlayers.input(game.player, packet)) {
-                        return;
-                    }
-                    if (Nms.host().isServerThread()) {
-                        handleNow(listener, packet);
-                        return;
-                    }
-                    super.scheduleIfPossible(listener, packet);
-                }
-            };
-
-    /** The server thread runs a packet handler at once ({@link #handleNow}). */
-    private static final ThreadLocal<boolean[]> DIRECT = ThreadLocal.withInitial(() -> new boolean[1]);
-
-    /** Runs Mojang's handler of a packet now, on the server thread ({@link ShadowMenus}). */
-    static <T extends net.minecraft.network.PacketListener> void handleNow(
-            T listener, net.minecraft.network.protocol.Packet<? super T> packet) {
-        boolean[] direct = DIRECT.get();
-        boolean was = direct[0];
-        direct[0] = true;
-        try {
-            packet.handle(listener);
-        } finally {
-            direct[0] = was;
-        }
-    }
-
+    /** Where Mojang's packet handlers check their thread ({@code PacketUtils.ensureRunningOnSameThread}). */
     @Override
     public net.minecraft.network.PacketProcessor packetProcessor() {
         return PROCESSOR;
@@ -215,7 +172,7 @@ final class ShadowServer extends DedicatedServer {
      * count once it is {@code set}, as plugins do it on Paper. A host without the command
      * storage calls keeps the compounds in memory only.
      */
-    private static final class HostCommandStorage extends net.minecraft.world.level.storage.CommandStorage {
+    public static final class HostCommandStorage extends net.minecraft.world.level.storage.CommandStorage {
         private final java.util.Map<net.minecraft.resources.Identifier, net.minecraft.nbt.CompoundTag> local =
                 new java.util.concurrent.ConcurrentHashMap<>();
 

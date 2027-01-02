@@ -184,6 +184,7 @@ public final class SelfTest {
         bukkitKeysSaved(host, npc);
         carriedItemSent(npc);
         LeftPlayerSelfTest.run(host, npc);
+        PacketQueueSelfTest.run(host, uuid);
         System.gc();
         System.out.printf(
                 "NMS self test passed; heap now +%d MiB, classes %d%n",
@@ -952,7 +953,7 @@ public final class SelfTest {
                 player.connection, net.minecraft.server.network.ServerCommonPacketListenerImpl.class, "connection");
         SENT.remove(uuid);
         byte[] radius = Nms.encode(new net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket(10));
-        byte[] passed = Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 30, uuid, null, radius, null);
+        byte[] passed = Taps.packet(Taps.CLIENTBOUND, Taps.PLAY, 30, uuid, () -> null, radius, null);
         // TAB's thread took the connection right before the tap replaced it.
         ((net.minecraft.network.Connection) old)
                 .send(new net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket(32));
@@ -1040,8 +1041,8 @@ public final class SelfTest {
         java.util.concurrent.CompletableFuture<byte[]> early = new java.util.concurrent.CompletableFuture<>();
         Thread client = new Thread(() -> {
             try {
-                early.complete(
-                        Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 6, null, "127.0.0.1:4999", handshake, null));
+                early.complete(Taps.packet(
+                        Taps.SERVERBOUND, Taps.HANDSHAKE, 6, null, () -> "127.0.0.1:4999", handshake, null));
             } catch (Throwable t) {
                 early.completeExceptionally(t);
             }
@@ -1103,16 +1104,16 @@ public final class SelfTest {
         // id 0, protocol 128, address "", port 25565, intent login
         byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 2};
         check(
-                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 7, null, "127.0.0.1:5000", handshake, null) == null
+                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 7, null, () -> "127.0.0.1:5000", handshake, null) == null
                         && seen.equals(List.of("/127.0.0.1:5000 128")),
                 "Paper's ChannelInitializeListener sees the handshake " + seen);
         check(
-                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 8, null, "127.0.0.1:5001", handshake.clone(), null)
+                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 8, null, () -> "127.0.0.1:5001", handshake.clone(), null)
                                 == null
                         && seen.size() == 2,
                 "a handshake keeps the client's protocol version " + seen);
         check(
-                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 9, null, "127.0.0.1:5002", handshake.clone(), null)
+                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 9, null, () -> "127.0.0.1:5002", handshake.clone(), null)
                                 == null
                         && seen.size() == 3,
                 "a handler that passes a new buffer on keeps the packet " + seen);
@@ -1189,7 +1190,7 @@ public final class SelfTest {
         Taps.check();
         byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 2};
         check(
-                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 20, null, "127.0.0.1:5010", handshake, null) == null
+                Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 20, null, () -> "127.0.0.1:5010", handshake, null) == null
                         && seen.get(0).equals("registered=true loop=true")
                         && seen.contains("in ClientIntentionPacket"),
                 "Paper's listeners find the channel on its loop; handlers before packet_handler see the handshake "
@@ -1277,7 +1278,7 @@ public final class SelfTest {
                                         Component.literal("swapped"), false))),
                 "a clientbound packet object replaced in its place");
         // finish_configuration passes Mojang's encoder, which then waits for the next protocol.
-        Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 21, null, "127.0.0.1:5011", handshake.clone(), null);
+        Taps.packet(Taps.SERVERBOUND, Taps.HANDSHAKE, 21, null, () -> "127.0.0.1:5011", handshake.clone(), null);
         Taps.packet(
                 Taps.CLIENTBOUND,
                 Taps.CONFIGURATION,

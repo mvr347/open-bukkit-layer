@@ -3,7 +3,7 @@ resolver = "3"
 members = ["openbukkit-jvm"]
 
 [workspace.package]
-version = "0.1.61"
+version = "0.1.63"
 edition = "2024"
 rust-version = "1.88"
 repository = "https://github.com/hthoene/open-bukkit-layer"

@@ -144,9 +144,9 @@
   },
   "GrimAC": {
     "source": "modrinth:LJNGWSvH",
-    "url": "https://cdn.modrinth.com/data/LJNGWSvH/versions/GDeF9QUi/grimac-bukkit-2.3.75-62963a7.jar",
-    "version": "2.3.75-62963a7",
-    "sha256": "6ceb9745aa74bdbe687fc86798aecf436c565d0aacd830fcdd926cf6a35495cc"
+    "url": "https://cdn.modrinth.com/data/LJNGWSvH/versions/jBzOzsEO/grimac-bukkit-2.3.76-6fa07ea.jar",
+    "version": "2.3.76-6fa07ea",
+    "sha256": "aa2f0944714178b5cbe3e4a6e02f6c48e990d845cb94abcc1f42ec88b05f191c"
   },
   "HuskSync": {
     "source": "build",
@@ -164,9 +164,9 @@
   },
   "InvSee++": {
     "source": "url",
-    "url": "https://github.com/Jannyboy11/InvSee-plus-plus/releases/download/v0.31.24/InvSee%2B%2B.jar",
-    "version": "0.31.24",
-    "sha256": "e3d737388f55d35bcc5c162a85646db652729b77e5bd7384341f83cb275e8c7d"
+    "url": "https://github.com/Jannyboy11/InvSee-plus-plus/releases/download/v0.32.0/InvSee%2B%2B.jar",
+    "version": "0.32.0",
+    "sha256": "870efdc6c2a5eddadd8ce3b15e3f33d52d70065485441ef3d3f346f0b554759f"
   },
   "LagFixer": {
     "source": "modrinth:lagfixer",
@@ -209,6 +209,14 @@
     "url": "https://cdn.modrinth.com/data/Y4NRwMW5/versions/AIeSQerQ/nightcore-2.16.6.jar",
     "version": "2.16.6",
     "sha256": "9c82a7d2e76277c0cf490e7c85b2ce827d953ec0a7977337c25690c56b472c5a"
+  },
+  "OpenInv": {
+    "source": "build",
+    "version": "5.3.6-SNAPSHOT (7ebeaeb)",
+    "url": "https://codeload.github.com/Jikoo/OpenInv/tar.gz/7ebeaeb599f4a52dc326a4fd5aae3081120452f7",
+    "sha256": "2b4fe947888cf73afb3dc67b1282e2eda38e429d7b1e3cb6dcfa555369412bf0",
+    "command": "sed -i '/\"spigot26_\\|\"paper26_[123]\"/d' settings.gradle.kts && sed -i '/openinvadapter\\(spigot\\|paper26_[123]\\)/,/^  }/d' plugin/build.gradle.kts && sed -i '/internal\\.\\(spigot26_\\|paper26_[123]\\)/s/return .*/return null;/' plugin/src/main/java/com/lishid/openinv/util/InternalAccessor.java && sed -i 's/26\\.4\\.1\\.build\\.+/26.4.1.build.88-beta/' internal/paper26_4/build.gradle.kts && ./gradlew --no-daemon :openinvplugin:shadowJar",
+    "artifact": "plugin/build/libs/*-all.jar"
   },
   "PacketEvents": {
     "source": "modrinth:HYKaKraK",
@@ -347,10 +355,10 @@
     "sha256": "a81cf46e04a63ccb5cbd18f530e2a81d1e925e7da60fa63a2648ba0ec768effa"
   },
   "WorldEdit": {
-    "source": "hangar:WorldEdit",
-    "url": "https://hangarcdn.papermc.io/plugins/EngineHub/WorldEdit/versions/7.4.6/PAPER/worldedit-bukkit-7.4.6.jar",
-    "version": "7.4.6",
-    "sha256": "e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91"
+    "source": "modrinth:1u6JkXh5",
+    "url": "https://cdn.modrinth.com/data/1u6JkXh5/versions/zKJ4fmA9/worldedit-bukkit-7.4.7-beta-01.jar",
+    "version": "7.4.7-beta-01",
+    "sha256": "2c93b35abf43251dc82f07cdf22fc1c9496498228359a31267b797970ad0883e"
   },
   "WorldGuard": {
     "source": "modrinth:DKY9btbd",

@@ -72,14 +72,6 @@ public final class PluginApi {
         return call.apply(again);
     }
 
-    private static Data answer(byte[] bytes) {
-        try {
-            return Data.decode(bytes);
-        } catch (PluginCallException e) {
-            throw new PluginCallException(Code.UNCLEAR, "the function ran, but its answer is lost: " + e.getMessage());
-        }
-    }
-
     /**
      * Calls a function now, on this thread, and gives its answer. On the main thread it may use the
      * world as you do. A function of a Paper plugin runs on the main thread only, unless its author says
@@ -92,7 +84,7 @@ public final class PluginApi {
      */
     public Data call(String function, Data request) {
         byte[] bytes = request.encode();
-        return answer(with(function, number -> Bridge.call(plugin, number, bytes)));
+        return Data.decodeAnswer(with(function, number -> Bridge.call(plugin, number, bytes)));
     }
 
     /**
@@ -113,7 +105,7 @@ public final class PluginApi {
             with(function, number -> {
                 Bridge.callLater(plugin, number, bytes, result -> {
                     try {
-                        reply.complete(answer((byte[]) Bridge.value(result)));
+                        reply.complete(Data.decodeAnswer((byte[]) Bridge.value(result)));
                     } catch (PluginCallException e) {
                         reply.completeExceptionally(e);
                     }

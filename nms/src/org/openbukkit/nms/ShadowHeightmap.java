@@ -10,7 +10,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * next block below in the section's palettes: a large edit that removes the top of each column
  * looks through thousands of blocks.
  */
-final class ShadowHeightmap extends Heightmap {
+public final class ShadowHeightmap extends Heightmap {
     private final ShadowChunk chunk;
     private final Types type;
     private final BitStorage heights;

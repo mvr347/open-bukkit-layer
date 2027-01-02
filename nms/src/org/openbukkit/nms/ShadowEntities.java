@@ -18,7 +18,7 @@ import net.minecraft.world.phys.AABB;
  * ({@code level.entityManager.getEntityGetter()}, {@code ServerLevel.getEntities()}): the mirrors
  * of Soulshale's entities in that world.
  */
-final class ShadowEntities implements LevelEntityGetter<Entity> {
+public final class ShadowEntities implements LevelEntityGetter<Entity> {
     private final ShadowLevel level;
 
     private ShadowEntities(ShadowLevel level) {

@@ -196,6 +196,7 @@ public abstract class VServer extends VServerWorlds {
             p.resourcePackStatus = packs;
         }
         VPlayer before = players.put(id, p);
+        IdleGc.joined();
         leavers.remove(id);
         if (before != null) {
             joinOrder.remove(before);

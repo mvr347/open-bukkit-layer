@@ -133,7 +133,9 @@ compact-object-headers = true
 # other memory. The heap grows only as far as the plugins need.
 max-heap = 0
 # Free heap in percent kept after a full garbage collection (MaxHeapFreeRatio; the heap
-# shrinks to that at once, MinHeapFreeRatio is half of it), 10..100.
+# shrinks to that at once, MinHeapFreeRatio is half of it), 10..100. At the default the g1
+# collector keeps up to 75 while players are online (fewer and shorter pauses); any other value
+# counts always.
 heap-free = 40
 # Seconds after the start and after the last player left until a full garbage collection
 # hands the heap that the plugins no longer use back to the system (only while nobody is
@@ -667,6 +669,7 @@ fn start(host: *const abi::HostRoot, plugin: abi::PluginId) -> Result<(), String
         config_int("jvm.heap-free"),
         config_int("jvm.idle-gc-delay"),
     ));
+    options.extend(playing_heap_free(gc, config_int("jvm.heap-free"), &admin));
     if vector_api(&config("jvm.vector-api"), &admin, || {
         let installed = dir.parent().is_some_and(vector_plugin_installed);
         let wide = installed && wide_simd();
@@ -1188,6 +1191,19 @@ fn memory_options(
     out
 }
 
+/// The free heap in percent G1 may keep while players are online.
+const HEAP_FREE_PLAYING: i64 = 75;
+
+/// The option that lets Java raise `MaxHeapFreeRatio` while players are online
+/// (`org.openbukkit.IdleGc`). G1 applies the ratio at every concurrent cycle and not only at a
+/// full collection: with the idle one it shrinks the heap of a busy server to little more than
+/// what lives in it, and then collects many times as often. Not where the operator chose a ratio.
+fn playing_heap_free(gc: Gc, heap_free: i64, admin: &str) -> Option<String> {
+    let default = default_config("jvm.heap-free").parse() == Ok(heap_free);
+    (gc == Gc::G1 && default && !admin.contains("HeapFreeRatio"))
+        .then(|| format!("-Dopenbukkit.jvm.heap-free-playing={HEAP_FREE_PLAYING}"))
+}
+
 /// Adds the jars below `dir` in a stable order (class path entries `<dir>/**`).
 fn jars(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(read) = std::fs::read_dir(dir) else {
@@ -1392,6 +1408,20 @@ mod tests {
             "--limit-modules=java.base,jdk.incubator.vector",
             || true
         ));
+    }
+
+    #[test]
+    fn more_free_heap_while_playing_unless_the_operator_chose() {
+        assert_eq!(
+            playing_heap_free(Gc::G1, 40, "-Xmx2g").as_deref(),
+            Some("-Dopenbukkit.jvm.heap-free-playing=75")
+        );
+        assert_eq!(playing_heap_free(Gc::G1, 20, ""), None);
+        assert_eq!(playing_heap_free(Gc::Serial, 40, ""), None);
+        assert_eq!(
+            playing_heap_free(Gc::G1, 40, "-XX:MaxHeapFreeRatio=40"),
+            None
+        );
     }
 
     #[test]

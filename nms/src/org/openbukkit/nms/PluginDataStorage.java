@@ -13,7 +13,7 @@ import net.minecraft.world.level.storage.SavedDataStorage;
  * files, which a second writer would overwrite. It is saved with its world, when that unloads and
  * when the layer stops ({@link Nms#saveData}).
  */
-final class PluginDataStorage extends SavedDataStorage {
+public final class PluginDataStorage extends SavedDataStorage {
     private final Path folder;
 
     PluginDataStorage(Path folder, HolderGetter.Provider registries) {

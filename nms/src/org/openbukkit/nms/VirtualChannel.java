@@ -31,7 +31,7 @@ import java.util.function.Consumer;
  * handlers as on Paper. What reaches the head of the pipeline goes to Soulshale as the
  * player's packet. All mirror channels share one event loop thread (started with the first).
  */
-final class VirtualChannel extends AbstractChannel {
+public final class VirtualChannel extends AbstractChannel {
     private static final ChannelMetadata METADATA = new ChannelMetadata(false);
     private static volatile DefaultEventLoop loop;
     private static volatile DefaultEventLoop timers;
@@ -239,7 +239,7 @@ final class VirtualChannel extends AbstractChannel {
      * Netty's default loop ends for good with the first task that throws, and with it the packets of
      * every player. A server's network loop reports the exception of a plugin's task and goes on.
      */
-    private static final class Loop extends DefaultEventLoop {
+    public static final class Loop extends DefaultEventLoop {
         Loop(java.util.concurrent.ThreadFactory threads) {
             super(threads);
         }

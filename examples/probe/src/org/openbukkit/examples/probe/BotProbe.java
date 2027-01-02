@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit.examples.probe;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.bukkit.Bukkit;
@@ -35,6 +37,7 @@ final class BotProbe implements Listener {
     private final Map<String, Integer> hurtBy = new TreeMap<>();
     private Location walkFrom;
     private double walked;
+    private boolean walking;
     private double top;
 
     BotProbe(Plugin plugin, String name) {
@@ -119,9 +122,19 @@ final class BotProbe implements Listener {
         return new TreeMap<>(hurtBy);
     }
 
+    /** Whether its run of {@link #walk} still goes on and its effects: both end after ticks, not seconds. */
+    Map<String, Object> now() {
+        List<String> has = new ArrayList<>();
+        Bukkit.getPlayerExact(name)
+                .getActivePotionEffects()
+                .forEach(e -> has.add(e.getType().getKey().getKey()));
+        return Map.of("walking", walking, "effects", has);
+    }
+
     /** Lets it run east for one second. */
     String walk() {
         Player p = Bukkit.getPlayerExact(name);
+        walking = true;
         p.teleport(new Location(p.getWorld(), 0.5, 200, 0.5, -90, 0));
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "vexbot control " + name + " look -90 0");
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "vexbot control " + name + " move forward");
@@ -139,6 +152,7 @@ final class BotProbe implements Listener {
                         () -> {
                             walked = p.getLocation().distance(walkFrom);
                             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "vexbot control " + name + " stop");
+                            walking = false;
                         },
                         25);
         return "started";

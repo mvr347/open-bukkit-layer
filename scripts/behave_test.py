@@ -146,6 +146,11 @@ KNOWN_EVENTS = [
      "dropped items and orbs fly off with Vanilla's random motion: where and when they land is random"),
     (r"^spawn-api$", lambda e: e.get("ev") == "EntityTargetLivingEntityEvent",
      "a new mob's target goal looks for a target at Vanilla's random interval (1 in 10 ticks)"),
+    (r"^spawn-api$", lambda e: e.get("ev") in ("EntityDamageByEntityEvent", "EntityKnockbackByEntityEvent",
+                                               "EntityKnockbackByEntityEvent(paper)")
+     and "entity:ZOMBIE" in (e.get("f", {}).get("getDamager"), e.get("f", {}).get("getSourceEntity"),
+                             e.get("f", {}).get("getHitBy")),
+     "one zombie in 20 is a baby (Vanilla's random): only that one is fast enough to hit the villager in the scenario"),
     (r"^break-survival-exp$", lambda e: e.get("ev") in ("PlayerPickupExperienceEvent", "PlayerExpCooldownChangeEvent",
                                                         "PlayerExpChangeEvent", "PlayerLevelChangeEvent")
      or e.get("ev") == "EntityRemoveEvent" and e.get("f", {}).get("getEntityType") == "EXPERIENCE_ORB",

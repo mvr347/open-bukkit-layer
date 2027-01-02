@@ -16,7 +16,7 @@ import net.minecraft.world.level.chunk.Strategy;
  * a plugin writes into it as into Paper's section, what it changed goes to Soulshale
  * ({@link ChunkEdits}).
  */
-final class EditedContainer<T> extends PalettedContainer<T> {
+public final class EditedContainer<T> extends PalettedContainer<T> {
     static final int SIZE = 4096;
 
     private final ChunkEdits edits;

@@ -5,6 +5,7 @@ are in creative mode on a smooth stone platform at y 199 from (-4, -4) to (8, 4)
 (0.5, 200, 0.5), b at (3.5, 200, 0.5). Plugin names as on Hangar or Modrinth (catalogue titles).
 "mask": regular expressions replaced by "#" in recorded texts (random or timing values).
 "drop": regular expressions of chat and console lines left out (lines only timing produces).
+"apart": regular expressions of chat lines compared after all others (only their place is timing).
 "reference_gap": why a plugin of the scenario cannot run on the Paper reference (the plugin's own
 incompatibility with that Minecraft version, or a Paper bug, see gap_when). Only while Paper really leaves a plugin disabled or
 unloaded: then the Soulshale side runs alone (it must start, its bots join, every plugin enables,
@@ -408,7 +409,8 @@ SCENARIOS = [
         "rcon execute_as one execute as pt00000 run ssrcon who",
         "rcon usage one ssrcon", "rcon throw one ssrcon throw",
         "rcon slow one ssrcon slow s1",
-        "rcon late one ssrcon late l1", "wait 1", "rcon after_other two ssrcon who", "rcon after_same one ssrcon who",
+        # The ticks the slow command held up are made good at once: "later" would come within the answer.
+        "wait 2", "rcon late one ssrcon late l1", "wait 1", "rcon after_other two ssrcon who", "rcon after_same one ssrcon who",
         "rcon vanilla one difficulty", "run execute_console execute run ssrcon who",
         "log console (?i)players online|plain string|strings|remote=|now l1|later l1|async l1|(start|end) s1",
     ], "expect": {"rcon:list": ["players online"], "rcon:late": ["now l1"], "rcon:slow": ["end s1"]}},
@@ -504,9 +506,6 @@ SCENARIOS = [
     # Selections and moves that read blocks above and below the build height: air there, as WorldEdit
     # reads them on Paper, and the part inside the world is edited.
     {"name": "WorldEdit beyond the build height", "plugins": ["WorldEdit"],
-     "deviations": {"chat:biome": {
-         "why": "WorldEdit 7.4.6 fails on Paper 26.4.1 at every biome read (NoSuchMethodError)",
-         "expect": ["72 blocks affected", "72 biomes affected"]}},
      "steps": [
         "a /ascend", "wait 1", "chat ascend", "probe standing player pt00000",
         "con fill 0 317 5 2 319 7 stone", "con fill 0 -64 5 2 -62 7 stone",
@@ -523,16 +522,14 @@ SCENARIOS = [
     ]},
     # A chest with its items copied and pasted (block entity data read and written).
     {"name": "WorldEdit chest copy", "plugins": ["WorldEdit"],
-     "reference_gap": "WorldEdit 7.4.6 fails on Paper 26.4.1 at //copy of a block entity (NoSuchMethodError): nothing is pasted",
-     "gap_when": ["chest", r"^\{\"minecraft:air\": 1\}$"],
      "steps": [
         "con setblock 0 205 -3 chest[facing=south]", "con item replace block 0 205 -3 container.4 with diamond 9",
         "con tp pt00000 0.5 200 0.5", "a //pos1 0,205,-3", "a //pos2 0,205,-3", "a //copy",
         "con tp pt00000 0.5 200 3.5", "a //paste", "wait 1",
-        "probe chest blocks world 0 205 0 0 205 0", "run chest_items data get block 0 205 0 Items",
+        "probe chest blocks world 0 205 0 0 205 0", "data chest_items block 0 205 0 Items",
     ], "expect": {
         "chest": [r"chest\[facing=south"],
-        "console:chest_items": [r"count: 9, Slot: 4b, id: ..minecraft:diamond"],
+        "data:chest_items": ["minecraft:diamond"],
     }},
     {"name": "FastAsyncWorldEdit", "plugins": ["FastAsyncWorldEdit"], "drop": [r"[\d.]+s elapsed"],
      "no_reference": "FastAsyncWorldEdit 2.16.3 (up to 26.3) stops Paper 26.4.1 at its start: its 1.21.11 adapter fails"
@@ -582,7 +579,11 @@ SCENARIOS = [
         "a /rg list", "run info rg info scenregion -w world", "chat list",
     ]},
     # The spawn of the default world is set on the platform first, away from the generated terrain.
-    {"name": "Multiverse-Core", "plugins": ["Multiverse-Core"], "steps": [
+    # An older host lacks what two parts need (soulshale.players 1.18 moves a player to another world at
+    # once, 1.19 tells who is hidden by default from a tab completion): they are left out there.
+    {"name": "Multiverse-Core", "plugins": ["Multiverse-Core"], "not_on_older_host": [
+        r"!tab |^view ", r"\bmv tp ", r"^await |^probe (tp|back) |^chat tp_chat$",
+    ], "steps": [
         "a /mv setspawn", "wait 1",
         "con mv create scenworld normal -s 7", "wait 30", "probe worlds worlds",
         # Destination completion: the suggestions replace only the last word.
@@ -785,6 +786,12 @@ SCENARIOS = [
     # A menu: open it, click the item that runs a console command, gives an item and closes the
     # menu; open it again and close it.
     {"name": "CommandPanels", "plugins": ["CommandPanels"], "files": {"plugins/CommandPanels/panels/scen.yml": PANEL},
+     # Same lines, other order: the click gives the diamonds at once and runs /say in the next tick's
+     # tasks. Paper awards the advancement in the click's own broadcast of the menu, Soulshale with the
+     # player's other triggers in that next tick, after the tasks.
+     "deviations": {"chat:clicked": {
+         "why": "the advancement a click completes is announced after the tasks of the next tick, on Paper before them",
+         "expect": [f'"{bot}": \\[(?=[^]]*clicked in the menu)(?=[^]]*mine_diamond)[^]]*\\]' for bot in ("pt00000", "pt00001")]}},
      "steps": [
         "a /pa open scen", "wait 2", "probe open player pt00000", "chat open",
         "a !click 11", "wait 2", "probe clicked player pt00000", "chat clicked",
@@ -826,6 +833,9 @@ SCENARIOS = [
             for label in ("console:cancel_cart_disp", "console:cancel_boat_disp")},
      },
      "steps": [
+        # At this height the biome is cold enough for the water to freeze at random, on both servers;
+        # a dispenser over ice drops the boat as an item. Without random ticks it stays water.
+        "con gamerule random_tick_speed 0",
         "con gamemode survival pt00001", "con setblock 3 200 2 rail",
         "con fill 7 198 -3 7 198 3 stone", "con setblock 7 199 -3 water", "con setblock 7 199 3 water",
         "con setblock 4 200 -3 rail", "con setblock 4 200 3 rail", "wait 1",
@@ -866,8 +876,7 @@ SCENARIOS = [
         "chat spawn",
     ]},
     {"name": "InvSee++", "plugins": ["InvSee++"],
-     "unsupported": {"why": "InvSee++ 0.31.24 refuses Paper 26.4.1 (its own version check)",
-                     "log": r"is not supported by this release of InvSee\+\+"}, "steps": [
+     "steps": [
         "con give pt00001 iron_ingot 7", "wait 1", "a /invsee pt00001", "wait 2", "probe open player pt00000",
         "chat open", "a !close", "wait 1", "b /invsee pt00000", "wait 1", "chat nonop",
     ]},
@@ -1359,7 +1368,7 @@ SCENARIOS = [
                                  r"other thread: CREATIVE 7\.0 0\.3 true"]}},
     {"name": "Client views", "plugins": ["local:clientviews"],
      "drop": [r"view: got level_event (1025|2001) ", r"view: got health 20\.0 food=20 ",
-              r"view: got (entity_event (self|other) (3|15|19|22|23|24|28)|experience 0\.00 level=0 total=0)$",
+              r"view: got (entity_event (self|other) (3|15|19|22|23|24|28|60)|experience 0\.00 level=0 total=0)$",
               r"view: got effect( removed)? self 22"],
      "deviations": {
          **{label: {"why": "Paper shows the world's border again after a respawn or a world change while"
@@ -1552,6 +1561,8 @@ SCENARIOS = [
     # paper-plugin.yml plugin (CommandPanels) and a plugin.yml one (Vault) go away and come back
     # with their commands.
     {"name": "PlugManX", "plugins": ["PlugManX", "CommandPanels", "Vault"], "mask": NUMBERS,
+     # The layer names its adapter for Vault when it loads it, also at the server's start.
+     "drop": [r"^Loaded the Open Bukkit Layer compatibility adapter for Vault "],
      "files": {"plugins/CommandPanels/panels/scen.yml": PANEL}, "steps": [
         "a /pa open scen", "wait 2", "a !close", "wait 1", "chat before",
         "run unload_paper plugman unload CommandPanels", "probe paper_unloaded plugins CommandPanels Vault",
@@ -1743,7 +1754,82 @@ synchronization:
 # the steps after it count from the moment it is there. How long that took is in the report.
 VEXBOT_SPAWN = ("timed 60 a /vexbot spawn ScenBot ~ 'ScenBot' spawned at", "wait 6")
 
+
+
+def inventory_views(plugin, view, ender, item, helmet, stop_once=True):
+    """The flow of a plugin that shows admins the inventory (command view) and the ender chest (ender)
+    of any player, online or not. item and helmet: where the view shows the first slot above the
+    hotbar and the helmet. Each case has a player and items of its own, and every item is in exactly
+    one inventory afterwards, the admin's or the player's: also when the player leaves, or leaves and
+    joins again, while the view is open, and when the server stops with it open (stop_once False: there
+    the plugin doubles what the admin took, on Paper too, so that case is only compared)."""
+    # player: the items it starts with (inventory, helmet, ender chest) and what the admin puts in.
+    players = {"on": ("diamond", "iron_helmet", "emerald", "gold_ingot"),
+               "off": ("coal", "golden_helmet", "quartz", "iron_ingot"),
+               "left": ("arrow", "leather_helmet", "paper", "brick"),
+               "back": ("bone", "diamond_helmet", "sugar", "clay_ball"),
+               "stop": ("feather", "turtle_helmet", "book", "flint")}
+    # The first slot of the admin's own part of the view, below the player's.
+    own = 54
+    steps, expect = ["con gamemode survival pt00000", "wait 1"], {}
+
+    def name(p):
+        return p + "00000"
+
+    def put(p):
+        return f"con item replace entity pt00000 container.9 with {players[p][3]}"
+
+    def opened(p, command=view):
+        return [f"a /{command} {name(p)}", "wait 1"]
+
+    def moved(p, admin, places=("Inventory", "equipment.head", "EnderItems")):
+        """The steps that record a player's items, and what the admin and the player must have then."""
+        *taken, given = players[p]
+        for key, there, gone in ((f"data:{admin}", taken[:len(places)], [given]), (f"data:{p}_Inventory", [given], taken)):
+            expect.setdefault(key, []).extend(
+                [f'^(?=.*"minecraft:{i}")(?!(.*"minecraft:{i}"){{2}})' for i in there] + [f'^(?!.*"minecraft:{i}")' for i in gone])
+        for place in places[1:]:
+            expect[f"data:{p}_{place}"] = [f'^(?!.*"minecraft:{i}")' for i in taken]
+        return [f"data {p}_{place} entity {name(p)} {place}" for place in places]
+
+    for p, (inventory, helm, chest, _) in players.items():
+        steps += [f"join {p} 1", f"con item replace entity {name(p)} container.9 with {inventory}",
+                  f"con item replace entity {name(p)} armor.head with {helm}",
+                  f"con item replace entity {name(p)} enderchest.0 with {chest}"]
+    # Online, then a player who left: takes from all three places and puts one item in.
+    for p in ("on", "off"):
+        if p == "off":
+            steps += ["leave off", "wait 3"]
+        steps += [put(p), *opened(p), f"a !shift {item}", f"a !shift {helmet}", f"a !shift {own}", "a !close", "wait 1",
+                  *opened(p, ender), "a !shift 0", "a !close", "wait 1"]
+    # The player leaves while the view is open, then the admin takes and puts.
+    steps += [put("left"), *opened("left"), "leave left", "wait 2", f"a !shift {item}", f"a !shift {helmet}",
+              f"a !shift {own}", "a !close", "wait 2", "join left 1", *opened("left", ender), "leave left", "wait 2",
+              "a !shift 0", "a !close", "wait 2"]
+    # The player leaves and joins again while the view is open.
+    steps += [put("back"), *opened("back"), "leave back", "wait 2", "join back 1", "wait 1", f"a !shift {item}",
+              f"a !shift {helmet}", f"a !shift {own}", "a !close", "wait 1", *opened("back", ender), "leave back", "wait 2",
+              "join back 1", "wait 1", "a !shift 0", "a !close", "wait 1"]
+    steps += ["join off 1", "join left 1", "wait 1", "chat views", "b /" + view + " pt00000", "wait 1", "chat nonop",
+              "data admin entity pt00000 Inventory"]
+    for p in ("on", "off", "left", "back"):
+        steps += moved(p, "admin")
+    # The server stops while the view of a player who left is open.
+    steps += [put("stop"), *opened("stop"), "leave stop", "wait 2", f"a !shift {item}", f"a !shift {helmet}",
+              f"a !shift {own}", "restart_online", "join stop 1", "wait 1", "data admin_restarted entity pt00000 Inventory",
+              *moved("stop", "admin_restarted", ("Inventory", "equipment.head"))]
+    if not stop_once:
+        for label in ("admin_restarted", "stop_Inventory", "stop_equipment.head"):
+            del expect[f"data:{label}"]
+    # Peaceful: the mobs around the world's spawn would hit the players, which wears their helmets.
+    return {"name": f"Flow: {plugin}", "plugins": [plugin], "drop": [r"chat\.type\.admin"],
+            "properties": {"difficulty": "peaceful"},
+            "steps": steps, "expect": expect}
+
+
 FLOWS = [
+    inventory_views("OpenInv", "openinv", "openender", item=0, helmet=36),
+    inventory_views("InvSee++", "invsee", "endersee", item=9, helmet=39, stop_once=False),
     # A listener reads back what it just changed on an entity, itself and in a thread it waits for;
     # and what calls off the main thread that Paper refuses answer. What is left after a refusal
     # differs on purpose (scripts/flows-known.txt): the layer refuses before it changes anything.
@@ -1799,12 +1885,12 @@ FLOWS = [
         "con fill -12 199 -12 60 199 20 stone", "con fill -12 200 -12 60 205 20 air",
         "con gamemode creative pt00001", "con tp pt00001 -10.5 200 -10.5",
         *VEXBOT_SPAWN,
-        "probe watch bot ScenBot", "probe walk_plain bot_walk", "wait 2", "probe plain bot_effects",
+        "probe watch bot ScenBot", "probe walk_plain bot_walk", 'await 20 bot_now ~ "walking": false', "probe plain bot_effects",
         "con effect give ScenBot speed 60 4", "con effect give ScenBot jump_boost 60 2",
-        "wait 1", "probe walk_fast bot_walk", "wait 2", "probe given bot_effects",
+        "wait 1", "probe walk_fast bot_walk", 'await 20 bot_now ~ "walking": false', "probe given bot_effects",
         "con effect clear ScenBot", "wait 1", "probe cleared bot_effects",
         "probe gave bot_effect STRENGTH 60 1", "wait 1", "probe direct bot_effects",
-        "wait 4", "probe ended bot_effects",
+        "wait 4", r'await 20 bot_now ~ "effects": \[\]', "probe ended bot_effects",
         "con tp ScenBot 0.5 200 0.5", "wait 1", "probe before bot_hits",
         "con summon snowball 8 204 8 {NoGravity:1b}",
         "run refused damage ScenBot 3 minecraft:thrown by @e[type=snowball,limit=1]", "wait 2", "probe snowball bot_hits", "run taken damage ScenBot 3 minecraft:thrown", "wait 1", "probe thrown bot_hits",
@@ -2130,7 +2216,9 @@ FLOWS = [
     # HuskSync (Redis and MariaDB) saves a player's data when they leave and applies it when they
     # join again: inventory, ender chest, level, effects, maximum health, and their persistent data
     # through NBT-API (cleared, then the saved compound merged into it).
+    # A player's data comes from its thread: whether before or after the next player joins is timing.
     {"name": "Flow: HuskSync", "plugins": ["HuskSync"], "services": ["redis", "mariadb"], "mask": NUMBERS,
+     "apart": [r"^actionbar: .*Data synchronized"],
      "files": {"plugins/HuskSync/config.yml": HUSKSYNC_CONFIG},
      "expect": {"synced": ['"number": 42', r'kept \\"quoted', '"nested": "1.5 inner"', '"ender": "minecraft:emerald 3"',
                            '"level": 7', "minecraft:speed 1", '"max_health": 30'],

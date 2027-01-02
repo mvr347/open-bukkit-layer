@@ -30,6 +30,17 @@ final class SelfTestSmallThings {
         }
     }
 
+    /** The JVM takes another free heap ratio while it runs. */
+    private static void freeHeapRatio() {
+        var jvm = java.lang.management.ManagementFactory.getPlatformMXBean(
+                com.sun.management.HotSpotDiagnosticMXBean.class);
+        String before = jvm.getVMOption("MaxHeapFreeRatio").getValue();
+        for (String percent : List.of("83", before)) {
+            IdleGc.freeHeap(Integer.parseInt(percent));
+            check(percent.equals(jvm.getVMOption("MaxHeapFreeRatio").getValue()), "free heap ratio " + percent);
+        }
+    }
+
     /** Plugins get the plugins folder by Paper's short name where it leads there, else by its full path. */
     private static void pluginFolders() throws java.io.IOException {
         var here = java.nio.file.Path.of("").toAbsolutePath();
@@ -143,6 +154,7 @@ final class SelfTestSmallThings {
         sharedRecords();
         try {
             pluginFolders();
+            freeHeapRatio();
             SelfTestPluginUpdates.run();
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);

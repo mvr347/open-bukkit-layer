@@ -16,7 +16,7 @@ import net.minecraft.world.entity.ai.village.poi.PoiTypes;
  * so a plugin that keeps them itself beside a section it writes has nothing to do. What is at a
  * position is told by its block.
  */
-final class ShadowPoiManager extends PoiManager {
+public final class ShadowPoiManager extends PoiManager {
     private ShadowLevel level;
 
     private ShadowPoiManager() {

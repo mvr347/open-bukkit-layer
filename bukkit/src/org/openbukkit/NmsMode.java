@@ -42,6 +42,9 @@ public final class NmsMode {
     private static volatile boolean started;
 
     private static volatile String off = "no installed plugin uses Minecraft's internals";
+    /** The operator turned NMS mode off ({@code nms = "off"}). */
+    private static volatile boolean turnedOff;
+
     private static CompletableFuture<Void> bootstrap;
     /** {@code MojangLoader.definedClassFile} of the attached loader; null before. */
     private static volatile java.lang.invoke.MethodHandle definedClassFile;
@@ -479,6 +482,7 @@ public final class NmsMode {
         String mode = setting == null ? "auto" : setting.toLowerCase(Locale.ROOT);
         if (mode.equals("off")) {
             off = "nms = \"off\" in plugins/openbukkit/config.toml";
+            turnedOff = true;
             return;
         }
         List<String> reasons = new ArrayList<>();
@@ -569,10 +573,11 @@ public final class NmsMode {
     /**
      * Before a plugin loads: PacketEvents (also shaded into a plugin) reads Mojang's server
      * object in {@code onLoad}, so such a plugin waits for the bootstrap that creates it. Other
-     * plugins load while the bootstrap runs.
+     * plugins load while the bootstrap runs. Says before the plugin's own error when its
+     * PacketEvents cannot start.
      */
     static void beforeLoad(File jar) {
-        if (!attached) {
+        if (!attached && !turnedOff) {
             return;
         }
         try (JarFile file = new JarFile(jar)) {
@@ -580,7 +585,13 @@ public final class NmsMode {
             if (!packetEvents) {
                 return;
             }
-            packetEventsVersion(jar, file);
+            String problem = packetEventsProblem(jar.getName(), newestIfTooOld(file), turnedOff);
+            if (problem != null) {
+                Native.log(SoulCore.LOG_LEVEL_WARN, problem);
+            }
+            if (!attached) {
+                return;
+            }
         } catch (IOException e) {
             return;
         }
@@ -606,33 +617,49 @@ public final class NmsMode {
      * 26.4.1-R0.1-SNAPSHOT: it starts, as on Paper, and says itself that it does not know the
      * exact version). Without any it takes the server for 1.8.8 and fails to start with a
      * NullPointerException (on Paper as well): packet ids and block states change between
-     * releases, so it cannot be told an older one either. Says so before the plugin loads.
+     * releases, so it cannot be told an older one either (told 26.3 on 26.4.1, AntiPopup 13.3
+     * starts, but no player can join). Returns the newest release such a table has, null when
+     * it has the server's or the jar has no table.
      */
-    private static void packetEventsVersion(File jar, JarFile file) throws IOException {
+    static String newestIfTooOld(JarFile file) throws IOException {
         JarEntry table = file.stream()
                 .filter(e -> e.getName().endsWith("/manager/server/ServerVersion.class"))
                 .findFirst()
                 .orElse(null);
         if (table == null) {
-            return;
+            return null;
         }
         byte[] bytes;
         try (InputStream in = file.getInputStream(table)) {
             bytes = in.readAllBytes();
         }
-        String bukkitVersion = VServer.MINECRAFT + "-R0.1-SNAPSHOT";
-        boolean known = java.util.regex.Pattern.compile("V_\\d+(?:_\\d+)+")
+        List<String> releases = java.util.regex.Pattern.compile("V_\\d+(?:_\\d+)+")
                 .matcher(new String(bytes, StandardCharsets.ISO_8859_1))
                 .results()
-                .anyMatch(m -> bukkitVersion.contains(m.group().substring(2).replace('_', '.')));
-        if (!known) {
-            Native.log(
-                    SoulCore.LOG_LEVEL_WARN,
-                    jar.getName() + " contains a PacketEvents that does not know Minecraft " + VServer.MINECRAFT
-                            + " (no release of its version table is part of " + bukkitVersion
-                            + "): it cannot start, as on Paper " + VServer.MINECRAFT
-                            + ". Update the plugin to a version for Minecraft " + VServer.MINECRAFT);
+                .map(m -> m.group().substring(2).replace('_', '.'))
+                .toList();
+        String bukkitVersion = VServer.MINECRAFT + "-R0.1-SNAPSHOT";
+        if (releases.stream().anyMatch(bukkitVersion::contains)) {
+            return null;
         }
+        return releases.stream().max(PretendVersions::compare).orElse(null);
+    }
+
+    /**
+     * What keeps a jar's PacketEvents from starting and what to do about it, null when nothing
+     * does: {@code newest} of {@link #newestIfTooOld}, {@code nmsOff}: the operator's setting.
+     */
+    static String packetEventsProblem(String jar, String newest, boolean nmsOff) {
+        if (newest != null) {
+            return jar + " does not support Minecraft " + VServer.MINECRAFT + ": the PacketEvents library inside it"
+                    + " knows Minecraft only up to " + newest + ". The plugin most likely cannot start, also not on"
+                    + " Paper " + VServer.MINECRAFT + ". Install a version of it made for Minecraft "
+                    + VServer.MINECRAFT;
+        }
+        return nmsOff
+                ? jar + " needs Minecraft's internals (PacketEvents), which are turned off: set nms = \"auto\""
+                        + " under [bukkit] in plugins/openbukkit/config.toml and restart the server"
+                : null;
     }
 
     /**

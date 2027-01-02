@@ -29,7 +29,7 @@ import net.minecraft.world.level.material.FluidState;
  * blockEntities}, copies of Soulshale's, see {@link ShadowLevel#getBlockEntity}) and its blocks read
  * from Soulshale. It has no ticks of its own.
  */
-final class ShadowChunk extends LevelChunk {
+public final class ShadowChunk extends LevelChunk {
     private LevelChunkSection[] shadowSections;
     /** The level's edits when this is a kept view, else null. */
     private ChunkEdits edits;
@@ -300,7 +300,7 @@ final class ShadowChunk extends LevelChunk {
     }
 
     /** A section of a {@link #withBlocks} chunk: the blocks read with it, by palette. */
-    static final class BlocksSection extends LevelChunkSection {
+    public static final class BlocksSection extends LevelChunkSection {
         private int[] palette;
         private short[] indices;
 

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.openbukkit;
 
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
 import io.papermc.paper.world.chunk.ChunkGenerationState;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -17,19 +21,27 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.openbukkit.abi.*;
+import org.openbukkit.jvm.Native;
 
 /**
  * The chunk loads of {@code World.getChunkAtAsync} in one world, without blocking it: a chunk
- * ticket lets the server load or generate the chunk in its parallel chunk pipeline, like the
- * chunks of its players, and a task on the global owner runs the callbacks of the chunks that
- * are loaded once per tick. Chunk pregenerators such as Chunky so use every core. A server
- * without chunk tickets loads each chunk synchronously instead.
+ * request lets the server load or generate the chunk in its parallel chunk pipeline, like the
+ * chunks of its players. When it ended, a task on the global owner runs the callback as soon as
+ * the server is between ticks, as Paper's main thread does while it waits for the next tick, and
+ * the plugin's next loads start at once, too. So chunk pregenerators such as Chunky use every core
+ * and are not bound to the tick rate. The request holds its chunk until the callback returned:
+ * the callback finds it loaded and can keep it with a plugin ticket.
+ *
+ * <p>Where the server refuses a request (it has none that hold, or the layer has all its holds
+ * in use), a chunk ticket loads the chunk and the loaded ones are looked for once per tick. A
+ * server without chunk tickets loads each chunk synchronously instead.
  *
  * <p>Requests may come from any thread; everything else runs on the global owner (the server
  * thread between the worlds' ticks, with every world lent), which also runs while an empty
- * server pauses: a new ticket resumes it, and waiting loads keep it from pausing. The layer
- * holds one server ticket per chunk for all its plugins, so the plugin tickets of
+ * server pauses: a new request or ticket resumes it, and waiting loads keep it from pausing. The
+ * layer holds one server ticket per chunk for all its plugins, so the plugin tickets of
  * {@link VChunk#addPluginChunkTicket} are counted here too: a load never removes a ticket a
  * plugin holds, and a plugin removing its ticket never ends a load.
  */
@@ -50,14 +62,42 @@ final class ChunkLoads {
         }
     }
 
+    /** A load the server was asked for with a chunk request. */
+    private static final class Load {
+        final ChunkLoads loads;
+        final Request request;
+        /** Asked for again after the server ended it without the chunk. */
+        final boolean again;
+        /** The server's id of the chunk request (the global owner). */
+        long id;
+
+        Load(ChunkLoads loads, Request request, boolean again) {
+            this.loads = loads;
+            this.request = request;
+            this.again = again;
+        }
+    }
+
+    /** Runs when a chunk request ended: on its world's owner, for an unloaded world on the global one. */
+    private static final MemorySegment ENDED = Native.upcall(ChunkLoads.class, "ended", SoulScheduler.Fn.TaskFn);
+    /** The open chunk requests of every world by the token the server hands back. */
+    private static final Map<Long, Load> OPEN = new ConcurrentHashMap<>();
+
+    private static final AtomicLong TOKENS = new AtomicLong();
+
     private record StateCheck(VWorld world, int x, int z, CompletableFuture<ChunkGenerationState> result) {}
 
     private final int world;
     private final long handle;
     private final ConcurrentLinkedQueue<Request> inbox = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<StateCheck> checks = new ConcurrentLinkedQueue<>();
+    /** The loads whose chunk requests ended, for the global owner. */
+    private final ConcurrentLinkedQueue<Load> ended = new ConcurrentLinkedQueue<>();
+
     private final AtomicBoolean scheduled = new AtomicBoolean();
-    /** Chunks waiting for their load with the callbacks to run (the global owner, or the world while it ticks). */
+    /** Whether {@link #poll} runs in the next tick (the global owner). */
+    private boolean polling;
+    /** Chunks waiting for their ticket's load with the callbacks to run (the global owner, or the world while it ticks). */
     private final Map<Long, List<Request>> waiting = new HashMap<>();
     /** Chunks with plugin tickets and the plugins holding them (the global owner, or the world while it ticks). */
     private final Map<Long, Set<org.bukkit.plugin.Plugin>> pluginTickets = new HashMap<>();
@@ -195,30 +235,42 @@ final class ChunkLoads {
     /** A plugin loaded the chunk ({@code World.loadChunk}): nothing else has to keep it for a while. */
     static void keep(VWorld world, int x, int z) {
         if (SoulChunks.hostMinor() < 13 || !Ctx.mine()) return;
-        org.openbukkit.jvm.Native.scratch();
+        Native.scratch();
         int status = SoulChunks.keep_loaded(Ctx.current(), Api.world(world.id), x, z, KEPT_TICKS);
         if (status == SoulCore.STATUS_WRONG_OWNER) {
             // An event that only reads its world: once it is over.
             Layer.server.scheduler.onMain(() -> {
-                org.openbukkit.jvm.Native.scratch();
+                Native.scratch();
                 SoulChunks.keep_loaded(Ctx.current(), Api.world(world.id), x, z, KEPT_TICKS);
             });
         }
     }
 
     private static int ticket(int world, int x, int z, boolean add) {
-        org.openbukkit.jvm.Native.scratch();
+        Native.scratch();
         return SoulChunks.set_ticket(Ctx.current(), Api.world(world), x, z, add ? 1 : 0);
     }
 
+    /** Asks for {@link #pump} as soon as the server is between ticks. */
     private void schedule() {
         if (scheduled.compareAndSet(false, true)) {
             try {
-                ((VServer) org.bukkit.Bukkit.getServer()).scheduler.onMain(this::pump);
+                ((VServer) org.bukkit.Bukkit.getServer()).scheduler.betweenTicks(this::pump);
             } catch (RuntimeException e) {
                 scheduled.set(false);
                 failNew(e);
             }
+        }
+    }
+
+    /** Looks for the chunks loaded by tickets in the next tick. */
+    private void schedulePoll() {
+        if (polling || waiting.isEmpty()) return;
+        try {
+            ((VServer) org.bukkit.Bukkit.getServer()).scheduler.onMain(this::poll);
+            polling = true;
+        } catch (RuntimeException e) {
+            fail(e);
         }
     }
 
@@ -234,17 +286,25 @@ final class ChunkLoads {
         for (List<Request> requests : ended) {
             for (Request r : requests) r.result.completeExceptionally(e);
         }
+        for (Load l; (l = this.ended.poll()) != null; ) l.request.result.completeExceptionally(e);
         failNew(e);
     }
 
-    /** Runs on the global owner once per tick while loads wait. */
+    /** Whether the world is still loaded; ends every load that waits when it is not. */
+    private boolean present() {
+        if (!WorldApi.gone(handle)) return true;
+        fail(new IllegalStateException("The world was unloaded"));
+        return false;
+    }
+
+    /**
+     * Runs on the global owner between ticks after loads were asked for or ended: the callbacks
+     * of the ended ones, then the start of the new ones.
+     */
     private void pump() {
         scheduled.set(false);
-        if (WorldApi.gone(handle)) {
-            fail(new IllegalStateException("The world was unloaded"));
-            return;
-        }
-        finishLoaded();
+        if (!present()) return;
+        for (Load l; (l = ended.poll()) != null; ) finish(l);
         for (StateCheck c; (c = checks.poll()) != null; ) {
             try {
                 check(c);
@@ -252,41 +312,108 @@ final class ChunkLoads {
                 c.result.completeExceptionally(e);
             }
         }
-        boolean asked = false;
         for (Request r; (r = inbox.poll()) != null; ) {
             if (r.result.isDone()) continue;
             try {
-                asked |= start(r);
+                start(r);
             } catch (RuntimeException e) {
                 r.result.completeExceptionally(e);
             }
         }
-        if (!asked && !waiting.isEmpty()) {
+        schedulePoll();
+    }
+
+    /** Runs on the global owner once per tick while tickets load chunks. */
+    private void poll() {
+        polling = false;
+        if (!present()) return;
+        finishLoaded();
+        if (!waiting.isEmpty()) {
             // Asking again for a chunk this layer already holds changes nothing but tells an
             // empty server that chunk work is going on, so it does not pause meanwhile.
             long key = waiting.keySet().iterator().next();
             ticket(world, (int) (key >> 32), (int) key, true);
         }
-        if (!waiting.isEmpty() || !inbox.isEmpty() || !checks.isEmpty()) {
-            schedule();
+        schedulePoll();
+    }
+
+    /** Starts a load; done at once for a loaded chunk. */
+    private void start(Request r) {
+        if (loaded(r.x, r.z)) {
+            r.loaded();
+        } else if (!ask(r, false)) {
+            startWithTicket(r);
         }
     }
 
-    /** Starts a load; whether it asked the server for a ticket. */
-    private boolean start(Request r) {
-        long key = key(r.x, r.z);
-        if (loaded(r.x, r.z)) {
-            r.loaded();
-            return false;
+    /** Asks the server for a chunk and holds it from its load on; false when it refuses. */
+    private boolean ask(Request r, boolean again) {
+        if (SoulChunks.hostMinor() < 8 || SoulScheduler.hostMinor() < 1) return false;
+        Load load = new Load(this, r, again);
+        long token = TOKENS.incrementAndGet();
+        OPEN.put(token, load);
+        int status = SoulCore.STATUS_UNSUPPORTED;
+        try {
+            var s = Native.scratch();
+            MemorySegment spec = s.alloc(SoulChunks.ChunkRequestSpec.SIZE);
+            spec.fill((byte) 0);
+            spec.set(JAVA_INT, SoulChunks.ChunkRequestSpec.size, (int) SoulChunks.ChunkRequestSpec.SIZE);
+            spec.set(ADDRESS, SoulChunks.ChunkRequestSpec.run, ENDED);
+            spec.set(ADDRESS, SoulChunks.ChunkRequestSpec.user, MemorySegment.ofAddress(token));
+            MemorySegment out = s.alloc(8);
+            int flags = SoulChunks.CHUNK_REQUEST_FLAG_HOLD | (r.generate ? SoulChunks.CHUNK_REQUEST_FLAG_GENERATE : 0);
+            status = SoulChunks.request(Native.plugin, s.world(handle), r.x, r.z, flags, spec, out);
+            load.id = out.get(JAVA_LONG, 0);
+        } finally {
+            if (status != SoulCore.STATUS_OK) OPEN.remove(token);
         }
+        return status == SoulCore.STATUS_OK;
+    }
+
+    /** A chunk request ended: {@link #pump} goes on with its load. */
+    private static int ended(MemorySegment user, MemorySegment ctx) {
+        Load load = OPEN.remove(user.address());
+        if (load != null) {
+            load.loads.ended.add(load);
+            load.loads.schedule();
+        }
+        return SoulCore.STATUS_OK;
+    }
+
+    /**
+     * Runs the callback of a load whose chunk request ended, then lets go of the chunk. A chunk
+     * that is not there was never generated, unless the load would have done that: then the
+     * server could not load it, or took its world out and had to keep it, so it is asked for once
+     * more.
+     */
+    private void finish(Load l) {
+        Request r = l.request;
+        try {
+            if (loaded(r.x, r.z)) {
+                r.loaded();
+            } else if (!r.generate) {
+                r.result.complete(null);
+            } else if (l.again || !ask(r, true)) {
+                throw new IllegalStateException("Chunk load failed at " + r.x + ", " + r.z);
+            }
+        } catch (RuntimeException e) {
+            r.result.completeExceptionally(e);
+        } finally {
+            SoulChunks.release(Native.plugin, l.id, 0);
+        }
+    }
+
+    /** Starts a load with a ticket; done at once on a server without tickets. */
+    private void startWithTicket(Request r) {
+        long key = key(r.x, r.z);
         if (!r.generate && !r.world.isChunkGenerated(r.x, r.z)) {
             r.result.complete(null);
-            return false;
+            return;
         }
         List<Request> callbacks = waiting.get(key);
         if (callbacks != null) {
             callbacks.add(r);
-            return false;
+            return;
         }
         boolean ticketed;
         try {
@@ -299,12 +426,11 @@ final class ChunkLoads {
                 throw new IllegalStateException("Chunk load failed at " + r.x + ", " + r.z);
             }
             r.loaded();
-            return false;
+            return;
         }
         callbacks = new ArrayList<>(1);
         callbacks.add(r);
         waiting.put(key, callbacks);
-        return true;
     }
 
     /** Runs the callbacks of the chunks that are loaded now and lets their tickets go. */
@@ -327,10 +453,10 @@ final class ChunkLoads {
     }
 
     private boolean loaded(int x, int z) {
-        var s = org.openbukkit.jvm.Native.scratch();
+        var s = Native.scratch();
         MemorySegment out = s.alloc(4);
         Ctx.check(SoulChunks.state(Ctx.current(), Api.world(world), x, z, out), "Chunk state");
-        return out.get(java.lang.foreign.ValueLayout.JAVA_INT, 0) != SoulChunks.CHUNK_STATE_UNLOADED;
+        return out.get(JAVA_INT, 0) != SoulChunks.CHUNK_STATE_UNLOADED;
     }
 
     /**
