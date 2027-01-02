@@ -108,6 +108,17 @@ final class FakeHost implements LayerStartSelfTest.CommandHost {
         return Thread.currentThread() == serverThread;
     }
 
+    /** Takes the tasks for the time between ticks; null: they are dropped. */
+    java.util.Queue<Runnable> between;
+
+    @Override
+    public void betweenTicks(Runnable task) {
+        java.util.Queue<Runnable> tasks = between;
+        if (tasks != null) {
+            tasks.add(task);
+        }
+    }
+
     /** Entities plugins added to a shadow level, by type. */
     final List<String> spawned = new CopyOnWriteArrayList<>();
 

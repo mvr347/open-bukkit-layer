@@ -195,6 +195,10 @@ def run_side(args, kind, jars, port):
     side = st.Side(kind, args, {"name": "load", "bots": 1}, jars, port)
     with open(os.path.join(side.work, "server.properties"), "a") as fh:
         fh.write(f"max-players={args.bots + 10}\n")
+    if kind == "paper":
+        # VBench's loops are one long tick: on a slow machine Paper's watchdog ended the server after its 60 s.
+        with open(os.path.join(side.work, "spigot.yml"), "w") as fh:
+            fh.write(f"settings:\n  timeout-time: {args.vbench_timeout}\n")
     side.start()
     try:
         if not side.ready():

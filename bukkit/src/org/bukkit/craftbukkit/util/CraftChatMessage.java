@@ -31,12 +31,9 @@ public final class CraftChatMessage {
         if (keepNewlines) {
             return new net.minecraft.network.chat.Component[] {PaperAdventure.asVanilla(Texts.fromText(text))};
         }
-        String[] lines = text.split("\n", -1);
-        var out = new net.minecraft.network.chat.Component[lines.length];
-        for (int i = 0; i < lines.length; i++) {
-            out[i] = PaperAdventure.asVanilla(Texts.fromString(lines[i]));
-        }
-        return out;
+        return Texts.lines(text).stream()
+                .map(line -> PaperAdventure.asVanilla(Texts.fromString(line)))
+                .toArray(net.minecraft.network.chat.Component[]::new);
     }
 
     public static net.minecraft.network.chat.Component[] fromString(String text, boolean keepNewlines, boolean plain) {

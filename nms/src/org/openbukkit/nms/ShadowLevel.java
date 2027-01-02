@@ -30,7 +30,7 @@ import net.minecraft.world.level.dimension.DimensionType;
  * lookups and new entity ids go to Soulshale. Entities plugins create in it (holograms, NPCs)
  * never enter Soulshale's world: plugins only turn them into packets.
  */
-final class ShadowLevel extends ServerLevel {
+public final class ShadowLevel extends ServerLevel {
     private ShadowLevel() {
         super(null, null, null, null, null, null, null, false);
         throw new AssertionError("allocated, never constructed");

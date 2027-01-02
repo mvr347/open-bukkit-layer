@@ -438,6 +438,7 @@ final class ScenarioProbe implements CommandExecutor {
             case "bot_result" -> bot.result();
             case "bot_effects" -> bot.effects();
             case "bot_hits" -> bot.hits();
+            case "bot_now" -> bot.now();
             case "bot_walk" -> bot.walk();
             case "bot_effect" -> bot.effect(a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]));
             default -> Map.of("error", "unknown query " + kind);

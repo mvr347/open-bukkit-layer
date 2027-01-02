@@ -49,6 +49,7 @@ import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.RegisteredListener;
 import org.openbukkit.abi.*;
 import org.openbukkit.jvm.Native;
 
@@ -197,6 +198,11 @@ final class WorldEvents {
             return null;
         }
         return world(owner, SoulCore.Owner.world);
+    }
+
+    /** Whether the event has the whole record of {@code size} bytes: an older server's ends earlier. */
+    static boolean whole(MemorySegment e, long size) {
+        return e.byteSize() >= size && e.get(JAVA_INT, SoulCore.EventHeader.size) >= size;
     }
 
     /** The name of a {@code Key} field, e.g. {@code minecraft:zombie}; empty for none. */
@@ -743,7 +749,7 @@ final class WorldEvents {
             UUID attackerId = uuid(e, SoulEvents.EntityDamageEvent.attacker);
             UUID directId = uuid(e, SoulEvents.EntityDamageEvent.direct);
             // An older server does not name its type: then it is asked of the world, where an end crystal is gone.
-            String directKey = e.get(JAVA_INT, SoulCore.EventHeader.size) >= SoulEvents.EntityDamageEvent.SIZE
+            String directKey = WorldEvents.whole(e, SoulEvents.EntityDamageEvent.SIZE)
                     ? key(e, SoulEvents.EntityDamageEvent.direct_kind)
                     : null;
             Entity direct = entity(w, directId, directKey);
@@ -810,6 +816,20 @@ final class WorldEvents {
         @Override
         void adopt(boolean cancelled) {
             event.setCancelled(cancelled);
+        }
+
+        /** Between two stages nobody else changes the event here: one without a listener does nothing. */
+        @Override
+        boolean idle(EventPriority p) {
+            if (p == EventPriority.MONITOR) {
+                return false;
+            }
+            for (RegisteredListener l : event.getHandlers().getRegisteredListeners()) {
+                if (l.getPriority() == p) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         @Override

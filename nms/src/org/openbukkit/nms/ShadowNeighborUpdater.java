@@ -14,7 +14,7 @@ import net.minecraft.world.level.redstone.Orientation;
  * {@code updateNeighbourForOutputSignal}): Soulshale runs them on the blocks of its world, in its
  * own order with the updates that run already.
  */
-final class ShadowNeighborUpdater extends CollectingNeighborUpdater {
+public final class ShadowNeighborUpdater extends CollectingNeighborUpdater {
     private final ShadowLevel level;
 
     ShadowNeighborUpdater(ShadowLevel level) {

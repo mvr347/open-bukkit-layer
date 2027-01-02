@@ -12,6 +12,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.damage.DamageType;
@@ -76,7 +77,24 @@ final class DamageModifiers {
 
         @Override
         public Collection<V> values() {
-            return new CheckedValues<>(super.values());
+            return new CheckedValues<>(super.values()) {
+                @Override
+                boolean all(Predicate<? super V> p) {
+                    if (size() != ORDER.length) {
+                        return super.all(p);
+                    }
+                    for (DamageModifier k : ORDER) {
+                        V v = ModifierMap.this.get(k);
+                        if (v == null && !containsKey(k)) {
+                            return super.all(p);
+                        }
+                        if (!p.test(v)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+            };
         }
     }
 

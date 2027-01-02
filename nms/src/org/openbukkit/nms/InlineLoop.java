@@ -32,7 +32,7 @@ import java.util.function.Supplier;
  * once on the server thread, so that packets stay in order with those the server thread sends past
  * the loop; behind a task that was handed over they wait for it.
  */
-final class InlineLoop extends AbstractEventLoop {
+public final class InlineLoop extends AbstractEventLoop {
     private static final class Owner extends ReentrantLock {
         Thread owner() {
             return getOwner();

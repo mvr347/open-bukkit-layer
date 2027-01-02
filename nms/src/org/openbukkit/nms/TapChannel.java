@@ -7,7 +7,6 @@ import io.netty.channel.AbstractChannel;
 import io.netty.channel.AbstractServerChannel;
 import io.netty.channel.ChannelConfig;
 import io.netty.channel.ChannelFuture;
-import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandler;
 import io.netty.channel.ChannelMetadata;
@@ -18,6 +17,7 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.EventLoop;
+import io.netty.handler.codec.EncoderException;
 import io.netty.handler.flow.FlowControlHandler;
 import io.netty.util.ReferenceCountUtil;
 import io.papermc.paper.network.ChannelInitializeListenerHolder;
@@ -26,12 +26,12 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.SharedConstants;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.FriendlyByteBuf;
@@ -42,11 +42,14 @@ import net.minecraft.network.PacketListener;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.SkipPacketDecoderException;
 import net.minecraft.network.UnconfiguredPipelineHandler;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.BundlerInfo;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.configuration.ConfigurationProtocols;
+import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
@@ -78,7 +81,7 @@ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
  * after {@code packet_handler} too) down through the encoder, so the bytes handlers below see what
  * became of it. Without such a handler the bodies pass as bytes only.
  */
-final class TapChannel extends AbstractChannel {
+public final class TapChannel extends AbstractChannel {
     private static final ChannelMetadata METADATA = new ChannelMetadata(false);
     static final String DECODER = "decoder";
     static final String COLLECTOR = "openbukkit_tap";
@@ -87,8 +90,6 @@ final class TapChannel extends AbstractChannel {
     static final String PACKET_HANDLER = "packet_handler";
     /** Right above the encoder: marks the encoding of the fed clientbound packet. */
     static final String ENCODING = "openbukkit_encoding";
-    /** Mojang's and the tap's outbound handlers between the encoder and {@code packet_handler}. */
-    private static final Set<String> MOJANG_OUTBOUND = Set.of("unbundler", "hackfix", ENCODING, DEFERRED);
     /** Only the warning is per packet id. A later body may be readable. */
     private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
@@ -144,6 +145,9 @@ final class TapChannel extends AbstractChannel {
 
     private volatile boolean open = true;
     private Object fed;
+    /** The body the fed packet came as. */
+    private byte[] fedBody;
+
     private boolean fedServerbound;
     /** The fed serverbound body goes up to {@code packet_handler} as a packet object. */
     private boolean objects;
@@ -151,6 +155,8 @@ final class TapChannel extends AbstractChannel {
     private Packet<?> fedPacket;
     /** The fed clientbound packet reached the encoder: the next frame at the collector is what became of it. */
     private boolean encoding;
+    /** The {@code encoder} {@link #objectHandlers} found last, maybe removed since; on the loop only. */
+    private ChannelHandlerContext encoder;
     /** Packets the handlers passed on before the fed serverbound packet itself (a translator's). */
     private boolean extraBefore;
     /**
@@ -360,7 +366,10 @@ final class TapChannel extends AbstractChannel {
         }
         boolean packets = objectHandlers(serverbound);
         Packet<?> packet = packets && !serverbound ? decode(false, body) : null;
-        ChannelHandlerContext start = pipeline().context(serverbound ? "splitter" : "encoder");
+        // An object handler was found above the encoder, so that one is there.
+        ChannelHandlerContext encoder = this.encoder;
+        ChannelHandlerContext start =
+                packet != null ? encoder : pipeline().context(serverbound ? "splitter" : "encoder");
         if (start == null && !serverbound) {
             start = pipeline().context("outbound_config");
         }
@@ -371,8 +380,9 @@ final class TapChannel extends AbstractChannel {
         if (serverbound) {
             queued = false;
         }
-        ByteBuf buf = Unpooled.buffer(body.length).writeBytes(body);
-        fed = buf;
+        ByteBuf buf = packet != null ? null : Unpooled.buffer(body.length).writeBytes(body);
+        fed = packet != null ? packet : buf;
+        fedBody = body;
         fedServerbound = serverbound;
         objects = serverbound && packets;
         fedPacket = packet;
@@ -384,18 +394,17 @@ final class TapChannel extends AbstractChannel {
             if (serverbound) {
                 start.fireChannelRead(buf);
             } else if (packet != null) {
-                buf.release();
-                fed = packet;
                 // From the tail, as Connection.send writes on Paper: through the channel the
                 // connection holds, which a plugin may have wrapped (ProtocolLib's proxy calls
                 // its outbound packet listeners there, then writes to this channel).
-                Object held = Fields.get(connection, Connection.class, "channel");
-                if (held instanceof io.netty.channel.Channel proxy && held != this) {
-                    proxy.write(packet, newPromise());
+                io.netty.channel.Channel held = Pipes.channel(connection);
+                if (held != null && held != this) {
+                    held.write(packet, newPromise());
                 } else {
                     pipeline().write(packet, newPromise());
                 }
-                if (pipeline().get("outbound_config") != null) {
+                // Mojang's encoder leaves the pipeline when it gives way.
+                if (encoder.isRemoved() && pipeline().get("outbound_config") != null) {
                     encoder();
                 }
             } else {
@@ -415,9 +424,10 @@ final class TapChannel extends AbstractChannel {
                 // previous tick before a movement, or from its tick task).
                 return Taps.CANCEL;
             }
-            return Arrays.equals(out, body) ? null : out;
+            return out == body || Arrays.equals(out, body) ? null : out;
         } finally {
             fed = null;
+            fedBody = null;
             objects = false;
             fedPacket = null;
             encoding = false;
@@ -461,22 +471,47 @@ final class TapChannel extends AbstractChannel {
             // The encoder only writes configuration and play packets.
             return false;
         }
+        if (!serverbound && encoder != null && !encoder.isRemoved()) {
+            // From the tail: a plugin's handler is mostly the first or second there.
+            boolean found = false;
+            for (ChannelHandlerContext ctx = pipeline().lastContext();
+                    ctx != null && ctx != encoder && !found;
+                    ctx = Pipes.previous(ctx)) {
+                found = ctx.handler() instanceof ChannelOutboundHandler && !mojangOutbound(ctx.name());
+            }
+            if (!encoder.isRemoved()) {
+                return found;
+            }
+        }
         boolean between = false;
-        for (Map.Entry<String, ChannelHandler> e : pipeline()) {
-            String name = e.getKey();
+        for (ChannelHandlerContext ctx = pipeline().firstContext(), next; ctx != null; ctx = next) {
+            next = Pipes.next(ctx);
+            if (next == null) {
+                // the tail
+                return false;
+            }
+            String name = ctx.name();
             if (serverbound && name.equals(PACKET_HANDLER)) {
                 return false;
             }
             if (name.equals(serverbound ? DECODER : "encoder")) {
                 between = true;
+                if (!serverbound) {
+                    encoder = ctx;
+                }
             } else if (between
                     && (serverbound
-                            ? e.getValue() instanceof ChannelInboundHandler
-                            : e.getValue() instanceof ChannelOutboundHandler && !MOJANG_OUTBOUND.contains(name))) {
+                            ? ctx.handler() instanceof ChannelInboundHandler
+                            : ctx.handler() instanceof ChannelOutboundHandler && !mojangOutbound(name))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Mojang's and the tap's outbound handlers between the encoder and {@code packet_handler}. */
+    private static boolean mojangOutbound(String name) {
+        return name.equals("unbundler") || name.equals("hackfix") || name.equals(ENCODING) || name.equals(DEFERRED);
     }
 
     /** Mojang's codec of the connection's state in one direction; null where the tap has none. */
@@ -653,7 +688,7 @@ final class TapChannel extends AbstractChannel {
      * inbound protocol in the {@code PacketDecoder} of the pipeline and passes the packets of a
      * protocol it does not know to the server unseen, so its listeners could not cancel them.
      */
-    private final class Inbound extends PacketDecoder<PacketListener> implements ChannelOutboundHandler {
+    public final class Inbound extends PacketDecoder<PacketListener> implements ChannelOutboundHandler {
         @SuppressWarnings("unchecked")
         Inbound(ProtocolInfo<?> info) {
             super((ProtocolInfo<PacketListener>) info);
@@ -794,16 +829,121 @@ final class TapChannel extends AbstractChannel {
     /**
      * Right above the encoder: when the fed clientbound packet (or the packet object a handler
      * changed in place) is encoded, the frame that arrives at the collector next is what became
-     * of it. A packet a handler wrote in its place or next to it goes around it, in order.
+     * of it. A packet a handler wrote in its place or next to it goes around it, in order. With no
+     * handler between Mojang's encoder and the collector the packet is encoded here ({@link #encoded}).
      */
     private final class Encoding extends ChannelOutboundHandlerAdapter {
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
             if (msg == fedPacket && fedPacket != null && !fedServerbound) {
+                if (captured == null && encoded(ctx, fedPacket)) {
+                    promise.trySuccess();
+                    return;
+                }
                 encoding = true;
+            } else if (msg instanceof ClientboundTabListPacket list) {
+                ByteBuf body = plainTabList(ctx, list);
+                if (body != null) {
+                    ctx.write(body, promise);
+                    return;
+                }
             }
             ctx.write(msg, promise);
         }
+    }
+
+    /** The packet id of a tab list's header and footer; null until one was sent. */
+    private static volatile byte[] tabListId;
+
+    /**
+     * The body Mojang's encoder below {@code ctx} makes of a header and footer a plugin sends, which
+     * passes that encoder as it is; null when the encoder has to do it ({@link PlainTexts}).
+     */
+    private static ByteBuf plainTabList(ChannelHandlerContext ctx, ClientboundTabListPacket packet) {
+        ChannelHandlerContext below = Pipes.previous(ctx);
+        if (below.handler().getClass() == PacketBundleUnpacker.class) {
+            below = Pipes.previous(below);
+        }
+        if (!(below.handler() instanceof PacketEncoder<?> encoder)
+                || encoder.getClass() != PacketEncoder.class
+                || !Pipes.encodesPlay(encoder)) {
+            return null;
+        }
+        byte[] id = tabListId;
+        if (id == null) {
+            // Its two empty texts are an NBT string without letters, three bytes each.
+            byte[] sample = Nms.encode(new ClientboundTabListPacket(Component.empty(), Component.empty()));
+            if (sample == null) {
+                return null;
+            }
+            tabListId = id = Arrays.copyOf(sample, sample.length - 6);
+        }
+        Tag header = PlainTexts.tag(packet.header());
+        Tag footer = header == null ? null : PlainTexts.tag(packet.footer());
+        if (footer == null) {
+            return null;
+        }
+        ByteBuf body = ctx.alloc().ioBuffer();
+        try {
+            body.writeBytes(id);
+            FriendlyByteBuf.writeNbt(body, header);
+            FriendlyByteBuf.writeNbt(body, footer);
+            return body;
+        } catch (RuntimeException e) {
+            // Mojang's encoder fails on it, too, and says so.
+            body.release();
+            return null;
+        }
+    }
+
+    /** The buffer a network thread encodes into again and again ({@link #encoded}); larger ones are not kept. */
+    private static final ThreadLocal<ByteBuf[]> ENCODED = ThreadLocal.withInitial(() -> new ByteBuf[1]);
+
+    private static final int ENCODED_MAX = 64 << 10;
+
+    /**
+     * Encodes the fed clientbound packet as Mojang's encoder below {@code ctx} does and keeps the body
+     * for {@link #feed}, without the pipeline's buffers and promises; false when a handler between that
+     * encoder and the collector has to see the bytes (or the encoder is not Mojang's own).
+     */
+    private boolean encoded(ChannelHandlerContext ctx, Packet<?> packet) {
+        ChannelHandlerContext below = Pipes.previous(ctx);
+        if (below.handler().getClass() == PacketBundleUnpacker.class
+                && !(packet instanceof BundlePacket)
+                && !packet.isTerminal()) {
+            // It passes such a packet on as it is.
+            below = Pipes.previous(below);
+        }
+        if (!(below.handler() instanceof PacketEncoder<?> encoder)
+                || encoder.getClass() != PacketEncoder.class
+                || !(Pipes.previous(below).handler() instanceof Outbound)) {
+            return false;
+        }
+        byte[] body = fedBody;
+        ByteBuf[] kept = ENCODED.get();
+        ByteBuf buf = kept[0];
+        // Taken while in use, should encoding a packet encode another one.
+        kept[0] = null;
+        buf = buf == null ? Unpooled.buffer(Math.max(body.length + 16, 1024)) : buf.clear();
+        try {
+            Pipes.encode(encoder, below, packet, buf);
+            int length = buf.readableBytes();
+            int from = buf.arrayOffset() + buf.readerIndex();
+            captured = Arrays.equals(buf.array(), from, from + length, body, 0, body.length)
+                    ? body
+                    : Arrays.copyOfRange(buf.array(), from, from + length);
+        } catch (Throwable e) {
+            encoding = true;
+            throw e instanceof EncoderException known ? known : new EncoderException(e);
+        } finally {
+            if (buf.refCnt() == 1 && buf.capacity() <= ENCODED_MAX) {
+                kept[0] = buf;
+            } else {
+                buf.release();
+            }
+            ReferenceCountUtil.release(packet);
+        }
+        return true;
     }
 
     /**
@@ -842,7 +982,7 @@ final class TapChannel extends AbstractChannel {
     }
 
     /** The connection of a tapped channel; a player mirror takes it over at join. */
-    static final class TapConnection extends Connection {
+    public static final class TapConnection extends Connection {
         final TapChannel channel;
 
         TapConnection(TapChannel channel) {
@@ -1012,7 +1152,7 @@ final class TapChannel extends AbstractChannel {
      * add their handlers to it, and every new Soulshale connection arrives on it as a child
      * channel ({@code channelRead}), as on a Netty server.
      */
-    static final class Server extends AbstractServerChannel {
+    public static final class Server extends AbstractServerChannel {
         final InlineLoop loop = new InlineLoop();
         private final ChannelConfig config = new DefaultChannelConfig(this);
         private volatile boolean open = true;

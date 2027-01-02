@@ -14,7 +14,7 @@ import org.bukkit.NamespacedKey;
  * and players (a bot's {@code doTick}) sees the rules the world has. A rule Soulshale does not know
  * keeps Mojang's default.
  */
-final class ShadowGameRules extends GameRules {
+public final class ShadowGameRules extends GameRules {
     private final String dimension;
 
     ShadowGameRules(String dimension) {

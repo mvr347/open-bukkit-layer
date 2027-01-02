@@ -14,7 +14,7 @@ import net.minecraft.commands.Commands;
  * plugins register their own (CustomCrafting): a command added to it also becomes one of the
  * server's ({@link NmsHost#registerCommand}).
  */
-final class UpstreamCommands extends RootCommandNode<CommandSourceStack> {
+public final class UpstreamCommands extends RootCommandNode<CommandSourceStack> {
     /** Whether Vanilla's commands are in it; the server has those itself. */
     private boolean filled;
 

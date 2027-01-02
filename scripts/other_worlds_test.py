@@ -27,7 +27,7 @@ STEPS = [
     ("otherworlds listed maker:lobby world_maker_lobby", None),
     ("otherworlds listed minecraft:maker_lobby maker_lobby", None),
     ("otherworlds keep", None),
-    ("nativeunload minecraft:arena", r"Cannot unload a world"),
+    ("nativeunload minecraft:arena", r"Cannot unload (?:a|the) world"),
     ("otherworlds listed minecraft:arena arena", None),
     ("nativeunload minecraft:arena", r"Unloaded world arena"),
     ("otherworlds gone minecraft:arena arena", None),
@@ -39,6 +39,9 @@ STEPS = [
     ("otherworlds listed minecraft:world_nether world_minecraft_world_nether", None),
     ("nativecreate arena", r"load: minecraft:arena arena"),
     ("otherworlds listed minecraft:arena arena", None),
+    ("otherworlds loads", r"done: chunk loads"),
+    # The last one: the plugin is disabled and the server stops with chunk loads open.
+    ("otherworlds leaveloads", None),
 ]
 # The starts after it: worlds that share a name keep theirs, whichever loads first.
 RESTARTS = [

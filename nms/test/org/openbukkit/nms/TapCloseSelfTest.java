@@ -50,6 +50,8 @@ final class TapCloseSelfTest {
         queuedWhileReceiving(host);
         sentBeforeTheLogin();
         heldInOrder();
+        TapEncodeSelfTest.run();
+        PlainTextsSelfTest.run();
         ChannelInitializeListenerHolder.removeListener(key);
         check(InlineLoop.shutdownThreads(1000), "the handlers' threads end");
     }
@@ -58,14 +60,14 @@ final class TapCloseSelfTest {
         SEEN.add(Nms.host().isServerThread() ? what + " on the server thread" : what);
     }
 
-    private static TapChannel play(long connection, UUID player) {
+    static TapChannel play(long connection, UUID player) {
         byte[] handshake = {0, (byte) 0x80, 0x01, 0, 0x63, (byte) 0xdd, 2};
         Taps.packet(
                 Taps.SERVERBOUND,
                 Taps.HANDSHAKE,
                 connection,
                 null,
-                "127.0.0.1:" + (5100 + connection),
+                () -> "127.0.0.1:" + (5100 + connection),
                 handshake,
                 null);
         Taps.packet(Taps.SERVERBOUND, Taps.PLAY, connection, player, null, KEEP, null);

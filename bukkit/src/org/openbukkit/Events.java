@@ -465,11 +465,16 @@ final class Events {
                     int cancelled = header.get(JAVA_INT, SoulCore.EventHeader.cancelled);
                     run(p);
                     header.set(JAVA_INT, SoulCore.EventHeader.cancelled, cancelled);
-                } else {
+                } else if (!idle(p)) {
                     run(p);
                 }
             }
             done();
+        }
+
+        /** Whether {@link #allStages} can leave the stage of {@code p} out: it would change nothing. */
+        boolean idle(EventPriority p) {
+            return false;
         }
 
         boolean cancelled() {

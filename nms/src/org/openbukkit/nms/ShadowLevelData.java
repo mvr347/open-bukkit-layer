@@ -13,7 +13,7 @@ import net.minecraft.world.level.storage.WritableLevelData;
  * asks, e.g. whether a monster may exist on this difficulty. Writes are ignored; Soulshale owns
  * the world's data.
  */
-final class ShadowLevelData implements WritableLevelData {
+public final class ShadowLevelData implements WritableLevelData {
     private final String dimension;
     private final ResourceKey<Level> key;
 

@@ -376,7 +376,9 @@ public final class Native {
         Thread t = Thread.currentThread();
         if (s == null || s.thread != t) {
             s = SCRATCH.get();
-            if (!(t instanceof java.util.concurrent.ForkJoinWorkerThread)) {
+            // Not at every miss: the network's threads and the worlds' threads call at the same time, and
+            // a field they all write costs each of them more than the thread-local lookup it saves.
+            if ((++s.missed & 63) == 1 && !(t instanceof java.util.concurrent.ForkJoinWorkerThread)) {
                 lastScratch = s;
             }
         }
@@ -412,6 +414,8 @@ public final class Native {
         private long floor;
         /** {@link #markThread} ran on this thread. */
         private boolean marked;
+        /** How often {@link #mine} found another thread's scratch in {@link #lastScratch}. */
+        private int missed;
 
         /** Starts a call: everything allocated by the previous one is reused. */
         public Scratch reset() {

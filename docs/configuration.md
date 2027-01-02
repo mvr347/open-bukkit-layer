@@ -147,7 +147,12 @@ The free heap in percent kept after a full garbage collection (Java's `MaxHeapFr
 shrinks to that at once, and `MinHeapFreeRatio` is half of it). Values outside 10 to 100 are
 moved into that range.
 
-- **Default:** `40`.
+- **Default:** `40`. With the `g1` collector, up to 75 percent may stay free while players are
+  online: the heap then does not shrink in the middle of the game, which makes the pauses fewer and
+  shorter. Once the server has been empty for [`idle-gc-delay`](#idle-gc-delay) seconds, the
+  heap shrinks to 25 percent free. `max-heap` stays the limit at all times.
+- **A value of your own** counts always, also with players online. To keep 40 percent all the time,
+  put `-XX:MaxHeapFreeRatio=40` into [`options`](#options).
 - **When you need it:** lower it to give memory back to the system sooner; raise it if the heap
   grows and shrinks again and again under load.
 
@@ -316,6 +321,8 @@ gets the real version.
 - **Limits:** it helps only plugins that refuse a newer version although what they use still
   works on it. A plugin whose own internal code is made per Minecraft version (an adapter for each
   release) is not fixed by it: it then runs its code for the older version, which may fail.
+  Do not use it for a plugin with PacketEvents inside (AntiPopup, for example): the plugin starts,
+  but reads the network's packets wrongly, and players cannot join.
 - An entry you set applies on every server version. A known entry applies only on a server newer
   than the version it tells.
 

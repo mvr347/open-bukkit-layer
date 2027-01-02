@@ -18,7 +18,7 @@ import org.bukkit.entity.Player;
  * The chunk map of a shadow level: an empty shell without Mojang's chunk system, there only for
  * its entity trackers ({@link ShadowTracking}) and the chunks actually sent to players.
  */
-final class ShadowChunkMap extends ChunkMap {
+public final class ShadowChunkMap extends ChunkMap {
     private ShadowChunkMap() {
         super(null, null, null, null, null, null, null, null, null, null, 0, false);
         throw new AssertionError("allocated, never constructed");

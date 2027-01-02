@@ -97,6 +97,42 @@ public final class Texts {
         return fromText(line < 0 ? s : s.substring(0, line));
     }
 
+    private static final Pattern FORMAT = Pattern.compile("(?i)§x(?:§[0-9a-f]){6}|§[0-9a-fk-or]");
+
+    /**
+     * The lines of {@code text} that get a component in CraftBukkit's {@code CraftChatMessage}: the first always, others only with
+     * text or a format nothing was written in yet. A line starts in the format the last one ended in.
+     */
+    public static java.util.List<String> lines(String text) {
+        var lines = new java.util.ArrayList<String>();
+        String format = "";
+        boolean unused = false;
+        for (String line : (text == null ? "" : text).split("\n", -1)) {
+            String start = format;
+            boolean written = false;
+            int at = 0;
+            var codes = FORMAT.matcher(line);
+            while (codes.find()) {
+                if (codes.start() > at) {
+                    written = true;
+                }
+                at = codes.end();
+                unused = true;
+                String code = codes.group();
+                boolean adds = code.length() == 2 && "klmno".indexOf(Character.toLowerCase(code.charAt(1))) >= 0;
+                format = adds ? format + code : code;
+            }
+            if (at < line.length()) {
+                written = true;
+                unused = false;
+            }
+            if (lines.isEmpty() || written || unused) {
+                lines.add(start + line);
+            }
+        }
+        return lines;
+    }
+
     /** {@link #fromString} of a text that keeps its lines (boss bars, book pages, text displays). */
     public static Component fromText(String s) {
         TextComponent.Builder out = Component.text();

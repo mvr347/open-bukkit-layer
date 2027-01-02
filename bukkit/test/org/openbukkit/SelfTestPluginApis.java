@@ -82,6 +82,7 @@ final class SelfTestPluginApis {
             }
             check(refused, "plugin apis: refuses the bytes " + broken);
         }
+        unreadableAnswers();
         UUID id = new UUID(1, 2);
         Data built = new Data().with("id", id).with("inner", java.util.Map.of("n", (short) 3));
         check(
@@ -115,6 +116,57 @@ final class SelfTestPluginApis {
                 "plugin apis: a plugin that uses them goes on without them");
         apis.on("shop:sold", e -> {}).remove();
         tools(apis);
+    }
+
+    private static Code failure(Runnable read) {
+        try {
+            read.run();
+            return null;
+        } catch (PluginCallException e) {
+            check(e.mayHaveRun() == (e.code() != Code.INVALID_ARGUMENT), "plugin apis: " + e.getMessage());
+            return e.code();
+        }
+    }
+
+    /** Who cannot read an answer must not take it for a call that did not run, and pay again. */
+    private static void unreadableAnswers() throws Exception {
+        Data inner = new Data().with("n", "x");
+        byte[] bytes =
+                (byte[]) call("encode", null, new Data().with("in", inner).with("list", List.of(inner)), null);
+        Data answer = (Data) call("decodeAnswer", byte[].class, null, bytes);
+        Data request = (Data) call("decode", byte[].class, null, bytes);
+        List<java.util.function.Consumer<Data>> reads = List.of(
+                d -> d.text("none"),
+                d -> d.integer("in"),
+                d -> d.number("in"),
+                d -> d.bool("in"),
+                d -> d.uuid("in"),
+                d -> d.data("in").uuid("n"),
+                d -> d.list("in"),
+                d -> d.data("none"),
+                d -> d.data("in").integer("n"),
+                d -> ((Data) d.list("list").get(0)).integer("n"));
+        for (var read : reads) {
+            check(
+                    failure(() -> read.accept(answer)) == Code.UNCLEAR
+                            && failure(() -> read.accept(request)) == Code.INVALID_ARGUMENT,
+                    "plugin apis: a field that cannot be read is UNCLEAR in an answer only");
+        }
+        boolean unclear = false;
+        try {
+            call("decodeAnswer", byte[].class, null, new byte[] {0x61});
+        } catch (PluginCallException e) {
+            unclear = e.code() == Code.UNCLEAR;
+        }
+        check(unclear, "plugin apis: a broken answer is UNCLEAR");
+
+        // The function read a bad field, maybe after it changed something: the caller gets no code that says
+        // it did not run.
+        Method run = hidden(ApiOffer.class, "failed", Throwable.class);
+        Object[] failed = (Object[]) run.invoke(null, new PluginCallException(Code.INVALID_ARGUMENT, "no field"));
+        check(failed[0].equals(1) && failed[1].equals("no field"), "plugin apis: a bad request ends as FAILED");
+        failed = (Object[]) run.invoke(null, new PluginCallException(Code.UNCLEAR, "no answer"));
+        check(failed[0].equals(14), "plugin apis: UNCLEAR stays UNCLEAR through a function");
     }
 
     private static Method hidden(Class<?> of, String name, Class<?>... types) throws Exception {

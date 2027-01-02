@@ -514,7 +514,8 @@ GONE_ZOMBIE = ('con summon zombie 3.5 200 5.5 {Tags:["bgone"],NoAI:1b,Silent:1b,
                'DeathLootTable:"minecraft:empty"}')
 GONE_SAND = 'con summon falling_block 3.5 202 5.5 {Tags:["bgone"],BlockState:{Name:"minecraft:sand"},Time:1}'
 DAMAGE_EVENTS = ("EntityDamageEvent", "EntityDamageByEntityEvent", "EntityDamageByBlockEvent")
-DAMAGED = 'con summon iron_golem 5.5 200 5.5 {Tags:["bhurt"],NoAI:1b,Silent:1b}'
+# Without loot: whether a bot nearby picks it up is random.
+DAMAGED = 'con summon iron_golem 5.5 200 5.5 {Tags:["bhurt"],NoAI:1b,Silent:1b,DeathLootTable:"minecraft:empty"}'
 KILL_EVENTS = ("EntityRemoveEvent", "VehicleDestroyEvent", "EntityDeathEvent", "ItemSpawnEvent")
 GONE_BLAZE = 'con summon blaze 4.5 200 5.5 {Tags:["bgone"],NoAI:1b,Silent:1b,PersistenceRequired:1b}'
 POTION_EVENTS = ("PotionSplashEvent", "WaterBottleSplashEvent", "LingeringPotionSplashEvent", "ExpBottleEvent", "ProjectileHitEvent",

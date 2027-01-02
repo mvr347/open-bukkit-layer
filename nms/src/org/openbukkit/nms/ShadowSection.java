@@ -19,7 +19,7 @@ import net.minecraft.world.level.material.FluidState;
  * as they are now, whose changes go to Soulshale ({@link EditedContainer}). In a callback it is kept
  * while the world stays the same, on other threads it is read for each call.
  */
-final class ShadowSection extends LevelChunkSection {
+public final class ShadowSection extends LevelChunkSection {
     private ShadowLevel level;
     private int chunkX;
     private int sectionY;

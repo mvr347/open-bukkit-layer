@@ -107,6 +107,9 @@ final class Mirrors {
         if (p.connection == null) {
             return;
         }
+        if (p.connection instanceof ShadowListener listener) {
+            listener.left();
+        }
         Connection connection =
                 (Connection) Fields.get(p.connection, ServerCommonPacketListenerImpl.class, "connection");
         io.netty.channel.Channel channel = connection == null

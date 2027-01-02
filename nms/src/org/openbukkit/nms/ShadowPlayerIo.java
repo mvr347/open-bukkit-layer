@@ -27,7 +27,7 @@ import net.minecraft.world.level.storage.TagValueOutput;
  * state is saved by Soulshale when it leaves), and keys Mojang's classes do not write stay in the
  * file. {@code getPlayerDir()} is the real folder, for plugins that list the saved players.
  */
-final class ShadowPlayerIo extends PlayerDataStorage {
+public final class ShadowPlayerIo extends PlayerDataStorage {
     private ShadowPlayerIo() {
         super(null, null);
         throw new AssertionError("allocated, never constructed");

@@ -13,7 +13,7 @@ import net.minecraft.network.protocol.PacketFlow;
  * pass on stop here (Soulshale already handles the player's packets), and a disconnect is
  * Soulshale's kick.
  */
-final class ShadowConnection extends Connection {
+public final class ShadowConnection extends Connection {
     private final java.util.UUID player;
     private volatile boolean left;
 

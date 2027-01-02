@@ -15,7 +15,7 @@ import net.minecraft.world.level.lighting.LevelLightEngine;
  * builds chunk and light packets from it) and lights nothing itself, Soulshale does when blocks
  * change.
  */
-final class ShadowLightEngine extends ThreadedLevelLightEngine {
+public final class ShadowLightEngine extends ThreadedLevelLightEngine {
     private ShadowLevel level;
     private Layer sky;
     private Layer block;
@@ -86,7 +86,7 @@ final class ShadowLightEngine extends ThreadedLevelLightEngine {
     @Override
     public void tryScheduleUpdate() {}
 
-    private final class Layer implements LayerLightEventListener {
+    public final class Layer implements LayerLightEventListener {
         private final int kind;
 
         Layer(int kind) {

@@ -40,15 +40,19 @@ final class GrimProbe {
         Map<String, Object> out = new TreeMap<>();
         out.put("own_team", team(teamClass.getMethod("getPlayerTeam").invoke(teams)));
         List<Map<String, Object>> near = new ArrayList<>();
-        double px = p.getLocation().getX(), pz = p.getLocation().getZ();
+        double px = p.getLocation().getX(),
+                py = p.getLocation().getY(),
+                pz = p.getLocation().getZ();
         for (Object e : map.values()) {
             Object pos = field(e, "trackedServerPosition")
                     .getClass()
                     .getMethod("getPos")
                     .invoke(field(e, "trackedServerPosition"));
             double x = (double) pos.getClass().getMethod("getX").invoke(pos);
+            double y = (double) pos.getClass().getMethod("getY").invoke(pos);
             double z = (double) pos.getClass().getMethod("getZ").invoke(pos);
-            if (Math.abs(x - px) > radius || Math.abs(z - pz) > radius) {
+            // Not the mobs on the ground below the scenarios' platform.
+            if (Math.abs(x - px) > radius || Math.abs(y - py) > radius || Math.abs(z - pz) > radius) {
                 continue;
             }
             Map<String, Object> m = new TreeMap<>();

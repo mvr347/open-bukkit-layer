@@ -33,6 +33,9 @@ Step syntax (strings):
   leave <prefix>           those bots disconnect
   edit <file> <old> => <new>  replaces a text in a server file (a plugin's config before its reload)
   more <n>                 more bots connect, n in all (they need not get in)
+  restart [path]           the bots disconnect, the server stops and starts again (without the folder
+                           path in its directory), the bots join again
+  restart_online           the same, with the bots still in the game as the server stops
   wait <seconds>
   until <a|b> <regex> [s]  waits until the bot got a matching chat line (at most s seconds, 20)
   await <s> <query> ~ <regex>
@@ -70,6 +73,7 @@ Step syntax (strings):
                            straight:walk, ...), e.g. a walk for an anti-cheat plugin to watch
 In a bot step {eid:<world> <x> <y> <z> <r> <TYPE or player>} is the entity id of the entity of that
 type (or that player) nearest to the place on that server (for !attack and !interact).
+A scenario's "not_on_older_host" (regular expressions) leaves matching steps out with --older-host.
 A scenario's "services" (redis, mariadb) start per side before its server (scripts/scenario_services.py).
 
 --flows runs the release gate (scenarios.FLOWS, the jars pinned in --lock): besides the
@@ -105,6 +109,8 @@ import snbt  # noqa: E402
 
 BOTS = {"a": "pt00000", "b": "pt00001"}
 STEP_PAUSE = 1.2
+# How long a busy machine may take until every bot has printed what its client has.
+ANSWER_WAIT = 10
 FILL_WAIT = 30
 # The answers to a fill: group 1 when a chunk of the box was not loaded.
 FILL_ANSWER = re.compile(r"(That position is not loaded)|Successfully filled|No blocks were filled")
@@ -112,6 +118,8 @@ PAPER_PROPERTIES_EXTRA = ""
 PAPER_BUILDS = "https://fill.papermc.io/v3/projects/paper/versions/{}/builds"
 # The statuses of a scenario whose marker (reference_gap, unsupported) holds.
 GAP_STATUSES = ("no-reference", "unsupported")
+# The statuses of a re-test whose version lookup or download failed.
+NOT_COMPARED = ("gone", "unreachable")
 
 
 def log(*a):
@@ -199,6 +207,11 @@ def mask(text, extra=()):
 
 # ---------------------------------------------------------------- servers and bots
 
+# What `!players` prints: one line per player the client has, then the bot's own.
+OWN_LINE = re.compile(r"view: self invisible=")
+PLAYERS_LINE = re.compile(r"view: (player .* |self )invisible=")
+
+
 class Bots:
     """The load bot with --log-chat: two bots, their chat lines by bot name."""
 
@@ -237,6 +250,17 @@ class Bots:
         with self.lock:
             out, self.lines = self.lines, []
         return out
+
+    def ask(self, word):
+        """Lets every bot print what its client has (`!word`). `!players` after it always prints a
+        last line of its own, by which answered() knows that the bot is done."""
+        self.send("say !" + word)
+        if word != "players":
+            self.send("say !players")
+
+    def answered(self):
+        with self.lock:
+            return len({m["bot"] for m in self.lines if OWN_LINE.match(chat_text(m))}) >= self.joined
 
     def quit(self):
         self.send("quit")
@@ -295,13 +319,19 @@ def server_list(port):
         return {"error": str(e)}
 
 
+def scenario_dir(args, scenario):
+    """The folder of a scenario's servers. With SCENARIO_DROP_PASSED=1 it goes once the scenario
+    passed: those of all flows together take 4 GB."""
+    return os.path.join(args.out, "run", re.sub(r"[^\w.-]", "_", scenario["name"]))
+
+
 class Side:
     """One server of a scenario (Paper or Soulshale), its bots and its recorded results."""
 
     def __init__(self, kind, args, scenario, jars, port):
         self.kind, self.args, self.scenario, self.port = kind, args, scenario, port
         # Paper refuses directories with ! or + in their path (InvSee++, ClearLag++).
-        self.work = os.path.join(args.out, "run", re.sub(r"[^\w.-]", "_", scenario["name"]), kind)
+        self.work = os.path.join(scenario_dir(args, scenario), kind)
         self.results = {}
         # Seconds of the `timed` steps by step, in their order (reported, not compared).
         self.times = {}
@@ -528,13 +558,17 @@ def step(side, s, masks, drop=()):
         older.quit()
         if not joined:
             raise RuntimeError(side.error)
-    elif word == "restart":
+    elif word in ("restart", "restart_online"):
         # The server saves, stops and starts again on the same folder (the bots join again): what
         # plugins load at the next start (Multiverse's worlds). A path given is deleted while the
         # server is stopped, as an admin removes a world folder. The earlier starts' logs stay in
         # server.log.1 and count for the errors of the run.
-        side.bots.quit()
+        # restart_online: the bots are still in the game as the server stops.
+        if word == "restart":
+            side.bots.quit()
         side.server.stop()
+        if word == "restart_online":
+            side.bots.quit()
         if rest:
             shutil.rmtree(os.path.join(side.work, rest))
         with open(side.server.logpath + ".1", "a") as out, open(side.server.logpath, errors="replace") as fh:
@@ -579,9 +613,14 @@ def step(side, s, masks, drop=()):
         everyone = [side.bots, *side.guests.values()]
         if word != "chat":
             for bots in everyone:
-                bots.send("say !" + word)
+                bots.ask(word)
             time.sleep(STEP_PAUSE)
+            end = time.time() + ANSWER_WAIT
+            while not all(bots.answered() for bots in everyone) and time.time() < end:
+                time.sleep(0.1)
         lines = [l for bots in everyone for l in bots.take()]
+        if word != "players":
+            lines = [l for l in lines if not PLAYERS_LINE.match(chat_text(l))]
         got = {}
         for l in lines:
             if l["kind"] == "tablist":
@@ -594,6 +633,9 @@ def step(side, s, masks, drop=()):
                 # An action bar a plugin refreshes every few ticks: how often is timing.
                 if not (text.startswith("actionbar:") and seen and seen[-1] == text):
                     seen.append(text)
+        apart = side.scenario.get("apart", [])
+        if apart:
+            got = {bot: sorted(seen, key=lambda t: any(re.search(rx, t) for rx in apart)) for bot, seen in got.items()}
         return word + ":" + rest, got
     elif word == "probe":
         label, _, query = rest.partition(" ")
@@ -642,6 +684,7 @@ LOG_NOISE = re.compile(r"issued server command|logged in|lost connection|UUID of
                        r"|^\s+at |^\s*$|moved too quickly|Disconnecting|dropped \d+s after joining"
                        r"|synchronous chunk loads blocked the tick|stopped every world (for|\d+ more times)"
                        r"|ms on the server thread; further slow ones|more slow tasks of "
+                       r"|^\*\*\* (Currently you are \d+ builds behind|It is highly recommended to download)"
                        r"|Map color cache build successfully|is overloaded \(|entity movement updates every")
 RUN_WAIT = 4.0
 
@@ -677,6 +720,9 @@ PRELUDE = [
     "con tp pt00001 3.5 200 0.5",
     "wait 3",
     "fill -4 199 -4 8 199 4 smooth_stone",
+    # While the chunks were not there yet the bots may have fallen below the platform.
+    "con tp pt00000 0.5 200 0.5",
+    "con tp pt00001 3.5 200 0.5",
     "con effect give @a minecraft:saturation 1 20 true",
     "wait 5",
     "chat _prelude",
@@ -692,7 +738,11 @@ def run_side(side):
             return
         masks = side.scenario.get("mask", [])
         drop = side.scenario.get("drop", [])
-        for s in PRELUDE + side.scenario["steps"] + ["chat _end"]:
+        steps = side.scenario["steps"]
+        if os.environ.get("OPENBUKKIT_OLDER_HOST"):
+            left_out = side.scenario.get("not_on_older_host", [])
+            steps = [s for s in steps if not any(re.search(rx, s) for rx in left_out)]
+        for s in PRELUDE + steps + ["chat _end"]:
             if side.server.proc.poll() is not None:
                 side.error = "server stopped"
                 return
@@ -969,6 +1019,17 @@ def soulshale_template(args):
 
 # ---------------------------------------------------------------- re-test of the known gaps
 
+def unreachable(name, scenario, what, e):
+    """The result of a re-test whose version lookup or download failed: nothing was compared. "gone"
+    when the address is no more (the source in the lock file must be changed), else "unreachable"."""
+    gone = getattr(e, "code", None) in (404, 410)
+    out = {"name": name, "plugins": scenario["plugins"] if scenario else [], "status": "gone" if gone else "unreachable",
+           "error": f"not compared, {what}: {e}"}
+    if scenario:
+        out["retest_of"] = scenario["name"]
+    return out
+
+
 def newest_paper(args):
     """Paper's newest build of --paper-version if it is newer than --paper-build: (build, verified jar)."""
     builds = [b for b in pt.http_json(PAPER_BUILDS.format(args.paper_version)) if isinstance(b.get("id"), int)]
@@ -985,15 +1046,14 @@ def retests(args, catalogue, gaps, results):
     """The scenarios whose reference_gap or unsupported marker held, once more with Paper's newest
     build and their plugins' newest versions (the hangar and modrinth pins, as --pin would renew
     them) where these are newer than the pins: [(scenario, jars, args)]. What cannot be looked up
-    becomes a broken result."""
+    becomes a result of its own (unreachable)."""
     if not gaps:
         return []
     ns = args
     try:
         paper = newest_paper(args)
-    except Exception as e:  # noqa: BLE001 - reported as a broken result, the plugin re-tests go on
-        results.append({"name": "Re-test with the newest Paper build", "plugins": [], "status": "broken",
-                        "error": f"Paper {args.paper_version}: {e}"})
+    except Exception as e:  # noqa: BLE001 - reported, the plugin re-tests go on
+        results.append(unreachable("Re-test with the newest Paper build", None, f"Paper {args.paper_version}", e))
         paper = None
     if paper:
         ns = argparse.Namespace(**vars(args))
@@ -1006,8 +1066,7 @@ def retests(args, catalogue, gaps, results):
         try:
             newer = plugin_lock.pin(copy.deepcopy(lock), names)
         except Exception as e:  # noqa: BLE001 - reported, the other scenarios go on
-            results.append({"name": f"{s['name']} (newest)", "plugins": s["plugins"], "status": "broken",
-                            "retest_of": s["name"], "error": f"newest plugin versions: {e}"})
+            results.append(unreachable(f"{s['name']} (newest)", s, "newest plugin versions", e))
             continue
         what = ([f"Paper build {paper[0]}"] if paper else []) + [
             f"{k} {e.get('version', '')}" for k, e in sorted(newer.items()) if e.get("url") != lock.get(k, {}).get("url")]
@@ -1147,6 +1206,8 @@ def main():
         if "retest_of" in s:
             r["retest_of"] = s["retest_of"]
         log(f"{r['status']:>10}  {s['name']}")
+        if r["status"] == "pass" and os.environ.get("SCENARIO_DROP_PASSED") == "1":
+            shutil.rmtree(scenario_dir(a, s), ignore_errors=True)
         return r
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
@@ -1166,8 +1227,14 @@ def main():
             log(f"no reference for {r['name']} ({r['reference_gap']}): Soulshale side checked alone")
         elif r["status"] == "unsupported":
             log(f"unsupported: {r['name']} ({r['unsupported']}): nothing to compare")
+    for r in results:
+        if r["status"] == "gone":
+            log(f"FAILED {r['name']}: {r['error']}: change the source in {os.path.basename(args.lock)}")
+        elif r["status"] == "unreachable":
+            log(f"NOT COMPARED {r['name']}: {r['error']}")
     # A marker that no longer holds with newer versions: renew the pins, then adjust the marker.
-    closed = [r for r in results if "retest_of" in r and r["status"] not in GAP_STATUSES]
+    closed = [r for r in results
+              if "retest_of" in r and r["status"] not in GAP_STATUSES + NOT_COMPARED + ("broken",)]
     for r in closed:
         log(f"FAILED {r['name']}: the known gap of {r['retest_of']} no longer holds ({r['status']}): renew the pins "
             "(scripts/scenario-test.sh --pin, nms/paper.txt) and adjust its marker in scripts/scenarios.py")
@@ -1181,7 +1248,8 @@ def main():
         if any(r["status"] not in ("pass", "known") + GAP_STATUSES for r in results):
             sys.exit(1)
         return
-    if broken or closed or args.suite and any(r["status"] not in ("pass",) + GAP_STATUSES for r in results):
+    # A re-test that a passing outage kept from running is named above; the pinned versions were compared.
+    if broken or closed or args.suite and any(r["status"] not in ("pass", "unreachable") + GAP_STATUSES for r in results):
         sys.exit(1)
 
 
@@ -1203,7 +1271,7 @@ def report(args, results, stale=()):
     for r in results:
         if r["status"] == "skip":
             detail = r["skip"]
-        elif r["status"] == "broken":
+        elif r["status"] in ("broken",) + NOT_COMPARED:
             detail = r["error"]
         else:
             detail = ", ".join(sorted(r.get("diffs", {})))

@@ -29,7 +29,7 @@ import java.util.stream.Stream;
  * event checks both of its modifier maps that way each time one is made, and a stream pipeline
  * over seven values costs more than the rest of the event. Everything else is the view's own.
  */
-final class CheckedValues<V> extends AbstractCollection<V> {
+class CheckedValues<V> extends AbstractCollection<V> {
     private final Collection<V> values;
 
     CheckedValues(Collection<V> values) {
@@ -48,15 +48,25 @@ final class CheckedValues<V> extends AbstractCollection<V> {
 
     @Override
     public Stream<V> stream() {
-        return new LoopStream<>(values);
+        return new LoopStream<>(this);
+    }
+
+    /** What {@code stream().allMatch(p)} answers. */
+    boolean all(Predicate<? super V> p) {
+        for (V v : values) {
+            if (!p.test(v)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The stream of a collection, answering {@code allMatch} itself; one use, as any stream. */
     private static final class LoopStream<T> implements Stream<T> {
-        private final Collection<T> source;
+        private final CheckedValues<T> source;
         private boolean used;
 
-        LoopStream(Collection<T> source) {
+        LoopStream(CheckedValues<T> source) {
             this.source = source;
         }
 
@@ -70,18 +80,13 @@ final class CheckedValues<V> extends AbstractCollection<V> {
         /** The collection's own stream, for every other operation. */
         private Stream<T> own() {
             use();
-            return source.stream();
+            return source.values.stream();
         }
 
         @Override
         public boolean allMatch(Predicate<? super T> p) {
             use();
-            for (T t : source) {
-                if (!p.test(t)) {
-                    return false;
-                }
-            }
-            return true;
+            return source.all(p);
         }
 
         @Override

@@ -58,7 +58,10 @@ public final class OtherWorldsPlugin extends JavaPlugin implements Listener {
         keep = false;
     }
 
-    /** {@code listed <key> <name>}, {@code gone <key> <name>}, {@code keep}, {@code create <name>}, {@code unload <name>}. */
+    /**
+     * {@code listed <key> <name>}, {@code gone <key> <name>}, {@code keep}, {@code create <name>}, {@code unload <name>},
+     * {@code loads}, {@code leaveloads}.
+     */
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         switch (args[0]) {
@@ -82,6 +85,13 @@ public final class OtherWorldsPlugin extends JavaPlugin implements Listener {
             case "keep" -> keep = true;
             case "create" -> check("create " + args[1], new org.bukkit.WorldCreator(args[1]).createWorld() != null);
             case "unload" -> check("unload " + args[1], Bukkit.unloadWorld(args[1], true));
+            case "loads" -> {
+                new ChunkLoadChecks(this, this::check).run().whenComplete((v, error) -> {
+                    if (error != null) check("chunk loads: " + error, false);
+                    getLogger().info("done: chunk loads");
+                });
+            }
+            case "leaveloads" -> ChunkLoadChecks.leaveOpen(this);
             default -> {
                 return false;
             }

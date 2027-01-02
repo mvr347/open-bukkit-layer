@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.SavedDataStorage;
  * chunks around a chunk packet and around players from their own threads. In a callback they are the
  * writable views of {@link ChunkEdits}. A changed block goes to the players near it as it is now.
  */
-final class ShadowChunkCache extends ServerChunkCache {
+public final class ShadowChunkCache extends ServerChunkCache {
     private ShadowChunkCache() {
         super(null, null, null, null, null, null, 0, 0, false, null);
         throw new AssertionError("allocated, never constructed");

@@ -14,7 +14,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * ChunkEdits#entities}); each copy is made of it when somebody asks for that one, as a plugin that
  * replaces thousands of chests needs none of them.
  */
-final class ShadowBlockEntities extends AbstractMap<BlockPos, BlockEntity> {
+public final class ShadowBlockEntities extends AbstractMap<BlockPos, BlockEntity> {
     private final ChunkEdits edits;
     private final int chunkX;
     private final int chunkZ;
